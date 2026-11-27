@@ -6,25 +6,20 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import path from 'path';
 import { flushCaches } from '../../cache.js';
-import env from '../../env.js';
 import logger from '../../logger.js';
 import type { Migration } from '../../types/index.js';
 import getModuleDefault from '../../utils/get-module-default.js';
+import { getCustomMigrationsPath, listCustomMigrationFiles } from '../custom-migrations.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-
-export const CUSTOM_MIGRATION_FILE_PATTERN = /\.(c|m)?js$/;
 
 export default async function run(database: Knex, direction: 'up' | 'down' | 'latest', log = true): Promise<void> {
 	let migrationFiles = await fse.readdir(__dirname);
 
-	const customMigrationsPath = path.resolve(env['EXTENSIONS_PATH'], 'migrations');
-
-	let customMigrationFiles =
-		((await fse.pathExists(customMigrationsPath)) && (await fse.readdir(customMigrationsPath))) || [];
+	const customMigrationsPath = getCustomMigrationsPath();
+	const customMigrationFiles = await listCustomMigrationFiles();
 
 	migrationFiles = migrationFiles.filter((file: string) => /^[0-9]+[A-Z]-[^.]+\.(?:js|ts)$/.test(file));
-	customMigrationFiles = customMigrationFiles.filter((file: string) => CUSTOM_MIGRATION_FILE_PATTERN.test(file));
 
 	const completedMigrations = await database.select<Migration[]>('*').from('directus_migrations').orderBy('version');
 
