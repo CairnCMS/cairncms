@@ -1,15 +1,21 @@
 import { CONFINED_RUNTIME } from '@cairncms/constants';
 import type { BundleExtension, Extension, ExtensionCapabilities, ExtensionType } from '@cairncms/types';
 import logger from '../logger.js';
+import { safeLogFragment } from '../utils/safe-log-fragment.js';
 import type { SanitizedExtensionError } from '../utils/sanitize-extension-error.js';
 import type { SandboxPosture } from './confined/sandbox-hardening.js';
 
-// A confined bundle's server entries register independently, so each carries its own
-// status and reason. An app entry, or an inherited bundle's entry, has no per-entry
-// status.
+export const OPERATION_RESERVED = 'OPERATION_RESERVED';
+
+/** Callers must verify the ID is built in before including it in diagnostics. */
+export function reservedOperationReason(id: string): SanitizedExtensionError {
+	return { code: OPERATION_RESERVED, detail: `the operation id "${id}" belongs to a built-in operation` };
+}
+
 export type ExtensionDiagnosticEntry = {
 	name: string;
 	type: string;
+	// An absent status means the loader recorded no outcome for this entry.
 	status?: 'loaded' | 'failed';
 	reason?: SanitizedExtensionError;
 	capabilities?: ExtensionCapabilities;
@@ -21,8 +27,6 @@ export type ExtensionDiagnostic = {
 	local: boolean;
 	version?: string;
 	entries?: ExtensionDiagnosticEntry[];
-	// `partial` is a confined bundle whose server entries did not all register the same
-	// way: some loaded, some failed.
 	status: 'loaded' | 'failed' | 'discovered' | 'partial';
 	reason?: SanitizedExtensionError;
 	// A confined top-level extension carries its gate-validated declared capabilities here.
@@ -151,8 +155,9 @@ export function recordBundle(
 	extension: BundleExtension,
 	entries: ExtensionDiagnosticEntry[]
 ): void {
-	const failed = entries.filter((entry) => entry.status === 'failed').length;
-	const loaded = entries.length - failed;
+	const reported = entries.filter((entry) => entry.status !== undefined);
+	const failed = reported.filter((entry) => entry.status === 'failed').length;
+	const loaded = reported.length - failed;
 
 	let status: ExtensionDiagnostic['status'] = 'partial';
 	if (failed === 0) status = 'loaded';
@@ -174,6 +179,22 @@ export function recordBundle(
 	if (settings !== undefined) diagnostic.settings = settings;
 
 	view.diagnostics.push(diagnostic);
+}
+
+/** Bundle entries can share a type and name, so each registration can account for only one manifest entry. */
+export function recordBundleOutcomes(
+	view: DiagnosticsView,
+	extension: BundleExtension,
+	outcomes: ExtensionDiagnosticEntry[]
+): void {
+	const remaining = [...outcomes];
+
+	const entries = extension.entries.map(({ name, type }): ExtensionDiagnosticEntry => {
+		const index = remaining.findIndex((outcome) => outcome.type === type && outcome.name === name);
+		return index === -1 ? { name, type } : remaining.splice(index, 1)[0]!;
+	});
+
+	recordBundle(view, extension, [...entries, ...remaining]);
 }
 
 export function recordAppDiagnostics(
@@ -234,13 +255,15 @@ export function logExtensionStatus(diagnostics: ExtensionDiagnostic[]): void {
 	const loaded = diagnostics.filter((diagnostic) => diagnostic.status === 'loaded');
 
 	if (loaded.length > 0) {
-		logger.info(`Loaded extensions: ${loaded.map((diagnostic) => diagnostic.name).join(', ')}`);
+		logger.info(`Loaded extensions: ${loaded.map((diagnostic) => safeLogFragment(diagnostic.name)).join(', ')}`);
 	}
 
 	const discovered = diagnostics.filter((diagnostic) => diagnostic.status === 'discovered');
 
 	if (discovered.length > 0) {
-		logger.info(`Discovered app extensions: ${discovered.map((diagnostic) => diagnostic.name).join(', ')}`);
+		logger.info(
+			`Discovered app extensions: ${discovered.map((diagnostic) => safeLogFragment(diagnostic.name)).join(', ')}`
+		);
 	}
 
 	const failed = diagnostics.filter((diagnostic) => diagnostic.status === 'failed');
@@ -248,7 +271,11 @@ export function logExtensionStatus(diagnostics: ExtensionDiagnostic[]): void {
 	if (failed.length > 0) {
 		logger.warn(
 			`Failed to load extensions: ${failed
-				.map((diagnostic) => `${diagnostic.name} (${diagnostic.reason?.code ?? 'UNKNOWN'})`)
+				.map((diagnostic) =>
+					diagnostic.reason === undefined && hasFailedEntries(diagnostic)
+						? withFailedEntries(diagnostic)
+						: `${safeLogFragment(diagnostic.name)} (${diagnostic.reason?.code ?? 'UNKNOWN'})`
+				)
 				.join(', ')}`
 		);
 	}
@@ -256,17 +283,19 @@ export function logExtensionStatus(diagnostics: ExtensionDiagnostic[]): void {
 	const partial = diagnostics.filter((diagnostic) => diagnostic.status === 'partial');
 
 	if (partial.length > 0) {
-		logger.warn(
-			`Partially loaded confined bundles: ${partial
-				.map((diagnostic) => {
-					const failedEntries = (diagnostic.entries ?? [])
-						.filter((entry) => entry.status === 'failed')
-						.map((entry) => `${entry.type}:${entry.name} (${entry.reason?.code ?? 'UNKNOWN'})`)
-						.join(', ');
-
-					return `${diagnostic.name} [${failedEntries}]`;
-				})
-				.join('; ')}`
-		);
+		logger.warn(`Partially loaded bundles: ${partial.map(withFailedEntries).join('; ')}`);
 	}
+}
+
+function hasFailedEntries(diagnostic: ExtensionDiagnostic): boolean {
+	return (diagnostic.entries ?? []).some((entry) => entry.status === 'failed');
+}
+
+function withFailedEntries(diagnostic: ExtensionDiagnostic): string {
+	const failedEntries = (diagnostic.entries ?? [])
+		.filter((entry) => entry.status === 'failed')
+		.map((entry) => `${entry.type}:${safeLogFragment(entry.name)} (${entry.reason?.code ?? 'UNKNOWN'})`)
+		.join(', ');
+
+	return `${safeLogFragment(diagnostic.name)} [${failedEntries}]`;
 }

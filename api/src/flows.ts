@@ -271,6 +271,11 @@ class FlowManager {
 		return this.operations.has(id);
 	}
 
+	/** Only the built-in loader registers handlers as trusted. */
+	public hasBuiltinOperation(id: string): boolean {
+		return this.operations.get(id)?.trusted === true;
+	}
+
 	public clearConfinedOperations(): void {
 		this.confinedOperations.clear();
 	}
