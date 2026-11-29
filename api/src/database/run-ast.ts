@@ -1,4 +1,3 @@
-import { InvalidQueryException } from '@cairncms/exceptions';
 import type { Accountability, Item, Query, SchemaOverview } from '@cairncms/types';
 import { toArray } from '@cairncms/utils';
 import type { Knex } from 'knex';
@@ -50,7 +49,7 @@ export default async function runAST(
 	options: RunASTOptions
 ): Promise<null | Item | Item[]> {
 	if (options?.accountability === undefined) {
-		throw new InvalidQueryException('runAST requires explicit accountability; pass null for trusted/system callers');
+		throw new Error('runAST requires explicit accountability; pass null for trusted/system callers');
 	}
 
 	const ast = cloneDeep(originalAST);
