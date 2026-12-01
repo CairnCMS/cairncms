@@ -67,7 +67,7 @@ export default defineOperationApp({
 
 Fields available on `OperationAppConfig`:
 
-- **`id`** — unique key. Must match the API entrypoint's `id`. Scope proprietary operations with an author or organization prefix.
+- **`id`** — unique key. Must match the API entrypoint's `id`. Scope proprietary operations with an author or organization prefix. An ID that a built-in operation already uses, such as `log` or `item-update`, is refused. The built-in keeps running, and the [extension diagnostics](/docs/api/system-collections/platform-and-utilities/#get-extensions) report `OPERATION_RESERVED`.
 - **`name`** — display name shown in the operation picker.
 - **`icon`** — icon name from the Material icon set or one of CairnCMS's custom icons.
 - **`description`** — short description (under 80 characters).
@@ -94,7 +94,7 @@ export default defineOperationApi({
 
 Fields available on `OperationApiConfig<Options>`:
 
-- **`id`** — unique key, matching the app entrypoint.
+- **`id`** — unique key, matching the app entrypoint. It can't reuse a built-in operation's ID.
 - **`handler`** — `(options, context) => unknown | Promise<unknown> | void` — the function that runs when the operation executes.
 
 `defineOperationApi` is generic in the `Options` shape, which gives you typed access to the configured options inside the handler:
