@@ -1,4 +1,3 @@
-import { InvalidQueryException } from '@cairncms/exceptions';
 import type { Item, Query, SchemaOverview } from '@cairncms/types';
 import type { Knex } from 'knex';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -110,11 +109,22 @@ describe('runAST accountability', () => {
 		return { type: 'root', name: 'articles', children: [], query: {} };
 	}
 
-	test('rejects a missing accountability before using the database', async () => {
+	test('rejects a missing accountability with an internal error before using the database', async () => {
 		const untypedRunAST = runAST as (ast: AST, schema: SchemaOverview, options?: unknown) => ReturnType<typeof runAST>;
 
-		await expect(untypedRunAST(makeRootAST(), makeSchema())).rejects.toThrow(InvalidQueryException);
-		await expect(untypedRunAST(makeRootAST(), makeSchema(), { knex: database })).rejects.toThrow(InvalidQueryException);
+		for (const call of [
+			untypedRunAST(makeRootAST(), makeSchema()),
+			untypedRunAST(makeRootAST(), makeSchema(), { knex: database }),
+		]) {
+			const error = await call.catch((caught: unknown) => caught);
+
+			expect(error).toBeInstanceOf(Error);
+			expect((error as Error).constructor).toBe(Error);
+
+			expect((error as Error).message).toBe(
+				'runAST requires explicit accountability; pass null for trusted/system callers'
+			);
+		}
 	});
 
 	test('accepts an explicit null accountability and goes on to the database', async () => {

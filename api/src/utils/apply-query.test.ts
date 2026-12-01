@@ -545,16 +545,38 @@ describe('applyQuery — explicit accountability required when search is present
 	}
 
 	describe('bug-exposing — missing accountability with a search throws', () => {
+		function thrownBy(run: () => unknown): unknown {
+			try {
+				run();
+			} catch (error) {
+				return error;
+			}
+
+			return undefined;
+		}
+
+		function expectMissingAccountabilityError(error: unknown) {
+			expect(error).toBeInstanceOf(Error);
+			expect((error as Error).constructor).toBe(Error);
+
+			expect((error as Error).message).toBe(
+				'applyQuery: query.search requires explicit accountability; pass null for trusted/system callers'
+			);
+		}
+
 		it('throws when options is undefined and query.search is present', () => {
-			expect(() => callApplyQuery({ search: 'foo' })).toThrow(InvalidQueryException);
+			expectMissingAccountabilityError(thrownBy(() => callApplyQuery({ search: 'foo' })));
 		});
 
 		it('throws when options is provided without an accountability key and query.search is present', () => {
-			expect(() => callApplyQuery({ search: 'foo' }, {})).toThrow(InvalidQueryException);
+			expectMissingAccountabilityError(thrownBy(() => callApplyQuery({ search: 'foo' }, {})));
 		});
 
-		it('error message names the accountability requirement', () => {
-			expect(() => callApplyQuery({ search: 'foo' })).toThrow(/accountability/);
+		it('reports the missing accountability as an internal error, not an invalid query', () => {
+			const error = thrownBy(() => callApplyQuery({ search: 'foo' }));
+
+			expect(error).toBeInstanceOf(Error);
+			expect(error).not.toBeInstanceOf(InvalidQueryException);
 		});
 	});
 

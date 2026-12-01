@@ -28,6 +28,11 @@ import { maskOperationOptions } from './operation-option-secrets.js';
 
 type Action = 'create' | 'read' | 'update';
 
+type AliasMap = Readonly<Record<string, string>>;
+
+/** The alias map for a read whose payload keys are all canonical field names. */
+export const NO_QUERY_ALIASES: AliasMap = Object.freeze({});
+
 type Transformers = {
 	[type: string]: (context: {
 		action: Action;
@@ -154,15 +159,31 @@ export class PayloadService {
 		},
 	};
 
-	processValues(action: Action, payloads: Partial<Item>[], aliasMap?: Record<string, string>): Promise<Partial<Item>[]>;
+	/**
+	 * A read takes the alias map of the query level that produced the payload, so aliased concealed fields are masked.
+	 * Pass `NO_QUERY_ALIASES` when every key is a canonical field name.
+	 */
+	processValues(action: 'read', payloads: Partial<Item>[], aliasMap: AliasMap): Promise<Partial<Item>[]>;
 
-	processValues(action: Action, payload: Partial<Item>, aliasMap?: Record<string, string>): Promise<Partial<Item>>;
+	processValues(action: 'read', payload: Partial<Item>, aliasMap: AliasMap): Promise<Partial<Item>>;
+
+	processValues(action: Exclude<Action, 'read'>, payloads: Partial<Item>[]): Promise<Partial<Item>[]>;
+
+	processValues(action: Exclude<Action, 'read'>, payload: Partial<Item>): Promise<Partial<Item>>;
 
 	async processValues(
 		action: Action,
 		payload: Partial<Item> | Partial<Item>[],
-		aliasMap?: Record<string, string>
+		...rest: [aliasMap: AliasMap] | []
 	): Promise<Partial<Item> | Partial<Item>[]> {
+		const aliasMap = rest[0];
+
+		if (action === 'read' && aliasMap == null) {
+			throw new Error(
+				'PayloadService.processValues requires an alias map for reads. Use NO_QUERY_ALIASES when the payload contains only canonical field names.'
+			);
+		}
+
 		const processedPayload = toArray(payload);
 
 		if (processedPayload.length === 0) return [];
@@ -207,7 +228,7 @@ export class PayloadService {
 
 		if (action === 'read') {
 			this.maskConcealedAggregates(processedPayload);
-			this.maskAliasedConcealedFields(processedPayload, aliasMap);
+			this.maskAliasedConcealedFields(processedPayload, aliasMap!);
 			this.processAggregates(processedPayload);
 
 			// Every generic read masks, REST, GraphQL, export, and revision deltas alike.
@@ -260,8 +281,8 @@ export class PayloadService {
 		}
 	}
 
-	private maskAliasedConcealedFields(payload: Partial<Item>[], aliasMap?: Record<string, string>): void {
-		if (!aliasMap || payload.length === 0) return;
+	private maskAliasedConcealedFields(payload: Partial<Item>[], aliasMap: AliasMap): void {
+		if (payload.length === 0 || Object.keys(aliasMap).length === 0) return;
 
 		const concealedFields = new Set(
 			Object.entries(this.schema.collections[this.collection]?.fields ?? {})
@@ -1069,7 +1090,7 @@ export class PayloadService {
 			}
 		}
 
-		payload = await this.processValues('read', payload);
+		payload = await this.processValues('read', payload, NO_QUERY_ALIASES);
 
 		if (Object.keys(payload).length === 0) return null;
 

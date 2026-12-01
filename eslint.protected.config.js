@@ -74,9 +74,6 @@ function optionalContextSelectors(pattern) {
 const functionOptions = (name, parameter = 'options') =>
 	`FunctionDeclaration[id.name='${name}'] > Identifier[name='${parameter}'] > TSTypeAnnotation > TSTypeLiteral > TSPropertySignature`;
 
-const methodParams = (owner, name) =>
-	`ClassDeclaration[id.name='${owner}'] > ClassBody > MethodDefinition[key.name='${name}'][static=false][computed=false][kind='method'] > :matches(FunctionExpression, TSEmptyBodyFunctionExpression) > :matches(Identifier, AssignmentPattern)`;
-
 const typeMembers = (name) => `TSTypeAliasDeclaration[id.name='${name}'] > TSTypeLiteral > TSPropertySignature`;
 const interfaceMembers = (name) => `TSInterfaceDeclaration[id.name='${name}'] > TSInterfaceBody > TSPropertySignature`;
 
@@ -270,18 +267,6 @@ module.exports = defineConfig([
 		// Pending explicit context: without accountability, the AST is built without permission filtering.
 		files: ['api/src/utils/get-ast-from-query.ts'],
 		rules: apiBoundaryRules({ context: { accountability: [typeMembers('GetASTOptions')] } }),
-	},
-	{
-		// Pending explicit alias maps: without aliasMap, aliased concealed fields are not masked.
-		files: ['api/src/services/payload.ts'],
-		rules: apiBoundaryRules({
-			context: {
-				aliasMap: [
-					methodParams('PayloadService', 'processValues'),
-					methodParams('PayloadService', 'maskAliasedConcealedFields'),
-				],
-			},
-		}),
 	},
 	{
 		files: ['app/src/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,vue}'],

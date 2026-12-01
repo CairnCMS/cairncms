@@ -1,11 +1,10 @@
-import { InvalidQueryException } from '@cairncms/exceptions';
 import type { Accountability, Item, Query, SchemaOverview } from '@cairncms/types';
 import { toArray } from '@cairncms/utils';
 import type { Knex } from 'knex';
 import { clone, cloneDeep, isNil, merge, pick, uniq } from 'lodash-es';
 import { getHelpers } from '../database/helpers/index.js';
 import env from '../env.js';
-import { PayloadService } from '../services/payload.js';
+import { NO_QUERY_ALIASES, PayloadService } from '../services/payload.js';
 import type { AST, FieldNode, FunctionFieldNode, M2ONode, NestedCollectionNode } from '../types/ast.js';
 import { applyFunctionToColumnName } from '../utils/apply-function-to-column-name.js';
 import type { ColumnSortRecord } from '../utils/apply-query.js';
@@ -50,7 +49,7 @@ export default async function runAST(
 	options: RunASTOptions
 ): Promise<null | Item | Item[]> {
 	if (options?.accountability === undefined) {
-		throw new InvalidQueryException('runAST requires explicit accountability; pass null for trusted/system callers');
+		throw new Error('runAST requires explicit accountability; pass null for trusted/system callers');
 	}
 
 	const ast = cloneDeep(originalAST);
@@ -91,7 +90,12 @@ export default async function runAST(
 
 		// Run the items through the special transforms
 		const payloadService = new PayloadService(collection, { knex, schema });
-		let items: null | Item | Item[] = await payloadService.processValues('read', rawItems, query.alias ?? undefined);
+
+		let items: null | Item | Item[] = await payloadService.processValues(
+			'read',
+			rawItems,
+			query.alias ?? NO_QUERY_ALIASES
+		);
 
 		if (!items || (Array.isArray(items) && items.length === 0)) return items;
 
@@ -575,7 +579,7 @@ function removeTemporaryFields(
 
 			for (const child of ast.children[relatedCollection]!) {
 				if (child.type === 'field' || child.type === 'functionField') {
-					fields[relatedCollection]!.push(child.name);
+					fields[relatedCollection]!.push(child.fieldKey);
 				} else {
 					fields[relatedCollection]!.push(child.fieldKey);
 					nestedCollectionNodes[relatedCollection]!.push(child);

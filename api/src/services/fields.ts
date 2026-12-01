@@ -16,7 +16,7 @@ import { systemFieldRows } from '../database/system-data/fields/index.js';
 import emitter from '../emitter.js';
 import { translateDatabaseError } from '../exceptions/database/translate.js';
 import { ItemsService } from '../services/items.js';
-import { PayloadService } from '../services/payload.js';
+import { NO_QUERY_ALIASES, PayloadService } from '../services/payload.js';
 import type { AbstractServiceOptions, ActionEventParams, MutationOptions } from '../types/index.js';
 import {
 	assertAliasTypeUnchanged,
@@ -115,7 +115,9 @@ export class FieldsService {
 			aliasQuery.andWhere('collection', collection);
 		}
 
-		let aliasFields = [...((await this.payloadService.processValues('read', await aliasQuery)) as FieldMeta[])];
+		let aliasFields = [
+			...((await this.payloadService.processValues('read', await aliasQuery, NO_QUERY_ALIASES)) as FieldMeta[]),
+		];
 
 		if (collection) {
 			aliasFields.push(...systemFieldRows.filter((fieldMeta) => fieldMeta.collection === collection));
@@ -213,7 +215,7 @@ export class FieldsService {
 		let fieldInfo = await this.knex.select('*').from('directus_fields').where({ collection, field }).first();
 
 		if (fieldInfo) {
-			fieldInfo = (await this.payloadService.processValues('read', fieldInfo)) as FieldMeta[];
+			fieldInfo = (await this.payloadService.processValues('read', fieldInfo, NO_QUERY_ALIASES)) as FieldMeta[];
 		}
 
 		fieldInfo =
