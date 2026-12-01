@@ -32,7 +32,11 @@
 							class="monospace"
 							db-safe
 							:placeholder="t('a_unique_table_name')"
+							aria-describedby="new-collection-name-note"
 						/>
+						<small id="new-collection-name-note" class="type-note">
+							{{ t('collection_names_can_be_case_sensitive') }}
+						</small>
 					</div>
 					<div class="field half">
 						<div class="type-label">{{ t('singleton') }}</div>
@@ -496,6 +500,7 @@ function getSystemRelations() {
 </script>
 
 <style lang="scss" scoped>
+@import '@/styles/mixins/form-field-note';
 @import '@/styles/mixins/form-grid';
 
 .type-title {
@@ -538,5 +543,10 @@ function getSystemRelations() {
 
 .v-notice {
 	margin-bottom: 2.25rem;
+}
+
+.type-note {
+	position: relative;
+	@include form-field-note;
 }
 </style>

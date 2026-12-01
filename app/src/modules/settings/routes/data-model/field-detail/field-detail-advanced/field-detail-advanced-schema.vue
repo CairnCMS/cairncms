@@ -451,6 +451,7 @@ function useOnUpdate() {
 </script>
 
 <style lang="scss" scoped>
+@import '@/styles/mixins/form-field-note';
 @import '@/styles/mixins/form-grid';
 
 .form {
@@ -460,9 +461,7 @@ function useOnUpdate() {
 }
 
 .note {
-	display: block;
-	max-width: 32.5rem;
-	margin-top: 0.25rem;
+	@include form-field-note;
 	color: var(--foreground-subdued);
 	font-style: italic;
 }
