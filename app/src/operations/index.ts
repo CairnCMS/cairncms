@@ -8,6 +8,22 @@ export function getInternalOperations(): OperationAppConfig[] {
 	return sortBy(Object.values(operations), 'id');
 }
 
+/** Matches the API, which refuses an extension operation that claims a built-in ID. */
+export function withoutBuiltinOperations(
+	extensionOperations: OperationAppConfig[],
+	internalOperations: OperationAppConfig[]
+): OperationAppConfig[] {
+	const builtinIds = new Set(internalOperations.map(({ id }) => id));
+
+	return extensionOperations.filter(({ id }) => {
+		if (!builtinIds.has(id)) return true;
+
+		// eslint-disable-next-line no-console
+		console.warn(`Skipped the extension operation "${id}": the ID belongs to a built-in operation`);
+		return false;
+	});
+}
+
 export function registerOperations(operations: OperationAppConfig[], app: App): void {
 	for (const operation of operations) {
 		if (
