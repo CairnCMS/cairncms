@@ -1,0 +1,35 @@
+{
+	"name": "cairncms-extension-confined-builtin-claim",
+	"version": "1.0.0",
+	"type": "module",
+	"private": true,
+	"cairncms:extension": {
+		"type": "bundle",
+		"path": {
+			"app": "app.js",
+			"api": "api.js"
+		},
+		"entries": [
+			{
+				"type": "operation",
+				"name": "log",
+				"source": {
+					"app": "src/log/app.js",
+					"api": "src/log/api.js"
+				}
+			},
+			{
+				"type": "endpoint",
+				"name": "builtin-claim-status",
+				"source": "src/status/index.js",
+				"capabilities": {
+					"endpoint": {
+						"access": "public"
+					}
+				}
+			}
+		],
+		"runtime": "confined-server",
+		"host": "^1.0.0"
+	}
+}
