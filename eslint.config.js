@@ -151,7 +151,7 @@ module.exports = defineConfig([
 	includeIgnoreFile(join(__dirname, '.gitignore')),
 	{
 		// Ignored by Git outside this repository or by a nested .gitignore, neither of which ESLint reads.
-		ignores: ['.claude/**', '.codex/**', 'tests/integration/.artifacts/**'],
+		ignores: ['**/.claude/**', '**/.codex/**', 'tests/integration/.artifacts/**'],
 	},
 	{
 		files: codeFiles,
