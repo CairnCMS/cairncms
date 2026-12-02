@@ -418,6 +418,22 @@ describe('buildRevisionData', () => {
 	});
 });
 
+describe('hasBuiltinOperation', () => {
+	afterEach(() => {
+		getFlowManager().clearOperations();
+	});
+
+	test('is true only for an operation registered as trusted', () => {
+		const manager = getFlowManager();
+		manager.addOperation('builtin-op', () => null, true);
+		manager.addOperation('extension-op', () => null);
+
+		expect(manager.hasBuiltinOperation('builtin-op')).toBe(true);
+		expect(manager.hasBuiltinOperation('extension-op')).toBe(false);
+		expect(manager.hasBuiltinOperation('missing-op')).toBe(false);
+	});
+});
+
 describe('executeFlow — webhook trigger with failing condition does not leak context into response', () => {
 	test('the value returned from executeFlow when a condition fails contains no $accountability or $trigger.headers markers', async () => {
 		const manager = getFlowManager();

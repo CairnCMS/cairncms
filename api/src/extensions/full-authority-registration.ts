@@ -21,6 +21,8 @@ import logger from '../logger.js';
 import * as services from '../services/index.js';
 import type { EventHandler } from '../types/index.js';
 import { getSchema } from '../utils/get-schema.js';
+import type { SanitizedExtensionError } from '../utils/sanitize-extension-error.js';
+import { reservedOperationReason } from './diagnostics.js';
 import { createExtensionExceptions } from './exceptions-context.js';
 
 // The manager owns the mutable registration state and injects it here per call. This module
@@ -151,15 +153,19 @@ export function registerOperation(
 	config: OperationApiConfig,
 	subject: string | undefined,
 	deps: FullAuthorityRegistrationDeps
-): void {
+): SanitizedExtensionError | undefined {
 	const flowManager = getFlowManager();
 
 	if (subject === undefined) {
 		flowManager.addOperation(config.id, config.handler, true);
-		return;
+		return undefined;
 	}
+
+	if (flowManager.hasBuiltinOperation(config.id)) return reservedOperationReason(config.id);
 
 	const extensionSettings = deps.makeSettingsReader(subject);
 
 	flowManager.addOperation(config.id, (options, context) => config.handler(options, { ...context, extensionSettings }));
+
+	return undefined;
 }

@@ -87,8 +87,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 	return { ...actual, readdir: async () => [] };
 });
 
+import type { Extension } from '@cairncms/types';
 import { ExtensionManager } from '../extensions.js';
 import { getFlowManager } from '../flows.js';
+import logger from '../logger.js';
 import { exceptionsContextExports, exceptionsContextKeys } from '../__utils__/exceptions-context-fixtures.js';
 import {
 	bundleExtension,
@@ -485,5 +487,270 @@ describe('full-authority extension exceptions context', () => {
 
 		expect(Object.keys(captured.exceptions).sort()).toEqual(exceptionsContextKeys);
 		expect(replaced).toEqual([]);
+	});
+});
+
+describe('an extension operation that claims a built-in id', () => {
+	const reserved = { code: 'OPERATION_RESERVED', detail: 'the operation id "log" belongs to a built-in operation' };
+
+	afterEach(() => {
+		getFlowManager().clearOperations();
+		getFlowManager().clearConfinedOperations();
+		vi.restoreAllMocks();
+	});
+
+	function writeOperation(dir: string, id: string, commonjs = false): void {
+		const full = path.join(root, dir);
+		mkdirSync(full, { recursive: true });
+		if (commonjs) writeFileSync(path.join(full, 'package.json'), JSON.stringify({ type: 'commonjs' }));
+		const config = `{ id: ${JSON.stringify(id)}, handler: () => ({ ran: ${JSON.stringify(dir)} }) }`;
+
+		writeFileSync(
+			path.join(full, 'api.js'),
+			commonjs ? `module.exports = ${config};\n` : `export default ${config};\n`
+		);
+	}
+
+	function writeBundle(dir: string, operations: { name: string; id: string }[], extras = ''): void {
+		const full = path.join(root, dir);
+		mkdirSync(full, { recursive: true });
+
+		const entries = operations
+			.map(({ name, id }) => {
+				const [entry, operation] = [JSON.stringify(name), JSON.stringify(id)];
+				return `{ name: ${entry}, config: { id: ${operation}, handler: () => ({ ran: ${entry} }) } }`;
+			})
+			.join(', ');
+
+		writeFileSync(
+			path.join(full, 'api.js'),
+			`export default { hooks: [], endpoints: [], ${extras} operations: [${entries}] };\n`
+		);
+	}
+
+	function bundle(dir: string, entries: { type: string; name: string }[]): Extension {
+		return {
+			path: path.join(root, dir),
+			name: dir,
+			type: 'bundle',
+			entrypoint: { app: 'app.js', api: 'api.js' },
+			entries,
+			local: true,
+		} as Extension;
+	}
+
+	// The mocked readdir skips built-in operation discovery.
+	async function loadedManager(extensions: Extension[]): Promise<ExtensionManager> {
+		const instance = new ExtensionManager();
+		(instance as any).getExtensions = async () => extensions;
+		const registerOperations = (instance as any).registerOperations.bind(instance);
+
+		(instance as any).registerOperations = async () => {
+			getFlowManager().addOperation('log', () => ({ ran: 'built-in' }), true);
+			await registerOperations();
+		};
+
+		await (instance as any).load();
+		return instance;
+	}
+
+	function runStep(type: string): Promise<unknown> {
+		const flow = {
+			id: 'f',
+			name: 'f',
+			status: 'active',
+			trigger: 'webhook',
+			accountability: null,
+			options: { method: 'POST', return: '$last', async: false },
+			operation: { id: 'op-x', key: 'step', type, options: {}, resolve: null, reject: null },
+		};
+
+		return (getFlowManager() as any).executeFlow(
+			flow,
+			{},
+			{ accountability: null, database: {}, schema: { collections: {}, relations: [] } }
+		);
+	}
+
+	const rowFor = (instance: ExtensionManager, name: string) =>
+		(instance as any).getDiagnostics().find((row: any) => row.name === name);
+
+	it('refuses a standalone operation with a built-in id, keeps the built-in, and registers one with its own id', async () => {
+		writeOperation('claim-log', 'log');
+		writeOperation('own-op', 'own-op-id');
+		const warn = vi.spyOn(logger, 'warn');
+
+		const instance = await loadedManager([
+			operationExtension('claim-log', 'claim-log', false),
+			operationExtension('own-op', 'own-op', false),
+		]);
+
+		expect(rowFor(instance, 'claim-log')).toMatchObject({ status: 'failed', reason: reserved });
+		expect(rowFor(instance, 'own-op').status).toBe('loaded');
+
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining('Couldn\'t register operation "claim-log": OPERATION_RESERVED')
+		);
+
+		expect(getFlowManager().hasBuiltinOperation('log')).toBe(true);
+		expect(getFlowManager().hasBuiltinOperation('own-op-id')).toBe(false);
+		expect(await runStep('log')).toEqual({ ran: 'built-in' });
+		expect(await runStep('own-op-id')).toEqual({ ran: 'own-op' });
+	});
+
+	it('refuses only the bundle operation entry that claims a built-in id, while its siblings register', async () => {
+		writeBundle(
+			'mixed-bundle',
+			[
+				{ name: 'mixed-own', id: 'mixed-own-id' },
+				{ name: 'mixed-claim', id: 'log' },
+			],
+			"hooks: [{ name: 'mixed-hook', config: () => undefined }], endpoints: [{ name: 'mixed-endpoint', config: () => undefined }],"
+		);
+
+		const instance = await loadedManager([
+			bundle('mixed-bundle', [
+				{ type: 'hook', name: 'mixed-hook' },
+				{ type: 'endpoint', name: 'mixed-endpoint' },
+				{ type: 'operation', name: 'mixed-own' },
+				{ type: 'operation', name: 'mixed-claim' },
+			]),
+		]);
+
+		expect(rowFor(instance, 'mixed-bundle')).toMatchObject({
+			status: 'partial',
+			entries: [
+				{ name: 'mixed-hook', type: 'hook', status: 'loaded' },
+				{ name: 'mixed-endpoint', type: 'endpoint', status: 'loaded' },
+				{ name: 'mixed-own', type: 'operation', status: 'loaded' },
+				{ name: 'mixed-claim', type: 'operation', status: 'failed', reason: reserved },
+			],
+		});
+
+		expect((instance as any).registeredEndpointRoutes.has('mixed-endpoint')).toBe(true);
+		expect(await runStep('log')).toEqual({ ran: 'built-in' });
+		expect(await runStep('mixed-own-id')).toEqual({ ran: 'mixed-own' });
+	});
+
+	it('keeps every manifest entry when the only server entry is refused, naming the id an entry claimed', async () => {
+		writeBundle('panel-bundle', [{ name: 'audit-log', id: 'log' }]);
+
+		const instance = await loadedManager([
+			bundle('panel-bundle', [
+				{ type: 'interface', name: 'audit-panel' },
+				{ type: 'operation', name: 'audit-log' },
+			]),
+		]);
+
+		const row = rowFor(instance, 'panel-bundle');
+
+		expect(row.status).toBe('failed');
+		expect(row.reason).toBeUndefined();
+
+		expect(row.entries).toEqual([
+			{ name: 'audit-panel', type: 'interface' },
+			{ name: 'audit-log', type: 'operation', status: 'failed', reason: reserved },
+		]);
+	});
+
+	it('records a bundle whose entries all register as it did before', async () => {
+		writeBundle('clean-bundle', [{ name: 'clean-op', id: 'clean-op-id' }]);
+
+		const instance = await loadedManager([
+			bundle('clean-bundle', [
+				{ type: 'interface', name: 'clean-panel' },
+				{ type: 'operation', name: 'clean-op' },
+			]),
+		]);
+
+		expect(rowFor(instance, 'clean-bundle')).toEqual({
+			name: 'clean-bundle',
+			type: 'bundle',
+			local: true,
+			status: 'loaded',
+			entries: [
+				{ name: 'clean-panel', type: 'interface' },
+				{ name: 'clean-op', type: 'operation' },
+			],
+		});
+	});
+
+	it('records both registrations when two operations share an entry name, and runs the permitted one', async () => {
+		writeBundle('twin-bundle', [
+			{ name: 'report', id: 'report-id' },
+			{ name: 'report', id: 'log' },
+		]);
+
+		const instance = await loadedManager([bundle('twin-bundle', [{ type: 'operation', name: 'report' }])]);
+
+		expect(rowFor(instance, 'twin-bundle')).toMatchObject({
+			status: 'partial',
+			entries: [
+				{ name: 'report', type: 'operation', status: 'loaded' },
+				{ name: 'report', type: 'operation', status: 'failed', reason: reserved },
+			],
+		});
+
+		expect(await runStep('report-id')).toEqual({ ran: 'report' });
+		expect(await runStep('log')).toEqual({ ran: 'built-in' });
+	});
+
+	it('never reports a manifest entry that the built artifact does not register', async () => {
+		writeBundle('stale-bundle', [{ name: 'audit-log', id: 'log' }]);
+
+		const instance = await loadedManager([
+			bundle('stale-bundle', [
+				{ type: 'endpoint', name: 'stale-endpoint' },
+				{ type: 'operation', name: 'audit-log' },
+			]),
+		]);
+
+		expect(rowFor(instance, 'stale-bundle')).toMatchObject({
+			status: 'failed',
+			entries: [
+				{ name: 'stale-endpoint', type: 'endpoint' },
+				{ name: 'audit-log', type: 'operation', status: 'failed', reason: reserved },
+			],
+		});
+
+		expect(rowFor(instance, 'stale-bundle').entries[0]).not.toHaveProperty('status');
+	});
+
+	it('keeps an extension-provided entry name from adding lines to the refusal warning', async () => {
+		writeBundle('noisy-bundle', [{ name: 'audit\nlog', id: 'log' }]);
+		const warn = vi.spyOn(logger, 'warn');
+
+		await loadedManager([bundle('noisy-bundle', [{ type: 'operation', name: 'audit\nlog' }])]);
+
+		const refusals = warn.mock.calls
+			.map(([message]) => String(message))
+			.filter((message) => message.includes('noisy-bundle'));
+
+		expect(refusals).toEqual([
+			'Couldn\'t register operation "audit?log" of bundle "noisy-bundle": OPERATION_RESERVED the operation id "log" belongs to a built-in operation',
+		]);
+	});
+
+	it('refuses the claim again after a reload and keeps running the built-in', async () => {
+		writeOperation('reload-claim', 'log');
+		const instance = await loadedManager([operationExtension('reload-claim', 'reload-claim', false)]);
+
+		await (instance as any).unload();
+		await (instance as any).load();
+
+		expect(rowFor(instance, 'reload-claim')).toMatchObject({ status: 'failed', reason: reserved });
+		expect(await runStep('log')).toEqual({ ran: 'built-in' });
+	});
+
+	// Vitest bypasses Node's CommonJS cache for this fixture.
+	it("tracks a refused operation's file, so the unload can evict it", async () => {
+		writeOperation('cjs-claim', 'log', true);
+		const instance = await loadedManager([operationExtension('cjs-claim', 'cjs-claim', false)]);
+
+		expect(rowFor(instance, 'cjs-claim')).toMatchObject({ status: 'failed', reason: reserved });
+
+		expect((instance as any).apiExtensions).toContainEqual({
+			path: path.join(root, 'cjs-claim', 'api.js'),
+		});
 	});
 });

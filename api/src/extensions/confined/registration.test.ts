@@ -1254,6 +1254,95 @@ describe('the confined bundle binding', () => {
 		getFlowManager().clearOperations();
 	}, 30_000);
 
+	describe('a confined claim on a built-in id', () => {
+		const reserved = { code: 'OPERATION_RESERVED', detail: 'the operation id "log" belongs to a built-in operation' };
+
+		afterEach(() => {
+			getFlowManager().clearOperations();
+		});
+
+		function runStep(type: string): Promise<unknown> {
+			const flow = {
+				id: 'f',
+				name: 'f',
+				status: 'active',
+				trigger: 'webhook',
+				accountability: null,
+				options: { method: 'POST', return: '$last', async: false },
+				operation: { id: 'op-x', key: 'step', type, options: {}, resolve: null, reject: null },
+			};
+
+			return (getFlowManager() as any).executeFlow(
+				flow,
+				{},
+				{ accountability: null, database: {}, schema: { collections: {}, relations: [] } }
+			);
+		}
+
+		async function loadWithBuiltin(extensions: Extension[]): Promise<ExtensionManager> {
+			getFlowManager().addOperation('log', (() => ({ ran: 'built-in' })) as any, true);
+			const instance = new ExtensionManager();
+			(instance as any).getExtensions = async () => extensions;
+			await (instance as any).load();
+			current = instance;
+			return instance;
+		}
+
+		it('refuses a top-level confined operation and keeps running the built-in', async () => {
+			writeConfinedOperationPackage('builtin-clash', 'log');
+
+			const instance = await loadWithBuiltin([operationExtension('builtin-clash', 'log', true)]);
+
+			expect(diagnosticFor(instance, 'log')).toMatchObject({ status: 'failed', reason: reserved });
+			expect(await runStep('log')).toEqual({ ran: 'built-in' });
+		}, 30_000);
+
+		it('refuses a bundle operation entry while its sibling endpoint mounts and the built-in runs', async () => {
+			const entries: BundleEntrySpec[] = [
+				{ type: 'operation', name: 'log', capabilities: { log: true } },
+				{ type: 'endpoint', name: 'reserved-sibling-ep', capabilities: { endpoint: { access: 'public' } } },
+			];
+
+			writeConfinedBundle('reserved-bundle', 'reserved-bundle', entries);
+
+			const instance = await loadWithBuiltin([confinedBundleExtension('reserved-bundle', 'reserved-bundle', entries)]);
+
+			const row = diagnosticFor(instance, 'reserved-bundle');
+			expect(row.status).toBe('partial');
+
+			expect(row.entries.find((entry: any) => entry.name === 'log')).toMatchObject({
+				status: 'failed',
+				reason: reserved,
+			});
+
+			expect(row.entries.find((entry: any) => entry.name === 'reserved-sibling-ep').status).toBe('loaded');
+
+			expect((await supertest(endpointApp(instance)).get('/reserved-sibling-ep/x')).status).toBe(200);
+			expect(await runStep('log')).toEqual({ ran: 'built-in' });
+		}, 30_000);
+
+		it('refuses every confined claim on the same built-in id as reserved rather than ambiguous', async () => {
+			const entries: BundleEntrySpec[] = [{ type: 'operation', name: 'log', capabilities: { log: true } }];
+
+			writeConfinedBundle('reserved-dup-bundle', 'reserved-dup-bundle', entries);
+			writeConfinedOperationPackage('reserved-dup-top', 'log');
+
+			const instance = await loadWithBuiltin([
+				operationExtension('reserved-dup-top', 'log', true),
+				confinedBundleExtension('reserved-dup-bundle', 'reserved-dup-bundle', entries),
+			]);
+
+			expect(diagnosticFor(instance, 'log')).toMatchObject({ status: 'failed', reason: reserved });
+
+			expect(diagnosticFor(instance, 'reserved-dup-bundle').entries[0]).toMatchObject({
+				status: 'failed',
+				reason: reserved,
+			});
+
+			expect(await runStep('log')).toEqual({ ran: 'built-in' });
+		}, 30_000);
+	});
+
 	it('fails the whole bundle with no per-entry loaded statuses when the shared artifact does not probe', async () => {
 		const entries: BundleEntrySpec[] = [
 			{ type: 'endpoint', name: 'ep', capabilities: { endpoint: { access: 'public' } } },
