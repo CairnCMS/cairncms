@@ -1,4 +1,5 @@
 import { defineOperationApp } from '@cairncms/utils';
+import { fieldsFromMetadata } from '@/operations/fields-from-metadata';
 
 export default defineOperationApp({
 	id: 'condition',
@@ -11,40 +12,39 @@ export default defineOperationApp({
 			text: filter,
 		},
 	],
-	options: () => [
-		{
-			field: 'filter',
-			name: '$t:condition_rules',
-			type: 'json',
-			meta: {
-				width: 'full',
-				interface: 'input-code',
-				options: {
-					language: 'json',
-					placeholder: JSON.stringify(
-						{
-							$trigger: {
-								category: {
-									_eq: 'Example',
+	options: () =>
+		fieldsFromMetadata('condition', {
+			filter: {
+				name: '$t:condition_rules',
+				meta: {
+					width: 'full',
+					interface: 'input-code',
+					options: {
+						language: 'json',
+						placeholder: JSON.stringify(
+							{
+								$trigger: {
+									category: {
+										_eq: 'Example',
+									},
 								},
 							},
-						},
-						null,
-						2
-					),
-					template: JSON.stringify(
-						{
-							$trigger: {
-								category: {
-									_eq: 'Example',
+							null,
+							2
+						),
+						template: JSON.stringify(
+							{
+								$trigger: {
+									category: {
+										_eq: 'Example',
+									},
 								},
 							},
-						},
-						null,
-						2
-					),
+							null,
+							2
+						),
+					},
 				},
 			},
-		},
-	],
+		}),
 });

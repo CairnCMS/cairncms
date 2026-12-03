@@ -1,4 +1,5 @@
 import { defineOperationApp } from '@cairncms/utils';
+import { fieldsFromMetadata } from '@/operations/fields-from-metadata';
 
 export default defineOperationApp({
 	id: 'request',
@@ -15,32 +16,16 @@ export default defineOperationApp({
 			text: method ?? 'GET',
 		},
 	],
-	options: [
-		{
-			field: 'method',
+	options: fieldsFromMetadata('request', {
+		method: {
 			name: '$t:operations.request.method',
-			type: 'string',
 			meta: {
 				width: 'half',
 				interface: 'select-dropdown',
-				options: {
-					choices: [
-						{ value: 'GET', text: 'GET' },
-						{ value: 'POST', text: 'POST' },
-						{ value: 'PATCH', text: 'PATCH' },
-						{ value: 'DELETE', text: 'DELETE' },
-					],
-					allowOther: true,
-				},
-			},
-			schema: {
-				default_value: 'GET',
 			},
 		},
-		{
-			field: 'url',
+		url: {
 			name: '$t:operations.request.url',
-			type: 'string',
 			meta: {
 				width: 'half',
 				interface: 'input',
@@ -49,10 +34,8 @@ export default defineOperationApp({
 				},
 			},
 		},
-		{
-			field: 'headers',
+		headers: {
 			name: '$t:operations.request.headers',
-			type: 'json',
 			meta: {
 				width: 'full',
 				interface: 'list',
@@ -88,10 +71,8 @@ export default defineOperationApp({
 				},
 			},
 		},
-		{
-			field: 'body',
+		body: {
 			name: '$t:request_body',
-			type: 'text',
 			meta: {
 				width: 'full',
 				interface: 'input-multiline',
@@ -101,5 +82,5 @@ export default defineOperationApp({
 				},
 			},
 		},
-	],
+	}),
 });
