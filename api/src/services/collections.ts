@@ -3,7 +3,6 @@ import type { SchemaInspector, Table } from '@cairncms/schema';
 import { createInspector } from '@cairncms/schema';
 import type { Accountability, FieldMeta, RawField, SchemaOverview } from '@cairncms/types';
 import { addFieldFlag, toArray } from '@cairncms/utils';
-import Joi from 'joi';
 import type Keyv from 'keyv';
 import type { Knex } from 'knex';
 import { chunk, omit } from 'lodash-es';
@@ -26,6 +25,7 @@ import type {
 	CollectionMeta,
 	MutationOptions,
 } from '../types/index.js';
+import { integerPosition } from '../utils/field-position.js';
 import { getSchema } from '../utils/get-schema.js';
 import {
 	assertCollectionAbsent,
@@ -41,13 +41,6 @@ export type RawCollection = {
 	schema?: Partial<Table> | null;
 	meta?: Partial<CollectionMeta> | null;
 };
-
-const positionSchema = Joi.number().integer().required();
-
-function integerPosition(value: unknown): number | null {
-	const { value: position, error } = positionSchema.validate(value);
-	return error ? null : position;
-}
 
 function withDefaultSorts(metas: FieldMeta[]): FieldMeta[] {
 	const groups = new Map<string | null, { taken: Set<number>; next: number }>();

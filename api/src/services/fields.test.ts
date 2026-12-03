@@ -400,7 +400,7 @@ describe('createField position', () => {
 		relations: [],
 	};
 
-	type Row = { collection: string; group: string | null; sort: number | null };
+	type Row = { collection: string; group: string | null; sort: number | string | null };
 
 	async function create(meta: Record<string, unknown>, rows: Row[], type = 'string') {
 		db = vi.mocked(knex.default({ client: MockClient, dialect: 'pg' }));
@@ -429,7 +429,7 @@ describe('createField position', () => {
 		return written;
 	}
 
-	const row = (sort: number | null, group: string | null = null, collection = 'articles'): Row => ({
+	const row = (sort: Row['sort'], group: string | null = null, collection = 'articles'): Row => ({
 		collection,
 		group,
 		sort,
@@ -450,6 +450,14 @@ describe('createField position', () => {
 
 	it('leaves the position unset when any sibling is unnumbered', async () => {
 		expect(await create({}, [row(1), row(null)])).not.toHaveProperty('sort');
+	});
+
+	it('leaves the position unset when a sibling has a blank position', async () => {
+		expect(await create({}, [row(1), row('')])).not.toHaveProperty('sort');
+	});
+
+	it('reads a sibling position returned as a string', async () => {
+		expect((await create({}, [row(1), row('4')]))?.['sort']).toBe(5);
 	});
 
 	it('leaves the position unset when a sibling is at the largest storable position', async () => {

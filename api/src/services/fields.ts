@@ -24,6 +24,7 @@ import {
 	assertFieldTypeIsSupported,
 } from '../utils/schema-diff-validators.js';
 import getDefaultValue from '../utils/get-default-value.js';
+import { integerPosition } from '../utils/field-position.js';
 import getLocalType from '../utils/get-local-type.js';
 import { getSchema } from '../utils/get-schema.js';
 import { sanitizeColumn } from '../utils/sanitize-schema.js';
@@ -38,9 +39,14 @@ async function nextFieldSort(knex: Knex, collection: string, group: string | nul
 	const siblings = rows.filter((row) => row.collection === collection && (row.group ?? null) === group);
 
 	if (siblings.length === 0) return 1;
-	if (siblings.some((row) => row.sort === null || row.sort === undefined)) return undefined;
 
-	const max = siblings.reduce((highest, row) => Math.max(highest, Number(row.sort)), -Infinity);
+	let max = -Infinity;
+
+	for (const sibling of siblings) {
+		const position = integerPosition(sibling.sort);
+		if (position === null) return undefined;
+		max = Math.max(max, position);
+	}
 
 	return max < MAX_FIELD_SORT ? max + 1 : undefined;
 }
