@@ -30,6 +30,21 @@ import { sanitizeColumn } from '../utils/sanitize-schema.js';
 import { shouldClearCache } from '../utils/should-clear-cache.js';
 import { RelationsService } from './relations.js';
 
+// The largest value PostgreSQL stores in directus_fields.sort, the narrowest of the supported databases.
+const MAX_FIELD_SORT = 2147483647;
+
+async function nextFieldSort(knex: Knex, collection: string, group: string | null): Promise<number | undefined> {
+	const rows = await knex.select('collection', 'group', 'sort').from('directus_fields').where({ collection });
+	const siblings = rows.filter((row) => row.collection === collection && (row.group ?? null) === group);
+
+	if (siblings.length === 0) return 1;
+	if (siblings.some((row) => row.sort === null || row.sort === undefined)) return undefined;
+
+	const max = siblings.reduce((highest, row) => Math.max(highest, Number(row.sort)), -Infinity);
+
+	return max < MAX_FIELD_SORT ? max + 1 : undefined;
+}
+
 export class FieldsService {
 	knex: Knex;
 	helpers: Helpers;
@@ -309,9 +324,15 @@ export class FieldsService {
 				}
 
 				if (hookAdjustedField.meta) {
+					const sort =
+						hookAdjustedField.meta.sort === undefined
+							? await nextFieldSort(trx, collection, hookAdjustedField.meta.group ?? null)
+							: hookAdjustedField.meta.sort;
+
 					await itemsService.createOne(
 						{
 							...hookAdjustedField.meta,
+							...(sort === undefined ? {} : { sort }),
 							collection: collection,
 							field: hookAdjustedField.field,
 						},
