@@ -7,7 +7,7 @@ import type {
 	OperationHandler,
 	SchemaOverview,
 } from '@cairncms/types';
-import { Action } from '@cairncms/constants';
+import { Action, CORE_OPERATIONS, extensionOperationMetadata, type OperationMetadata } from '@cairncms/constants';
 import { applyOptionsData, isValidJSON, parseJSON, toArray } from '@cairncms/utils';
 import type { Knex } from 'knex';
 import { isPlainObject, omit, pick } from 'lodash-es';
@@ -99,6 +99,8 @@ export function getFlowManager(): FlowManager {
 const REDACTING_BUILTIN_OPERATION_TYPES = new Set(['log', 'exec']);
 
 const TARGETING_BUILTIN_OPERATION_TYPES = new Set(['item-read', 'item-update', 'item-delete']);
+
+const CORE_OPERATION_METADATA = new Map(CORE_OPERATIONS.map((entry) => [entry.id, entry]));
 
 type StepFailure = { data: unknown; rejection?: { status: number; code: string; message: string } };
 
@@ -274,6 +276,34 @@ class FlowManager {
 	/** Only the built-in loader registers handlers as trusted. */
 	public hasBuiltinOperation(id: string): boolean {
 		return this.operations.get(id)?.trusted === true;
+	}
+
+	/** Resolves in the same order as `executeOperation`, so the metadata describes the handler a step would run. */
+	public getOperationMetadata(id: string): OperationMetadata | undefined {
+		const entry = this.operations.get(id);
+
+		if (this.confinedOperations.has(id)) {
+			const descriptor = this.confinedOperations.get(id);
+			if (entry !== undefined || !descriptor) return undefined;
+			return extensionOperationMetadata(id, descriptor.referenceKeys);
+		}
+
+		if (entry === undefined) return undefined;
+		if (!entry.trusted) return extensionOperationMetadata(id);
+
+		const core = CORE_OPERATION_METADATA.get(id);
+
+		// Entries share input objects, so a caller's edit would otherwise reach every later lookup.
+		return core ? structuredClone(core) : { ...extensionOperationMetadata(id), source: 'core' };
+	}
+
+	public listOperationMetadata(): OperationMetadata[] {
+		const ids = new Set([...this.operations.keys(), ...this.confinedOperations.keys()]);
+
+		return [...ids]
+			.sort()
+			.map((id) => this.getOperationMetadata(id))
+			.filter((metadata): metadata is OperationMetadata => metadata !== undefined);
 	}
 
 	public clearConfinedOperations(): void {
