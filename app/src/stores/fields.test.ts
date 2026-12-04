@@ -195,3 +195,24 @@ describe('parseField action in a non-English locale', () => {
 		expect(i18n.global.te(`fields.${mockField.collection}.body`)).toBe(false);
 	});
 });
+
+describe('getFieldsForCollection', () => {
+	const field = (name: string, sort: number | string) =>
+		merge({}, mockField, { field: name, meta: { field: name, sort } }) as Field;
+
+	test('places a field at position 0 before a field at position 1', () => {
+		const fieldsStore = useFieldsStore();
+
+		fieldsStore.fields = [field('second', 1), field('first', 0)];
+
+		expect(fieldsStore.getFieldsForCollection('a').map((item) => item.field)).toEqual(['first', 'second']);
+	});
+
+	test('places a field with a blank position after a field at position 1', () => {
+		const fieldsStore = useFieldsStore();
+
+		fieldsStore.fields = [field('blank', ''), field('first', 1)];
+
+		expect(fieldsStore.getFieldsForCollection('a').map((item) => item.field)).toEqual(['first', 'blank']);
+	});
+});
