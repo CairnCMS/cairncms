@@ -13,6 +13,7 @@
 	},
 	"devDependencies": {
 		"@aws-sdk/client-s3": "3.1164.0",
+		"@cairncms/constants": "workspace:*",
 		"@cairncms/schema": "workspace:*",
 		"@cairncms/sdk": "workspace:*",
 		"@cairncms/test-utils": "workspace:*",

@@ -1,0 +1,518 @@
+[
+	{
+		"id": "a6c2f718-dae7-46cb-a78e-15dfde0b25f8",
+		"name": "Outputs read",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "3fa94607-3451-4d07-94a9-270bed8a830d",
+		"operations": [
+			{
+				"id": "3fa94607-3451-4d07-94a9-270bed8a830d",
+				"name": null,
+				"key": "read",
+				"type": "item-read",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_outputs",
+					"permissions": "$full",
+					"key": "{{ $trigger.body.key }}"
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "1627a8f3-2331-43df-a3db-0cc5ce3f9821",
+		"name": "Outputs read by query",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "403449e6-76a7-47d4-99aa-38ccf5d51591",
+		"operations": [
+			{
+				"id": "403449e6-76a7-47d4-99aa-38ccf5d51591",
+				"name": null,
+				"key": "read",
+				"type": "item-read",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_outputs",
+					"permissions": "$full",
+					"query": { "filter": { "category": { "_eq": "picked" } } }
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "53bca022-b933-4d42-a2b7-ab35958a9228",
+		"name": "Outputs create",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "2744abdf-8bd5-4bcf-8d68-3380265934bf",
+		"operations": [
+			{
+				"id": "2744abdf-8bd5-4bcf-8d68-3380265934bf",
+				"name": null,
+				"key": "create",
+				"type": "item-create",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_outputs",
+					"permissions": "$full",
+					"payload": "{{ $trigger.body.payload }}"
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "d665b19e-8fb3-4a25-b190-a615e79b47a7",
+		"name": "Outputs create without payload",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "cac3b696-9125-4cfb-84f0-f8e61e0f1540",
+		"operations": [
+			{
+				"id": "cac3b696-9125-4cfb-84f0-f8e61e0f1540",
+				"name": null,
+				"key": "create",
+				"type": "item-create",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_outputs",
+					"permissions": "$full"
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "3d6685c0-5520-426e-a040-7fe61d46a096",
+		"name": "Outputs update",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "04c4c02f-09ed-4b61-a734-5f2f6be3764c",
+		"operations": [
+			{
+				"id": "04c4c02f-09ed-4b61-a734-5f2f6be3764c",
+				"name": null,
+				"key": "update",
+				"type": "item-update",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_outputs",
+					"permissions": "$full",
+					"key": "{{ $trigger.body.key }}",
+					"payload": "{{ $trigger.body.payload }}"
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "2d7d978b-fae4-493d-9089-d72e82763afe",
+		"name": "Outputs update by query",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "1f4572c4-598a-4b6b-b9b8-44b32d7fb07c",
+		"operations": [
+			{
+				"id": "1f4572c4-598a-4b6b-b9b8-44b32d7fb07c",
+				"name": null,
+				"key": "update",
+				"type": "item-update",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_outputs",
+					"permissions": "$full",
+					"payload": "{{ $trigger.body.payload }}",
+					"query": { "filter": { "category": { "_eq": "picked" } } }
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "2bd96976-256f-43ce-bb70-67be6bc12ba8",
+		"name": "Outputs delete",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "b6672be4-882f-46b3-94f9-828d5bc18ec1",
+		"operations": [
+			{
+				"id": "b6672be4-882f-46b3-94f9-828d5bc18ec1",
+				"name": null,
+				"key": "delete",
+				"type": "item-delete",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_outputs",
+					"permissions": "$full",
+					"key": "{{ $trigger.body.key }}"
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "593e1ab5-c37c-4ef1-aee8-280036f2a743",
+		"name": "Outputs delete by query",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "9a80d199-4aa7-4622-b5fe-7d97b3235f94",
+		"operations": [
+			{
+				"id": "9a80d199-4aa7-4622-b5fe-7d97b3235f94",
+				"name": null,
+				"key": "delete",
+				"type": "item-delete",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_outputs",
+					"permissions": "$full",
+					"query": { "filter": { "category": { "_eq": "picked" } } }
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "1ece3da8-669a-434f-94a6-5d2c76541cf7",
+		"name": "Outputs condition",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "eef5652c-83d7-4db8-86f9-f07419dfc697",
+		"operations": [
+			{
+				"id": "eef5652c-83d7-4db8-86f9-f07419dfc697",
+				"name": null,
+				"key": "check",
+				"type": "condition",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"filter": { "$trigger": { "body": { "pass": { "_eq": true } } } }
+				},
+				"resolve": null,
+				"reject": "e0d04f60-ff70-445d-a284-d88878cc3782"
+			},
+			{
+				"id": "e0d04f60-ff70-445d-a284-d88878cc3782",
+				"name": null,
+				"key": "received",
+				"type": "transform",
+				"position_x": 37,
+				"position_y": 19,
+				"options": { "json": "{{ $last }}" },
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "c61cadac-4e4e-47ab-a5b8-ac5b51174d75",
+		"name": "Outputs condition error",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "b47259a5-f342-4e90-bee3-e61bde18c5c4",
+		"operations": [
+			{
+				"id": "b47259a5-f342-4e90-bee3-e61bde18c5c4",
+				"name": null,
+				"key": "check",
+				"type": "condition",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"filter": { "$trigger": { "body": { "pass": { "_regex": "[" } } } }
+				},
+				"resolve": null,
+				"reject": "fb17c365-f397-428a-8096-c39da8d56c28"
+			},
+			{
+				"id": "fb17c365-f397-428a-8096-c39da8d56c28",
+				"name": null,
+				"key": "received",
+				"type": "transform",
+				"position_x": 37,
+				"position_y": 19,
+				"options": { "json": "{{ $last }}" },
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "dfd722fb-b19e-4c6e-ba30-38e1ac70c563",
+		"name": "Outputs transform",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "ccd8a2b3-1cb2-44eb-ad0b-9acbc331ccac",
+		"operations": [
+			{
+				"id": "ccd8a2b3-1cb2-44eb-ad0b-9acbc331ccac",
+				"name": null,
+				"key": "shape",
+				"type": "transform",
+				"position_x": 19,
+				"position_y": 1,
+				"options": { "json": { "echo": "{{ $trigger.body.value }}" } },
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "d6f4e8f7-7947-44e2-95c1-a610de844479",
+		"name": "Outputs script",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "ead338ae-e8da-4d86-b697-0c789ed98443",
+		"operations": [
+			{
+				"id": "ead338ae-e8da-4d86-b697-0c789ed98443",
+				"name": null,
+				"key": "script",
+				"type": "exec",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"code": "module.exports = async function(data) {\n\treturn { doubled: data.$trigger.body.value * 2 };\n}"
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "d10248fe-4691-4d2a-80f1-9e1e4a4b1496",
+		"name": "Outputs request",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "4e4f7c0c-af4b-4c16-94d1-052c8ed6cd5e",
+		"operations": [
+			{
+				"id": "4e4f7c0c-af4b-4c16-94d1-052c8ed6cd5e",
+				"name": null,
+				"key": "fetch",
+				"type": "request",
+				"position_x": 19,
+				"position_y": 1,
+				"options": { "method": "GET", "url": "{{ $trigger.body.url }}" },
+				"resolve": null,
+				"reject": "3459dcf1-fe88-4cfb-8073-9f5415292f0f"
+			},
+			{
+				"id": "3459dcf1-fe88-4cfb-8073-9f5415292f0f",
+				"name": null,
+				"key": "received",
+				"type": "transform",
+				"position_x": 37,
+				"position_y": 19,
+				"options": { "json": "{{ $last }}" },
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "56c1a40a-edc5-45e1-bb62-dff7651675d8",
+		"name": "Outputs notification",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "2d42dfaa-92f2-49b2-9e44-93bf3c9b8f3d",
+		"operations": [
+			{
+				"id": "2d42dfaa-92f2-49b2-9e44-93bf3c9b8f3d",
+				"name": null,
+				"key": "notify",
+				"type": "notification",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"recipient": "{{ $trigger.body.recipient }}",
+					"permissions": "$full",
+					"subject": "Output check",
+					"message": "Sent by a flow"
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "3d61235e-ef13-44c5-837e-72e47bbba046",
+		"name": "Outputs log and sleep",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "685ed6db-e2c6-47d5-bf96-c51d5c08b875",
+		"operations": [
+			{
+				"id": "685ed6db-e2c6-47d5-bf96-c51d5c08b875",
+				"name": null,
+				"key": "log",
+				"type": "log",
+				"position_x": 19,
+				"position_y": 1,
+				"options": { "message": "Output check" },
+				"resolve": "c922f29e-ecc8-493b-9ee1-9d56bdc50cdf",
+				"reject": null
+			},
+			{
+				"id": "c922f29e-ecc8-493b-9ee1-9d56bdc50cdf",
+				"name": null,
+				"key": "pause",
+				"type": "sleep",
+				"position_x": 37,
+				"position_y": 1,
+				"options": { "milliseconds": 1 },
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "12e49970-2e24-4040-bf78-f4f7d4540ad2",
+		"name": "Outputs trigger",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "webhook",
+		"accountability": "all",
+		"options": { "method": "POST", "return": "$last", "cacheEnabled": false },
+		"operation": "c051a9f1-298a-46e7-bed4-178ac9f145a2",
+		"operations": [
+			{
+				"id": "c051a9f1-298a-46e7-bed4-178ac9f145a2",
+				"name": null,
+				"key": "call",
+				"type": "trigger",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"flow": "7cf47305-cc2a-4f31-bac0-d3dfaaf292e2",
+					"payload": "{{ $trigger.body.payload }}"
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "7cf47305-cc2a-4f31-bac0-d3dfaaf292e2",
+		"name": "Outputs child",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "operation",
+		"accountability": "all",
+		"options": { "return": "$last" },
+		"operation": "5c9938c6-f466-4ec0-b143-55d3eabf9cb0",
+		"operations": [
+			{
+				"id": "5c9938c6-f466-4ec0-b143-55d3eabf9cb0",
+				"name": null,
+				"key": "echo",
+				"type": "transform",
+				"position_x": 19,
+				"position_y": 1,
+				"options": { "json": { "received": "{{ $trigger.value }}" } },
+				"resolve": null,
+				"reject": null
+			}
+		]
+	}
+]

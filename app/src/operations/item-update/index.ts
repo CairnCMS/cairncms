@@ -1,4 +1,5 @@
 import { defineOperationApp, toArray } from '@cairncms/utils';
+import { fieldsFromMetadata } from '@/operations/fields-from-metadata';
 
 export default defineOperationApp({
 	id: 'item-update',
@@ -19,61 +20,35 @@ export default defineOperationApp({
 
 		return overviewItems;
 	},
-	options: [
-		{
-			field: 'collection',
+	options: fieldsFromMetadata('item-update', {
+		collection: {
 			name: '$t:collection',
-			type: 'string',
 			meta: {
 				width: 'half',
 				interface: 'system-collection',
 			},
 		},
-		{
-			field: 'permissions',
+		permissions: {
 			name: '$t:permissions',
-			type: 'string',
-			schema: {
-				default_value: '$trigger',
-			},
 			meta: {
 				width: 'half',
 				interface: 'select-dropdown',
-				options: {
-					choices: [
-						{
-							text: 'From Trigger',
-							value: '$trigger',
-						},
-						{
-							text: 'Public Role',
-							value: '$public',
-						},
-						{
-							text: 'Full Access',
-							value: '$full',
-						},
-					],
-					allowOther: true,
-				},
+			},
+			choiceText: {
+				$trigger: 'From Trigger',
+				$public: 'Public Role',
+				$full: 'Full Access',
 			},
 		},
-		{
-			field: 'emitEvents',
+		emitEvents: {
 			name: '$t:operations.item-update.emit_events',
-			type: 'boolean',
 			meta: {
 				width: 'half',
 				interface: 'boolean',
 			},
-			schema: {
-				default_value: false,
-			},
 		},
-		{
-			field: 'key',
+		key: {
 			name: '$t:operations.item-update.key',
-			type: 'csv',
 			meta: {
 				width: 'half',
 				interface: 'tags',
@@ -82,10 +57,8 @@ export default defineOperationApp({
 				},
 			},
 		},
-		{
-			field: 'payload',
+		payload: {
 			name: '$t:operations.item-update.payload',
-			type: 'json',
 			meta: {
 				width: 'full',
 				interface: 'input-code',
@@ -95,10 +68,8 @@ export default defineOperationApp({
 				},
 			},
 		},
-		{
-			field: 'query',
+		query: {
 			name: '$t:operations.item-update.query',
-			type: 'json',
 			meta: {
 				width: 'full',
 				interface: 'input-code',
@@ -129,5 +100,5 @@ export default defineOperationApp({
 				},
 			},
 		},
-	],
+	}),
 });
