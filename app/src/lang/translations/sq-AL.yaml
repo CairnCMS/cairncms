@@ -123,16 +123,6 @@ unarchive_confirm: A jeni të sigurtë që doni të çarkivoni këtë artikull?
 nested_files_folders_will_be_moved: Skedarët dhe dosjet e brendshme do të lëvizin një nivel lart.
 validation_errors_notice: 'Fushat e mëposhtme kanë vlera të pavlefshme:'
 validationError:
-  eq: Vlera duhet të jetë {valid}
-  neq: Vlera nuk mund të jetë {invalid}
-  in: Vlera duhet të jetë një nga {valid}
-  nin: Vlera nuk mund të jetë një nga {invalid}
-  contains: Vlera duhet të përmbajë {substring}
-  ncontains: Vlera nuk mund të përmbajë {substring}
-  gt: Vlera duhet të jetë më e madhe se {valid}
-  gte: Vlera duhet të jetë më e madhe ose e barabartë me {valid}
-  lt: Vlera duhet të jetë më e vogël se {valid}
-  lte: Vlera duhet të jetë më e vogël ose e barabartë me {valid}
   empty: Vlera duhet të jetë bosh
   nempty: Vlera nuk mund të jetë bosh
   null: Vlera duhet të jetë null
@@ -343,7 +333,7 @@ revision_delta_reverted: U rikthye
 revision_delta_update_message: Kjo fushë është përditësuar por vlera e saj është e fshehur për arsye sigurie.
 revision_delta_other: Rishikim
 revision_delta_by: '{date} nga {user}'
-presentation_text_values_cannot_be_reimported: 'Përdor tekst prezantimi, vlerat nuk mund të rimportohen.'
+presentation_text_values_cannot_be_reimported: "Përdor tekst prezantimi, vlerat nuk mund të rimportohen."
 download_page_as_csv: 'Shkarko Faqen si CSV'''
 private_user: Përdorues Privat
 creation_preview: Parapamje e Krijimit
@@ -2077,7 +2067,7 @@ operations:
     message: Mesazh
   request:
     name: Webhook / Kërkesë URL
-    description: 'Bëj një kërkesë në një URL'
+    description: "Bëj një kërkesë në një URL"
     url: URL
     url_placeholder: https://example.com/example
     method: Metoda

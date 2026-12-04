@@ -1,4 +1,5 @@
 import { KNEX_TYPES, REGEX_BETWEEN_PARENS } from '@cairncms/constants';
+import { ForbiddenException, InvalidPayloadException } from '@cairncms/exceptions';
 import type { Column, SchemaInspector } from '@cairncms/schema';
 import { createInspector } from '@cairncms/schema';
 import type { Accountability, Field, FieldMeta, RawField, SchemaOverview, Type } from '@cairncms/types';
@@ -14,7 +15,6 @@ import getDatabase, { getSchemaInspector } from '../database/index.js';
 import { systemFieldRows } from '../database/system-data/fields/index.js';
 import emitter from '../emitter.js';
 import { translateDatabaseError } from '../exceptions/database/translate.js';
-import { ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
 import { ItemsService } from '../services/items.js';
 import { PayloadService } from '../services/payload.js';
 import type { AbstractServiceOptions, ActionEventParams, MutationOptions } from '../types/index.js';
@@ -24,11 +24,32 @@ import {
 	assertFieldTypeIsSupported,
 } from '../utils/schema-diff-validators.js';
 import getDefaultValue from '../utils/get-default-value.js';
+import { integerPosition } from '../utils/field-position.js';
 import getLocalType from '../utils/get-local-type.js';
 import { getSchema } from '../utils/get-schema.js';
 import { sanitizeColumn } from '../utils/sanitize-schema.js';
 import { shouldClearCache } from '../utils/should-clear-cache.js';
 import { RelationsService } from './relations.js';
+
+// The largest value PostgreSQL stores in directus_fields.sort, the narrowest of the supported databases.
+const MAX_FIELD_SORT = 2147483647;
+
+async function nextFieldSort(knex: Knex, collection: string, group: string | null): Promise<number | undefined> {
+	const rows = await knex.select('collection', 'group', 'sort').from('directus_fields').where({ collection });
+	const siblings = rows.filter((row) => row.collection === collection && (row.group ?? null) === group);
+
+	if (siblings.length === 0) return 1;
+
+	let max = -Infinity;
+
+	for (const sibling of siblings) {
+		const position = integerPosition(sibling.sort);
+		if (position === null) return undefined;
+		max = Math.max(max, position);
+	}
+
+	return max < MAX_FIELD_SORT ? max + 1 : undefined;
+}
 
 export class FieldsService {
 	knex: Knex;
@@ -309,9 +330,15 @@ export class FieldsService {
 				}
 
 				if (hookAdjustedField.meta) {
+					const sort =
+						hookAdjustedField.meta.sort === undefined
+							? await nextFieldSort(trx, collection, hookAdjustedField.meta.group ?? null)
+							: hookAdjustedField.meta.sort;
+
 					await itemsService.createOne(
 						{
 							...hookAdjustedField.meta,
+							...(sort === undefined ? {} : { sort }),
 							collection: collection,
 							field: hookAdjustedField.field,
 						},

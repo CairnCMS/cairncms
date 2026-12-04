@@ -1,3 +1,4 @@
+import { ForbiddenException, InvalidPayloadException } from '@cairncms/exceptions';
 import type { SchemaInspector, Table } from '@cairncms/schema';
 import { createInspector } from '@cairncms/schema';
 import type { Accountability, FieldMeta, RawField, SchemaOverview } from '@cairncms/types';
@@ -14,7 +15,6 @@ import { isInternalTable } from '../database/internal-tables.js';
 import { systemCollectionRows } from '../database/system-data/collections/index.js';
 import emitter from '../emitter.js';
 import env from '../env.js';
-import { ForbiddenException, InvalidPayloadException } from '../exceptions/index.js';
 import { deleteSettingsByCollection } from '../services/extension-settings-store.js';
 import { FieldsService } from '../services/fields.js';
 import { ItemsService } from '../services/items.js';
@@ -25,11 +25,13 @@ import type {
 	CollectionMeta,
 	MutationOptions,
 } from '../types/index.js';
+import { integerPosition } from '../utils/field-position.js';
 import { getSchema } from '../utils/get-schema.js';
 import {
 	assertCollectionAbsent,
 	assertCollectionNameAllowed,
 	assertCollectionPresent,
+	assertFieldTypeIsSupported,
 } from '../utils/schema-diff-validators.js';
 import { shouldClearCache } from '../utils/should-clear-cache.js';
 
@@ -39,6 +41,31 @@ export type RawCollection = {
 	schema?: Partial<Table> | null;
 	meta?: Partial<CollectionMeta> | null;
 };
+
+function withDefaultSorts(metas: FieldMeta[]): FieldMeta[] {
+	const groups = new Map<string | null, { taken: Set<number>; next: number }>();
+
+	const groupOf = (meta: FieldMeta) => {
+		const key = meta.group ?? null;
+		const group = groups.get(key) ?? { taken: new Set<number>(), next: 1 };
+		groups.set(key, group);
+		return group;
+	};
+
+	for (const meta of metas) {
+		const position = integerPosition(meta.sort);
+		if (position !== null) groupOf(meta).taken.add(position);
+	}
+
+	return metas.map((meta) => {
+		if (meta.sort !== undefined) return meta;
+
+		const group = groupOf(meta);
+		while (group.taken.has(group.next)) group.next++;
+
+		return { ...meta, sort: group.next++ };
+	});
+}
 
 export class CollectionsService {
 	knex: Knex;
@@ -61,6 +88,12 @@ export class CollectionsService {
 		this.systemCache = systemCache;
 	}
 
+	private assertFieldTypesSupported(payload: RawCollection): void {
+		for (const field of payload.fields ?? []) {
+			if (field.type && ALIAS_TYPES.includes(field.type) === false) assertFieldTypeIsSupported(field);
+		}
+	}
+
 	/**
 	 * Create a single new collection
 	 */
@@ -70,6 +103,7 @@ export class CollectionsService {
 		}
 
 		assertCollectionNameAllowed(payload.collection);
+		this.assertFieldTypesSupported(payload);
 
 		const nestedActionEvents: ActionEventParams[] = [];
 
@@ -143,7 +177,9 @@ export class CollectionsService {
 						schema: this.schema,
 					});
 
-					const fieldPayloads = payload.fields!.filter((field) => field.meta).map((field) => field.meta) as FieldMeta[];
+					const fieldPayloads = withDefaultSorts(
+						payload.fields!.filter((field) => field.meta).map((field) => field.meta) as FieldMeta[]
+					);
 
 					await fieldItemsService.createMany(fieldPayloads, {
 						bypassEmitAction: (params) =>
@@ -199,6 +235,12 @@ export class CollectionsService {
 	 * Create multiple new collections
 	 */
 	async createMany(payloads: RawCollection[], opts?: MutationOptions): Promise<string[]> {
+		if (this.accountability && this.accountability.admin !== true) {
+			throw new ForbiddenException();
+		}
+
+		for (const payload of payloads) this.assertFieldTypesSupported(payload);
+
 		const nestedActionEvents: ActionEventParams[] = [];
 
 		try {

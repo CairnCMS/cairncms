@@ -4,6 +4,29 @@ All notable changes to CairnCMS are documented in this file. Releases are listed
 
 CairnCMS uses the Semantic Versioning number format (`MAJOR.MINOR.PATCH`) but does not promise strict SemVer compatibility. See the [versioning policy](https://cairncms.dev/docs/manage/upgrades/#versioning-policy) for deprecation windows and the cases where minor or patch releases can include breaking changes.
 
+## [1.8.1]
+
+### Fixes & Improvements
+
+- Validated geometry field types before building columns. (#364)
+- Fixed blank calendar labels when templates use multiple fields from the same relation (thank you, @Prashaxt). (#372)
+- Excluded collection folders from Flow trigger collection lists (thank you, @Prashaxt). (#373)
+- Selected users for query deletes with the caller's permissions. (#377)
+- Fixed config apply outcome reporting. (#380)
+- Improved exception typing and error handling. (#366)
+	- Typed exception details throughout the API. (#365)
+	- Typed the exceptions context for server extensions. (#376)
+	- Prevented validation errors from exposing sensitive values. (#378)
+	- Fixed GraphQL error reporting and validation diagnostics. (#379)
+- Fixed item pages for primary keys containing commas. (#381)
+- Fixed Flow editor refresh and save behavior. (#382)
+- Accepted GeoJSON strings in spatial filters. (#383)
+- Gave storage ranges explicit start and end bounds. (#385)
+- Enforced case-insensitive prefix and suffix rules in filters and validation. (#394)
+- Fixed startup warnings and error messages for custom migrations. (#396)
+- Showed a case-sensitivity tip when creating a collection. (#398)
+- Saved field positions when creating collections and fields. (#401)
+
 ## [1.8.0]
 
 ### Potential Breaking Changes
