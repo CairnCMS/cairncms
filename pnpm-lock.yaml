@@ -1381,6 +1381,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: 3.1164.0
         version: 3.1164.0
+      '@cairncms/constants':
+        specifier: workspace:*
+        version: link:../../packages/constants
       '@cairncms/schema':
         specifier: workspace:*
         version: link:../../packages/schema

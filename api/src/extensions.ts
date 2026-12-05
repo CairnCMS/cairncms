@@ -73,6 +73,7 @@ import { describePosture, type SandboxPosture } from './extensions/confined/sand
 import getModuleDefault from './utils/get-module-default.js';
 import { filterServerExtensions } from './utils/filter-server-extensions.js';
 import { sanitizeExtensionError, type SanitizedExtensionError } from './utils/sanitize-extension-error.js';
+import { safeLogFragment } from './utils/safe-log-fragment.js';
 import { JobQueue } from './utils/job-queue.js';
 
 const require = createRequire(import.meta.url);
@@ -865,9 +866,19 @@ export class ExtensionManager {
 
 				const config = getModuleDefault(operationInstance);
 
-				this.registerOperation(config, operation.name);
+				const refusal = this.registerOperation(config, operation.name);
 
+				// Reload must evict even a refused CommonJS module to pick up a corrected ID.
 				this.apiExtensions.push({ path: operationPath });
+
+				if (refusal !== undefined) {
+					logger.warn(
+						`Couldn't register operation "${safeLogFragment(operation.name)}": ${refusal.code} ${refusal.detail}`
+					);
+
+					this.recordFailed(operation, refusal);
+					continue;
+				}
 
 				this.recordLoaded(operation);
 			} catch (error: any) {
@@ -904,21 +915,43 @@ export class ExtensionManager {
 					hookNames.add(name);
 				}
 
+				const outcomes: ExtensionDiagnosticEntry[] = [];
+
 				for (const { config, name } of configs.hooks) {
 					this.registerHook(config, bundle.name, `${bundle.name}:${name}`);
+					outcomes.push({ name, type: 'hook', status: 'loaded' });
 				}
 
 				for (const { config, name } of configs.endpoints) {
 					this.registerEndpoint(config, name, bundle.name);
+					outcomes.push({ name, type: 'endpoint', status: 'loaded' });
 				}
 
-				for (const { config } of configs.operations) {
-					this.registerOperation(config, bundle.name);
+				for (const { config, name } of configs.operations) {
+					const entry = name ?? config.id;
+					const refusal = this.registerOperation(config, bundle.name);
+
+					if (refusal === undefined) {
+						outcomes.push({ name: entry, type: 'operation', status: 'loaded' });
+						continue;
+					}
+
+					logger.warn(
+						`Couldn't register operation "${safeLogFragment(entry)}" of bundle "${safeLogFragment(bundle.name)}": ${
+							refusal.code
+						} ${refusal.detail}`
+					);
+
+					outcomes.push({ name: entry, type: 'operation', status: 'failed', reason: refusal });
 				}
 
 				this.apiExtensions.push({ path: bundlePath });
 
-				this.recordLoaded(bundle);
+				if (outcomes.some((outcome) => outcome.status === 'failed')) {
+					diagnosticsLog.recordBundleOutcomes(this.diagnosticsView(), bundle, outcomes);
+				} else {
+					this.recordLoaded(bundle);
+				}
 			} catch (error: any) {
 				const reason = sanitizeExtensionError(error, 'REGISTRATION_FAILED');
 				logger.warn(`Couldn't register bundle "${bundle.name}": ${reason.code} ${reason.detail}`);
@@ -958,8 +991,8 @@ export class ExtensionManager {
 		registerFullAuthorityEndpoint(config, name, subject, this.fullAuthorityDeps());
 	}
 
-	private registerOperation(config: OperationApiConfig, subject?: string): void {
-		registerFullAuthorityOperation(config, subject, this.fullAuthorityDeps());
+	private registerOperation(config: OperationApiConfig, subject?: string): SanitizedExtensionError | undefined {
+		return registerFullAuthorityOperation(config, subject, this.fullAuthorityDeps());
 	}
 
 	private async unregisterApiExtensions(): Promise<void> {

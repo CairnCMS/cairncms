@@ -1,5 +1,5 @@
-import { DeepPartial, Field } from '@cairncms/types';
 import { defineOperationApp } from '@cairncms/utils';
+import { fieldsFromMetadata } from '@/operations/fields-from-metadata';
 
 export default defineOperationApp({
 	id: 'exec',
@@ -7,12 +7,10 @@ export default defineOperationApp({
 	name: '$t:operations.exec.name',
 	description: '$t:operations.exec.description',
 	overview: () => [],
-	options: () => {
-		const standard: DeepPartial<Field>[] = [
-			{
-				field: 'code',
+	options: () =>
+		fieldsFromMetadata('exec', {
+			code: {
 				name: '$t:code',
-				type: 'string',
 				meta: {
 					width: 'full',
 					interface: 'input-code',
@@ -20,15 +18,10 @@ export default defineOperationApp({
 						language: 'javascript',
 					},
 				},
-				schema: {
-					default_value: `module.exports = async function(data) {
+				editorDefault: `module.exports = async function(data) {
 	// Transform data here. The script runs in an isolated sandbox without require().
 	return {};
 }`,
-				},
 			},
-		];
-
-		return standard;
-	},
+		}),
 });

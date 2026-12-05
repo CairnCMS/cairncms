@@ -136,7 +136,7 @@ GET /extensions
       "status": "partial",
       "runtime": "confined-server",
       "entries": [
-        { "name": "metric-card", "type": "panel", "status": "loaded" },
+        { "name": "metric-refresh", "type": "operation", "status": "loaded", "capabilities": { "log": true } },
         {
           "name": "metric-feed",
           "type": "endpoint",
@@ -169,9 +169,9 @@ GET /extensions
 }
 ```
 
-Each row has `name`, `type`, `local`, and `status`. A server extension that registered into the API has status `loaded`. An app extension that was found on this instance has status `discovered`: it runs in the browser rather than the server, and the row appears whether or not this instance serves the admin app. An extension that errored during discovery, build, or registration has status `failed` and carries a `reason` object with a stable `code` and a `detail` that has been run through the platform's error redaction, so the diagnostics never expose raw paths or secrets from the underlying error. A bundle whose entries did not all load has status `partial`.
+Each row has `name`, `type`, `local`, and `status`. A server extension that registered into the API has status `loaded`. An app extension that was found on this instance has status `discovered`: it runs in the browser rather than the server, and the row appears whether or not this instance serves the admin app. An extension that errored during discovery, build, or registration has status `failed` and carries a `reason` object with a stable `code` and a `detail` that has been run through the platform's error redaction, so the diagnostics never expose raw paths or secrets from the underlying error. A bundle's status comes from its server entries: `partial` when some loaded and some failed, and `failed` when at least one failed and none loaded, with each failed entry carrying its own `reason`. Browser entries carry no status.
 
-A confined (sandboxed) extension also carries `runtime: "confined-server"` and the `capabilities` it declared. A bundle lists its nested extensions under `entries`, each with its own `name`, `type`, `status`, optional `reason`, and `capabilities`. The optional `version` field appears when available.
+A confined (sandboxed) extension also carries `runtime: "confined-server"` and the `capabilities` it declared. A bundle lists its nested extensions under `entries`, each with its own `name` and `type`, and an optional `status`, `reason`, and `capabilities`. A failure that stops the whole bundle carries its `reason` on the bundle, while an entry that fails on its own carries its `reason` on the entry. The optional `version` field appears when available.
 
 An extension that declares settings carries a `settings` field: `{ "status": "available" }` when its settings are editable, or `{ "status": "unavailable", "reason": { "code": "...", "detail": "..." } }` when the settings subject is refused. The reason codes are `SETTINGS_SUBJECT_INVALID` (the package name is not a valid extension name), `SETTINGS_SUBJECT_DUPLICATE` (more than one installed extension uses the name), and `SETTINGS_SUBJECT_CONFIG_COLLISION` (two packages derive the same config-secret deployment variable). An unavailable subject affects the settings surface only, never whether the extension loads.
 

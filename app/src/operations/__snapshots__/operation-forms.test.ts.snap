@@ -1,0 +1,1133 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`defines the fields, defaults, and controls for built-in operations 1`] = `
+{
+  "condition": [
+    {
+      "field": "filter",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "$trigger": {
+    "category": {
+      "_eq": "Example"
+    }
+  }
+}",
+          "template": "{
+  "$trigger": {
+    "category": {
+      "_eq": "Example"
+    }
+  }
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:condition_rules",
+      "type": "json",
+    },
+  ],
+  "exec": [
+    {
+      "field": "code",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "javascript",
+        },
+        "width": "full",
+      },
+      "name": "$t:code",
+      "schema": {
+        "default_value": "module.exports = async function(data) {
+	// Transform data here. The script runs in an isolated sandbox without require().
+	return {};
+}",
+      },
+      "type": "string",
+    },
+  ],
+  "item-create": [
+    {
+      "field": "collection",
+      "meta": {
+        "interface": "system-collection",
+        "width": "half",
+      },
+      "name": "$t:collection",
+      "type": "string",
+    },
+    {
+      "field": "permissions",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "allowOther": true,
+          "choices": [
+            {
+              "text": "From Trigger",
+              "value": "$trigger",
+            },
+            {
+              "text": "Public Role",
+              "value": "$public",
+            },
+            {
+              "text": "Full Access",
+              "value": "$full",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:permissions",
+      "schema": {
+        "default_value": "$trigger",
+      },
+      "type": "string",
+    },
+    {
+      "field": "emitEvents",
+      "meta": {
+        "interface": "boolean",
+        "width": "half",
+      },
+      "name": "$t:operations.item-create.emit_events",
+      "schema": {
+        "default_value": false,
+      },
+      "type": "boolean",
+    },
+    {
+      "field": "payload",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "$t:item_payload_placeholder",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.item-create.payload",
+      "type": "json",
+    },
+  ],
+  "item-delete": [
+    {
+      "field": "collection",
+      "meta": {
+        "interface": "system-collection",
+        "width": "half",
+      },
+      "name": "$t:collection",
+      "type": "string",
+    },
+    {
+      "field": "permissions",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "allowOther": true,
+          "choices": [
+            {
+              "text": "From Trigger",
+              "value": "$trigger",
+            },
+            {
+              "text": "Public Role",
+              "value": "$public",
+            },
+            {
+              "text": "Full Access",
+              "value": "$full",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:permissions",
+      "schema": {
+        "default_value": "$trigger",
+      },
+      "type": "string",
+    },
+    {
+      "field": "emitEvents",
+      "meta": {
+        "interface": "boolean",
+        "width": "half",
+      },
+      "name": "$t:operations.item-delete.emit_events",
+      "schema": {
+        "default_value": false,
+      },
+      "type": "boolean",
+    },
+    {
+      "field": "key",
+      "meta": {
+        "interface": "tags",
+        "options": {
+          "iconRight": "vpn_key",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.item-delete.key",
+      "type": "csv",
+    },
+    {
+      "field": "query",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "filter": {
+    "status": {
+      "_eq": "active"
+    }
+  }
+}",
+          "template": "{
+  "filter": {
+    "status": {
+      "_eq": "active"
+    }
+  }
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.item-delete.query",
+      "type": "json",
+    },
+  ],
+  "item-read": [
+    {
+      "field": "permissions",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "allowOther": true,
+          "choices": [
+            {
+              "text": "From Trigger",
+              "value": "$trigger",
+            },
+            {
+              "text": "Public Role",
+              "value": "$public",
+            },
+            {
+              "text": "Full Access",
+              "value": "$full",
+            },
+          ],
+        },
+        "width": "full",
+      },
+      "name": "$t:permissions",
+      "schema": {
+        "default_value": "$trigger",
+      },
+      "type": "string",
+    },
+    {
+      "field": "collection",
+      "meta": {
+        "interface": "system-collection",
+        "width": "half",
+      },
+      "name": "$t:collection",
+      "type": "string",
+    },
+    {
+      "field": "key",
+      "meta": {
+        "interface": "tags",
+        "options": {
+          "iconRight": "vpn_key",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.item-read.key",
+      "type": "csv",
+    },
+    {
+      "field": "query",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "filter": {
+    "status": {
+      "_eq": "active"
+    }
+  }
+}",
+          "template": "{
+  "filter": {
+    "status": {
+      "_eq": "active"
+    }
+  }
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.item-read.query",
+      "type": "json",
+    },
+    {
+      "field": "emitEvents",
+      "meta": {
+        "interface": "boolean",
+        "width": "half",
+      },
+      "name": "$t:operations.item-create.emit_events",
+      "schema": {
+        "default_value": false,
+      },
+      "type": "boolean",
+    },
+  ],
+  "item-update": [
+    {
+      "field": "collection",
+      "meta": {
+        "interface": "system-collection",
+        "width": "half",
+      },
+      "name": "$t:collection",
+      "type": "string",
+    },
+    {
+      "field": "permissions",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "allowOther": true,
+          "choices": [
+            {
+              "text": "From Trigger",
+              "value": "$trigger",
+            },
+            {
+              "text": "Public Role",
+              "value": "$public",
+            },
+            {
+              "text": "Full Access",
+              "value": "$full",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:permissions",
+      "schema": {
+        "default_value": "$trigger",
+      },
+      "type": "string",
+    },
+    {
+      "field": "emitEvents",
+      "meta": {
+        "interface": "boolean",
+        "width": "half",
+      },
+      "name": "$t:operations.item-update.emit_events",
+      "schema": {
+        "default_value": false,
+      },
+      "type": "boolean",
+    },
+    {
+      "field": "key",
+      "meta": {
+        "interface": "tags",
+        "options": {
+          "iconRight": "vpn_key",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.item-update.key",
+      "type": "csv",
+    },
+    {
+      "field": "payload",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "$t:item_payload_placeholder",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.item-update.payload",
+      "type": "json",
+    },
+    {
+      "field": "query",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "filter": {
+    "status": {
+      "_eq": "active"
+    }
+  }
+}",
+          "template": "{
+  "filter": {
+    "status": {
+      "_eq": "active"
+    }
+  }
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.item-update.query",
+      "type": "json",
+    },
+  ],
+  "log": [
+    {
+      "field": "message",
+      "meta": {
+        "interface": "input",
+        "note": "$t:operation_variables_note",
+        "options": {
+          "placeholder": "$t:operations.log.message_placeholder",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.log.message",
+      "type": "string",
+    },
+  ],
+  "mail:markdown": [
+    {
+      "field": "to",
+      "meta": {
+        "interface": "tags",
+        "options": {
+          "iconRight": "alternate_email",
+          "placeholder": "$t:operations.mail.to_placeholder",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.mail.to",
+      "type": "csv",
+    },
+    {
+      "field": "subject",
+      "meta": {
+        "interface": "input",
+        "options": {
+          "iconRight": "title",
+        },
+        "width": "full",
+      },
+      "name": "$t:subject",
+      "type": "string",
+    },
+    {
+      "field": "type",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "choices": [
+            {
+              "text": "$t:interfaces.input-rich-text-md.markdown",
+              "value": "markdown",
+            },
+            {
+              "text": "$t:interfaces.input-rich-text-html.wysiwyg",
+              "value": "wysiwyg",
+            },
+            {
+              "text": "$t:operations.mail.template",
+              "value": "template",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:type",
+      "schema": {
+        "default_value": "markdown",
+      },
+      "type": "string",
+    },
+    {
+      "field": "template",
+      "meta": {
+        "hidden": true,
+        "interface": "input",
+        "options": {
+          "placeholder": "base",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.mail.template",
+      "type": "string",
+    },
+    {
+      "field": "body",
+      "meta": {
+        "hidden": false,
+        "interface": "input-rich-text-md",
+        "width": "full",
+      },
+      "name": "$t:operations.mail.body",
+      "type": "text",
+    },
+    {
+      "field": "data",
+      "meta": {
+        "hidden": true,
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "url": "example.com"
+}",
+          "template": "{
+  "url": "example.com"
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.mail.data",
+      "type": "json",
+    },
+  ],
+  "mail:template": [
+    {
+      "field": "to",
+      "meta": {
+        "interface": "tags",
+        "options": {
+          "iconRight": "alternate_email",
+          "placeholder": "$t:operations.mail.to_placeholder",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.mail.to",
+      "type": "csv",
+    },
+    {
+      "field": "subject",
+      "meta": {
+        "interface": "input",
+        "options": {
+          "iconRight": "title",
+        },
+        "width": "full",
+      },
+      "name": "$t:subject",
+      "type": "string",
+    },
+    {
+      "field": "type",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "choices": [
+            {
+              "text": "$t:interfaces.input-rich-text-md.markdown",
+              "value": "markdown",
+            },
+            {
+              "text": "$t:interfaces.input-rich-text-html.wysiwyg",
+              "value": "wysiwyg",
+            },
+            {
+              "text": "$t:operations.mail.template",
+              "value": "template",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:type",
+      "schema": {
+        "default_value": "markdown",
+      },
+      "type": "string",
+    },
+    {
+      "field": "template",
+      "meta": {
+        "hidden": false,
+        "interface": "input",
+        "options": {
+          "placeholder": "base",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.mail.template",
+      "type": "string",
+    },
+    {
+      "field": "body",
+      "meta": {
+        "hidden": true,
+        "interface": "input-rich-text-md",
+        "width": "full",
+      },
+      "name": "$t:operations.mail.body",
+      "type": "text",
+    },
+    {
+      "field": "data",
+      "meta": {
+        "hidden": false,
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "url": "example.com"
+}",
+          "template": "{
+  "url": "example.com"
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.mail.data",
+      "type": "json",
+    },
+  ],
+  "mail:wysiwyg": [
+    {
+      "field": "to",
+      "meta": {
+        "interface": "tags",
+        "options": {
+          "iconRight": "alternate_email",
+          "placeholder": "$t:operations.mail.to_placeholder",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.mail.to",
+      "type": "csv",
+    },
+    {
+      "field": "subject",
+      "meta": {
+        "interface": "input",
+        "options": {
+          "iconRight": "title",
+        },
+        "width": "full",
+      },
+      "name": "$t:subject",
+      "type": "string",
+    },
+    {
+      "field": "type",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "choices": [
+            {
+              "text": "$t:interfaces.input-rich-text-md.markdown",
+              "value": "markdown",
+            },
+            {
+              "text": "$t:interfaces.input-rich-text-html.wysiwyg",
+              "value": "wysiwyg",
+            },
+            {
+              "text": "$t:operations.mail.template",
+              "value": "template",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:type",
+      "schema": {
+        "default_value": "markdown",
+      },
+      "type": "string",
+    },
+    {
+      "field": "template",
+      "meta": {
+        "hidden": true,
+        "interface": "input",
+        "options": {
+          "placeholder": "base",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.mail.template",
+      "type": "string",
+    },
+    {
+      "field": "body",
+      "meta": {
+        "hidden": false,
+        "interface": "input-rich-text-html",
+        "width": "full",
+      },
+      "name": "$t:operations.mail.body",
+      "type": "text",
+    },
+    {
+      "field": "data",
+      "meta": {
+        "hidden": true,
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "url": "example.com"
+}",
+          "template": "{
+  "url": "example.com"
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.mail.data",
+      "type": "json",
+    },
+  ],
+  "notification": [
+    {
+      "field": "recipient",
+      "meta": {
+        "interface": "tags",
+        "note": "$t:operations.notification.recipient_note",
+        "options": {
+          "iconRight": "people_alt",
+          "placeholder": "$t:operations.notification.recipient_placeholder",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.notification.recipient",
+      "type": "csv",
+    },
+    {
+      "field": "permissions",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "allowOther": true,
+          "choices": [
+            {
+              "text": "From Trigger",
+              "value": "$trigger",
+            },
+            {
+              "text": "Public Role",
+              "value": "$public",
+            },
+            {
+              "text": "Full Access",
+              "value": "$full",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:permissions",
+      "schema": {
+        "default_value": "$trigger",
+      },
+      "type": "string",
+    },
+    {
+      "field": "subject",
+      "meta": {
+        "interface": "input",
+        "options": {
+          "iconRight": "title",
+        },
+        "width": "full",
+      },
+      "name": "$t:title",
+      "type": "string",
+    },
+    {
+      "field": "message",
+      "meta": {
+        "interface": "input-rich-text-md",
+        "width": "full",
+      },
+      "name": "$t:operations.notification.message",
+      "type": "text",
+    },
+  ],
+  "request": [
+    {
+      "field": "method",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "allowOther": true,
+          "choices": [
+            {
+              "text": "GET",
+              "value": "GET",
+            },
+            {
+              "text": "POST",
+              "value": "POST",
+            },
+            {
+              "text": "PATCH",
+              "value": "PATCH",
+            },
+            {
+              "text": "DELETE",
+              "value": "DELETE",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.request.method",
+      "schema": {
+        "default_value": "GET",
+      },
+      "type": "string",
+    },
+    {
+      "field": "url",
+      "meta": {
+        "interface": "input",
+        "options": {
+          "placeholder": "$t:operations.request.url_placeholder",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.request.url",
+      "type": "string",
+    },
+    {
+      "field": "headers",
+      "meta": {
+        "interface": "list",
+        "options": {
+          "fields": [
+            {
+              "field": "header",
+              "meta": {
+                "interface": "input",
+                "options": {
+                  "placeholder": "$t:operations.request.header_placeholder",
+                },
+                "required": true,
+                "width": "half",
+              },
+              "name": "$t:operations.request.header",
+              "type": "string",
+            },
+            {
+              "field": "value",
+              "meta": {
+                "interface": "input",
+                "options": {
+                  "placeholder": "$t:operations.request.value_placeholder",
+                },
+                "required": true,
+                "width": "half",
+              },
+              "name": "$t:value",
+              "type": "string",
+            },
+          ],
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.request.headers",
+      "type": "json",
+    },
+    {
+      "field": "body",
+      "meta": {
+        "interface": "input-multiline",
+        "options": {
+          "font": "monospace",
+          "placeholder": "$t:any_string_or_json",
+        },
+        "width": "full",
+      },
+      "name": "$t:request_body",
+      "type": "text",
+    },
+  ],
+  "sleep": [
+    {
+      "field": "milliseconds",
+      "meta": {
+        "interface": "input",
+        "options": {
+          "min": 0,
+          "placeholder": "1000",
+          "type": "integer",
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.sleep.milliseconds",
+      "type": "integer",
+    },
+  ],
+  "transform": [
+    {
+      "field": "json",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "user": "{{ $accountability.user }}",
+  "data": "{{ $last }}"
+}",
+          "template": "{
+  "user": "{{ $accountability.user }}",
+  "data": "{{ $last }}"
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:json",
+      "type": "json",
+    },
+  ],
+  "trigger:batch": [
+    {
+      "field": "flow",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "choices": [
+            {
+              "text": "Child flow",
+              "value": "child-flow",
+            },
+          ],
+          "iconRight": "bolt",
+          "placeholder": "$t:a_flow_uuid",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.trigger.flow",
+      "type": "string",
+    },
+    {
+      "field": "iterationMode",
+      "meta": {
+        "interface": "select-dropdown",
+        "note": "$t:operations.trigger.iteration_mode_note",
+        "options": {
+          "choices": [
+            {
+              "text": "$t:operations.trigger.parallel",
+              "value": "parallel",
+            },
+            {
+              "text": "$t:operations.trigger.serial",
+              "value": "serial",
+            },
+            {
+              "text": "$t:operations.trigger.batch",
+              "value": "batch",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.trigger.iteration_mode",
+      "schema": {
+        "default_value": "parallel",
+      },
+      "type": "json",
+    },
+    {
+      "field": "batchSize",
+      "meta": {
+        "interface": "input",
+        "width": "half",
+      },
+      "name": "$t:operations.trigger.batch_size",
+      "schema": {
+        "default_value": 10,
+      },
+      "type": "integer",
+    },
+    {
+      "field": "payload",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "user": "{{ $accountability.user }}",
+  "data": "{{ $last }}"
+}",
+          "template": "{
+  "user": "{{ $accountability.user }}",
+  "data": "{{ $last }}"
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:payload",
+      "type": "json",
+    },
+  ],
+  "trigger:parallel": [
+    {
+      "field": "flow",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "choices": [
+            {
+              "text": "Child flow",
+              "value": "child-flow",
+            },
+          ],
+          "iconRight": "bolt",
+          "placeholder": "$t:a_flow_uuid",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.trigger.flow",
+      "type": "string",
+    },
+    {
+      "field": "iterationMode",
+      "meta": {
+        "interface": "select-dropdown",
+        "note": "$t:operations.trigger.iteration_mode_note",
+        "options": {
+          "choices": [
+            {
+              "text": "$t:operations.trigger.parallel",
+              "value": "parallel",
+            },
+            {
+              "text": "$t:operations.trigger.serial",
+              "value": "serial",
+            },
+            {
+              "text": "$t:operations.trigger.batch",
+              "value": "batch",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.trigger.iteration_mode",
+      "schema": {
+        "default_value": "parallel",
+      },
+      "type": "json",
+    },
+    {
+      "field": "payload",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "user": "{{ $accountability.user }}",
+  "data": "{{ $last }}"
+}",
+          "template": "{
+  "user": "{{ $accountability.user }}",
+  "data": "{{ $last }}"
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:payload",
+      "type": "json",
+    },
+  ],
+  "trigger:serial": [
+    {
+      "field": "flow",
+      "meta": {
+        "interface": "select-dropdown",
+        "options": {
+          "choices": [
+            {
+              "text": "Child flow",
+              "value": "child-flow",
+            },
+          ],
+          "iconRight": "bolt",
+          "placeholder": "$t:a_flow_uuid",
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.trigger.flow",
+      "type": "string",
+    },
+    {
+      "field": "iterationMode",
+      "meta": {
+        "interface": "select-dropdown",
+        "note": "$t:operations.trigger.iteration_mode_note",
+        "options": {
+          "choices": [
+            {
+              "text": "$t:operations.trigger.parallel",
+              "value": "parallel",
+            },
+            {
+              "text": "$t:operations.trigger.serial",
+              "value": "serial",
+            },
+            {
+              "text": "$t:operations.trigger.batch",
+              "value": "batch",
+            },
+          ],
+        },
+        "width": "half",
+      },
+      "name": "$t:operations.trigger.iteration_mode",
+      "schema": {
+        "default_value": "parallel",
+      },
+      "type": "json",
+    },
+    {
+      "field": "payload",
+      "meta": {
+        "interface": "input-code",
+        "options": {
+          "language": "json",
+          "placeholder": "{
+  "user": "{{ $accountability.user }}",
+  "data": "{{ $last }}"
+}",
+          "template": "{
+  "user": "{{ $accountability.user }}",
+  "data": "{{ $last }}"
+}",
+        },
+        "width": "full",
+      },
+      "name": "$t:payload",
+      "type": "json",
+    },
+  ],
+}
+`;

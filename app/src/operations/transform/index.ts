@@ -1,4 +1,5 @@
 import { defineOperationApp } from '@cairncms/utils';
+import { fieldsFromMetadata } from '@/operations/fields-from-metadata';
 
 export default defineOperationApp({
 	id: 'transform',
@@ -11,11 +12,9 @@ export default defineOperationApp({
 			text: json,
 		},
 	],
-	options: [
-		{
-			field: 'json',
+	options: fieldsFromMetadata('transform', {
+		json: {
 			name: '$t:json',
-			type: 'json',
 			meta: {
 				width: 'full',
 				interface: 'input-code',
@@ -40,5 +39,5 @@ export default defineOperationApp({
 				},
 			},
 		},
-	],
+	}),
 });

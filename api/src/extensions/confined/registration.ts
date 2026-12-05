@@ -20,7 +20,7 @@ import { readGlobalSettings } from '../../services/extension-settings-store.js';
 import { registerOperationOptionSecrets } from '../../services/operation-option-secrets.js';
 import type { EventHandler } from '../../types/index.js';
 import type { SanitizedExtensionError } from '../../utils/sanitize-extension-error.js';
-import type { ExtensionDiagnosticEntry } from '../diagnostics.js';
+import { OPERATION_RESERVED, reservedOperationReason, type ExtensionDiagnosticEntry } from '../diagnostics.js';
 import type { ConfinedLogEntry } from './broker.js';
 import { runConfinedEndpoint, type ConfinedEndpointRequest } from './endpoint.js';
 import { runConfinedActionHook, runConfinedFilterHook, type ConfinedHookRequest } from './hook.js';
@@ -92,9 +92,8 @@ export class ConfinedRegistrar {
 			const block = this.operationBlocks.get(extension.name);
 
 			if (block !== undefined) {
-				// Mark the id ambiguous so a flow referencing it, or its inherited
-				// namesake, takes the sanitized reject path and runs neither.
-				flowManager.markConfinedOperationAmbiguous(extension.name);
+				// Marking a reserved ID ambiguous would also disable the built-in handler.
+				if (block.code !== OPERATION_RESERVED) flowManager.markConfinedOperationAmbiguous(extension.name);
 				this.view.recordFailed(extension, block);
 				continue;
 			}
@@ -123,15 +122,6 @@ export class ConfinedRegistrar {
 		}
 	}
 
-	/**
-	 * Computes the confined operation ids that may not register this load. An id is
-	 * blocked when more than one confined contributor declares it (top-level
-	 * operations and bundle operation entries share the operation namespace) or when
-	 * it collides with an inherited operation, whether a built-in, a top-level
-	 * operation, or one contributed by an inherited bundle. A blocked id runs neither
-	 * contribution, so the duplicate reads ambiguous and the inherited collision reads
-	 * as a collision.
-	 */
 	private resolveOperationBlocks(flowManager: ReturnType<typeof getFlowManager>): Map<string, SanitizedExtensionError> {
 		const ids: string[] = [];
 
@@ -151,7 +141,9 @@ export class ConfinedRegistrar {
 		const blocked = new Map<string, SanitizedExtensionError>();
 
 		for (const id of new Set(ids)) {
-			if (flowManager.hasOperation(id)) {
+			if (flowManager.hasBuiltinOperation(id)) {
+				blocked.set(id, reservedOperationReason(id));
+			} else if (flowManager.hasOperation(id)) {
 				blocked.set(id, {
 					code: 'OPERATION_COLLISION',
 					detail: 'the operation id is declared by an inherited operation',
@@ -509,7 +501,7 @@ export class ConfinedRegistrar {
 			const block = this.operationBlocks.get(name);
 
 			if (block !== undefined) {
-				flowManager.markConfinedOperationAmbiguous(name);
+				if (block.code !== OPERATION_RESERVED) flowManager.markConfinedOperationAmbiguous(name);
 				return { status: 'failed', reason: block };
 			}
 

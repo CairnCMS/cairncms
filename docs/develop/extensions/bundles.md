@@ -198,6 +198,8 @@ Settings are the exception to per-entry declaration. A bundle declares `settings
 
 The confined gate is all-or-nothing for the shared server artifact: one bad server entry fails the whole server side before any entry registers. If the artifact passes the gate but some entries then fail to register, such as a route collision, the bundle loads with a `partial` status, and the diagnostics show which entries loaded and which did not. `partial` is a status the runtime reports, not a manifest field you set.
 
+Once a bundle passes validation, an operation entry whose ID belongs to a built-in operation fails on its own with `OPERATION_RESERVED`, in either runtime. The built-in keeps running, the bundle's other entries still load, and the diagnostics show which entry was refused. In a confined bundle, an operation's ID must equal its entry name ([Sandbox](/docs/develop/extensions/server-extensions/sandbox/)), so a mismatch fails the whole server side at validation instead.
+
 See the [Sandbox](/docs/develop/extensions/server-extensions/sandbox/) page for the host API, the capability vocabulary, and the per-entry rules.
 
 ## Where to go next

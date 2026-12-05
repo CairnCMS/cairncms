@@ -1,4 +1,5 @@
 import { defineOperationApp } from '@cairncms/utils';
+import { fieldsFromMetadata } from '@/operations/fields-from-metadata';
 
 export default defineOperationApp({
 	id: 'mail',
@@ -19,111 +20,85 @@ export default defineOperationApp({
 			text: type || 'markdown',
 		},
 	],
-	options: (panel) => {
-		return [
+	options: (panel) =>
+		fieldsFromMetadata(
+			'mail',
 			{
-				field: 'to',
-				name: '$t:operations.mail.to',
-				type: 'csv',
-				meta: {
-					width: 'full',
-					interface: 'tags',
-					options: {
-						placeholder: '$t:operations.mail.to_placeholder',
-						iconRight: 'alternate_email',
+				to: {
+					name: '$t:operations.mail.to',
+					meta: {
+						width: 'full',
+						interface: 'tags',
+						options: {
+							placeholder: '$t:operations.mail.to_placeholder',
+							iconRight: 'alternate_email',
+						},
+					},
+				},
+				subject: {
+					name: '$t:subject',
+					meta: {
+						width: 'full',
+						interface: 'input',
+						options: {
+							iconRight: 'title',
+						},
+					},
+				},
+				type: {
+					name: '$t:type',
+					meta: {
+						interface: 'select-dropdown',
+						width: 'half',
+					},
+					choiceText: {
+						markdown: '$t:interfaces.input-rich-text-md.markdown',
+						wysiwyg: '$t:interfaces.input-rich-text-html.wysiwyg',
+						template: '$t:operations.mail.template',
+					},
+				},
+				template: {
+					name: '$t:operations.mail.template',
+					meta: {
+						interface: 'input',
+						width: 'half',
+						options: {
+							placeholder: 'base',
+						},
+					},
+				},
+				body: {
+					name: '$t:operations.mail.body',
+					meta: {
+						width: 'full',
+						interface: panel.type === 'wysiwyg' ? 'input-rich-text-html' : 'input-rich-text-md',
+					},
+				},
+				data: {
+					name: '$t:operations.mail.data',
+					meta: {
+						width: 'full',
+						interface: 'input-code',
+						options: {
+							language: 'json',
+							placeholder: JSON.stringify(
+								{
+									url: 'example.com',
+								},
+								null,
+								2
+							),
+							template: JSON.stringify(
+								{
+									url: 'example.com',
+								},
+								null,
+								2
+							),
+						},
 					},
 				},
 			},
-			{
-				field: 'subject',
-				name: '$t:subject',
-				type: 'string',
-				meta: {
-					width: 'full',
-					interface: 'input',
-					options: {
-						iconRight: 'title',
-					},
-				},
-			},
-			{
-				field: 'type',
-				name: '$t:type',
-				type: 'string',
-				schema: {
-					default_value: 'markdown',
-				},
-				meta: {
-					interface: 'select-dropdown',
-					width: 'half',
-					options: {
-						choices: [
-							{
-								text: '$t:interfaces.input-rich-text-md.markdown',
-								value: 'markdown',
-							},
-							{
-								text: '$t:interfaces.input-rich-text-html.wysiwyg',
-								value: 'wysiwyg',
-							},
-							{
-								text: '$t:operations.mail.template',
-								value: 'template',
-							},
-						],
-					},
-				},
-			},
-			{
-				field: 'template',
-				name: '$t:operations.mail.template',
-				type: 'string',
-				meta: {
-					interface: 'input',
-					hidden: panel.type !== 'template',
-					width: 'half',
-					options: {
-						placeholder: 'base',
-					},
-				},
-			},
-			{
-				field: 'body',
-				name: '$t:operations.mail.body',
-				type: 'text',
-				meta: {
-					width: 'full',
-					interface: panel.type === 'wysiwyg' ? 'input-rich-text-html' : 'input-rich-text-md',
-					hidden: panel.type === 'template',
-				},
-			},
-			{
-				field: 'data',
-				name: '$t:operations.mail.data',
-				type: 'json',
-				meta: {
-					width: 'full',
-					interface: 'input-code',
-					hidden: panel.type !== 'template',
-					options: {
-						language: 'json',
-						placeholder: JSON.stringify(
-							{
-								url: 'example.com',
-							},
-							null,
-							2
-						),
-						template: JSON.stringify(
-							{
-								url: 'example.com',
-							},
-							null,
-							2
-						),
-					},
-				},
-			},
-		];
-	},
+			panel
+		),
 });

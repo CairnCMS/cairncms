@@ -1,4 +1,5 @@
 import { defineOperationApp } from '@cairncms/utils';
+import { fieldsFromMetadata } from '@/operations/fields-from-metadata';
 
 export default defineOperationApp({
 	id: 'log',
@@ -11,11 +12,9 @@ export default defineOperationApp({
 			text: message,
 		},
 	],
-	options: [
-		{
-			field: 'message',
+	options: fieldsFromMetadata('log', {
+		message: {
 			name: '$t:operations.log.message',
-			type: 'string',
 			meta: {
 				width: 'full',
 				interface: 'input',
@@ -25,5 +24,5 @@ export default defineOperationApp({
 				note: '$t:operation_variables_note',
 			},
 		},
-	],
+	}),
 });

@@ -1,4 +1,5 @@
 import { defineOperationApp } from '@cairncms/utils';
+import { fieldsFromMetadata } from '@/operations/fields-from-metadata';
 
 export default defineOperationApp({
 	id: 'sleep',
@@ -11,11 +12,9 @@ export default defineOperationApp({
 			text: milliseconds,
 		},
 	],
-	options: [
-		{
-			field: 'milliseconds',
+	options: fieldsFromMetadata('sleep', {
+		milliseconds: {
 			name: '$t:operations.sleep.milliseconds',
-			type: 'integer',
 			meta: {
 				width: 'full',
 				interface: 'input',
@@ -26,5 +25,5 @@ export default defineOperationApp({
 				},
 			},
 		},
-	],
+	}),
 });

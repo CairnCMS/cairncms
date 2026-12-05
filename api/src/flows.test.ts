@@ -1,7 +1,11 @@
+import { readdir } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
+import { CORE_OPERATIONS, extensionOperationMetadata } from '@cairncms/constants';
 import { BaseException, ForbiddenException } from '@cairncms/exceptions';
+import { applyOptionsData } from '@cairncms/utils';
 import { REDACT_TEXT } from './constants.js';
-import { buildRevisionData, getFlowManager, type Step } from './flows.js';
+import { registerOperation } from './extensions/full-authority-registration.js';
+import { buildRevisionData, getFlowManager, type ConfinedOperationDescriptor, type Step } from './flows.js';
 import conditionOp from './operations/condition/index.js';
 import logOp from './operations/log/index.js';
 import execOp from './operations/exec/index.js';
@@ -61,6 +65,11 @@ vi.mock('./services/revisions.js', () => {
 	const RevisionsService = vi.fn();
 	RevisionsService.prototype.createOne = revisionsCreateSpy;
 	return { RevisionsService };
+});
+
+vi.mock('@cairncms/utils', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@cairncms/utils')>();
+	return { ...actual, applyOptionsData: vi.fn(actual.applyOptionsData) };
 });
 
 const TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.HEADER_PAYLOAD_LONG_ENOUGH_TO_BE_REAL_TOKEN';
@@ -409,6 +418,138 @@ describe('buildRevisionData', () => {
 
 		expect(JSON.stringify(result)).toContain('count 104 items');
 		expect((result.steps[0] as any).options.code).toBe(105);
+	});
+});
+
+describe('hasBuiltinOperation', () => {
+	afterEach(() => {
+		getFlowManager().clearOperations();
+	});
+
+	test('is true only for an operation registered as trusted', () => {
+		const manager = getFlowManager();
+		manager.addOperation('builtin-op', () => null, true);
+		manager.addOperation('extension-op', () => null);
+
+		expect(manager.hasBuiltinOperation('builtin-op')).toBe(true);
+		expect(manager.hasBuiltinOperation('extension-op')).toBe(false);
+		expect(manager.hasBuiltinOperation('missing-op')).toBe(false);
+	});
+});
+
+describe('operation metadata', () => {
+	const coreEntry = (id: string) => CORE_OPERATIONS.find((entry) => entry.id === id);
+
+	const confined = (referenceKeys: string[] = []): ConfinedOperationDescriptor => ({
+		referenceKeys,
+		run: async () => ({ outcome: { ok: true, value: null }, redactionValues: [] }),
+	});
+
+	afterEach(() => {
+		getFlowManager().clearOperations();
+		getFlowManager().clearConfinedOperations();
+	});
+
+	test('describes a built-in operation with its core entry', () => {
+		const manager = getFlowManager();
+		manager.addOperation('log', logOp.handler as any, true);
+
+		expect(manager.getOperationMetadata('log')).toEqual(coreEntry('log'));
+	});
+
+	test('leaves later lookups unchanged when a caller edits a returned description', () => {
+		const manager = getFlowManager();
+		manager.addOperation('item-read', (() => null) as any, true);
+		manager.addOperation('item-create', (() => null) as any, true);
+
+		const expectedRead = structuredClone(coreEntry('item-read'));
+		const expectedCreate = structuredClone(coreEntry('item-create'));
+		const read = manager.getOperationMetadata('item-read')!;
+
+		if (read.inputs === 'undeclared') throw new Error('Read Data declares its inputs');
+		const readPermissions = read.inputs.find(({ field }) => field === 'permissions')!;
+
+		readPermissions.default = '$full';
+		read.test = 'substitute';
+
+		expect(manager.getOperationMetadata('item-read')).toEqual(expectedRead);
+		expect(manager.getOperationMetadata('item-create')).toEqual(expectedCreate);
+	});
+
+	test('keeps the core entry after an extension is refused for claiming a built-in ID', () => {
+		const manager = getFlowManager();
+		manager.addOperation('log', logOp.handler as any, true);
+
+		const refusal = registerOperation({ id: 'log', handler: () => null }, 'cairncms-extension-claim', {} as any);
+
+		expect(refusal).toMatchObject({ code: 'OPERATION_RESERVED' });
+		expect(manager.getOperationMetadata('log')).toEqual(coreEntry('log'));
+	});
+
+	test('reports a built-in without a description as core, claiming nothing', () => {
+		const manager = getFlowManager();
+		manager.addOperation('undescribed-builtin', (() => null) as any, true);
+
+		expect(manager.getOperationMetadata('undescribed-builtin')).toEqual({
+			...extensionOperationMetadata('undescribed-builtin'),
+			source: 'core',
+		});
+	});
+
+	test("describes a full-authority extension's own operation with the fallback", () => {
+		const manager = getFlowManager();
+		manager.addOperation('acme-notify', () => null);
+
+		expect(manager.getOperationMetadata('acme-notify')).toEqual(extensionOperationMetadata('acme-notify'));
+	});
+
+	test('describes a confined operation with the fallback and its secret option keys', () => {
+		const manager = getFlowManager();
+		manager.addConfinedOperation('acme-sync', confined(['api_key']));
+
+		expect(manager.getOperationMetadata('acme-sync')).toEqual(extensionOperationMetadata('acme-sync', ['api_key']));
+	});
+
+	test('describes nothing for an ID the runner refuses as ambiguous, or for an unknown ID', () => {
+		const manager = getFlowManager();
+		manager.addOperation('shared-op', () => null);
+		manager.addConfinedOperation('shared-op', confined());
+		manager.addConfinedOperation('twin-op', confined());
+		manager.addConfinedOperation('twin-op', confined());
+
+		expect(manager.getOperationMetadata('shared-op')).toBeUndefined();
+		expect(manager.getOperationMetadata('twin-op')).toBeUndefined();
+		expect(manager.getOperationMetadata('missing-op')).toBeUndefined();
+		expect(manager.listOperationMetadata()).toEqual([]);
+	});
+
+	test('lists every resolvable operation in ID order', () => {
+		const manager = getFlowManager();
+		manager.addOperation('log', logOp.handler as any, true);
+		manager.addOperation('acme-notify', () => null);
+		manager.addConfinedOperation('acme-sync', confined());
+
+		expect(manager.listOperationMetadata().map(({ id, source }) => [id, source])).toEqual([
+			['acme-notify', 'extension'],
+			['acme-sync', 'extension'],
+			['log', 'core'],
+		]);
+	});
+
+	test('has a core entry for the exported ID of every built-in operation', async () => {
+		const directories = (await readdir(new URL('./operations', import.meta.url), { withFileTypes: true }))
+			.filter((entry) => entry.isDirectory())
+			.map(({ name }) => name);
+
+		const exportedIds = await Promise.all(
+			directories.map(async (name) => {
+				const specifier = new URL(`./operations/${name}/index.js`, import.meta.url).href;
+				const module: { default: { id: string } } = await import(/* @vite-ignore */ specifier);
+				return module.default.id;
+			})
+		);
+
+		expect(CORE_OPERATIONS.map(({ id }) => id).sort()).toEqual(exportedIds.sort());
 	});
 });
 
@@ -1592,4 +1733,184 @@ describe('executeFlow — blocking filter rejection delivers a controlled client
 		expect(revision.data.data['$last']).toEqual(curated);
 		expect(revision.data.data['step']).toEqual(curated);
 	});
+});
+
+describe('data operations read their stored targets before interpolation', () => {
+	const flowContext = {
+		accountability: { user: 'u-1', role: 'r-1', admin: true, ip: '127.0.0.1' },
+		database: {} as any,
+		schema: { collections: {}, relations: [] } as any,
+	};
+
+	beforeEach(() => {
+		getFlowManager().clearOperations();
+		getFlowManager().clearConfinedOperations();
+		vi.mocked(applyOptionsData).mockClear();
+	});
+
+	function flowWith(type: string, options: Record<string, unknown>) {
+		return {
+			id: 'targets-flow',
+			name: 'targets-flow',
+			status: 'active',
+			trigger: 'webhook',
+			accountability: null,
+			options: { method: 'POST', return: '$last', async: false },
+			operation: {
+				id: 'op-1',
+				key: 'target',
+				type,
+				options,
+				resolve: null,
+				reject: { id: 'op-2', key: 'after', type: 'capture', options: {}, resolve: null, reject: null },
+			},
+		};
+	}
+
+	function registerCapture() {
+		const captured: { last: unknown; reached: boolean } = { last: undefined, reached: false };
+
+		getFlowManager().addOperation('capture', ((_options: unknown, context: Record<string, any>) => {
+			captured.reached = true;
+			captured.last = context['data']['$last'];
+			return null;
+		}) as any);
+
+		return captured;
+	}
+
+	test.each(['item-read', 'item-update', 'item-delete'])(
+		'a trusted %s step receives how its key and query were saved',
+		async (type) => {
+			let received: unknown;
+
+			getFlowManager().addOperation(
+				type,
+				((_options: unknown, context: Record<string, unknown>) => {
+					received = context['storedTargets'];
+					return null;
+				}) as any,
+				true
+			);
+
+			await (getFlowManager() as any).executeFlow(
+				flowWith(type, { collection: 'orders', key: ['{{ $trigger.body.id }}'] }),
+				{ body: { id: 5 } },
+				flowContext
+			);
+
+			expect(received).toEqual({ key: 'configured', query: 'none' });
+		}
+	);
+
+	test('a flow-level value cannot shadow the stored targets', async () => {
+		let received: unknown;
+
+		getFlowManager().addOperation(
+			'item-update',
+			((_options: unknown, context: Record<string, unknown>) => {
+				received = context['storedTargets'];
+				return null;
+			}) as any,
+			true
+		);
+
+		await (getFlowManager() as any).executeFlow(
+			flowWith('item-update', { collection: 'orders', key: [5] }),
+			{},
+			{ ...flowContext, storedTargets: { key: 'none', query: 'none' } }
+		);
+
+		expect(received).toEqual({ key: 'configured', query: 'none' });
+	});
+
+	test('an untrusted handler registered under a data operation type does not receive them', async () => {
+		let context: Record<string, unknown> | undefined;
+
+		getFlowManager().addOperation('item-update', ((_options: unknown, received: Record<string, unknown>) => {
+			context = received;
+			return null;
+		}) as any);
+
+		await (getFlowManager() as any).executeFlow(
+			flowWith('item-update', { collection: 'orders', key: [5] }),
+			{},
+			flowContext
+		);
+
+		expect(context).toBeDefined();
+		expect(context).not.toHaveProperty('storedTargets');
+	});
+
+	test.each(['item-update', 'item-delete'])(
+		'an %s step saved with both a key and a query fails before interpolation',
+		async (type) => {
+			const handler = vi.fn();
+			getFlowManager().addOperation(type, handler as any, true);
+			const captured = registerCapture();
+
+			const options = {
+				collection: 'orders',
+				key: ['{{ $trigger.body.ids }}'],
+				query: { filter: { paid: { _eq: true } } },
+			};
+
+			await (getFlowManager() as any).executeFlow(flowWith(type, options), { body: { ids: [] } }, flowContext);
+
+			expect(handler).not.toHaveBeenCalled();
+			expect(vi.mocked(applyOptionsData).mock.calls.some(([stepOptions]) => stepOptions === options)).toBe(false);
+			expect(captured.reached).toBe(true);
+			expect(captured.last).toMatchObject({ code: 'INVALID_CONFIG', status: 503 });
+		}
+	);
+
+	test.each(['item-read', 'item-update', 'item-delete'])(
+		'an %s step with a malformed saved key fails before interpolation',
+		async (type) => {
+			const handler = vi.fn();
+			getFlowManager().addOperation(type, handler as any, true);
+			const captured = registerCapture();
+			const options = { collection: 'orders', key: { id: 5 } };
+
+			await (getFlowManager() as any).executeFlow(flowWith(type, options), {}, flowContext);
+
+			expect(handler).not.toHaveBeenCalled();
+			expect(vi.mocked(applyOptionsData).mock.calls.some(([stepOptions]) => stepOptions === options)).toBe(false);
+			expect(captured.last).toMatchObject({ code: 'INVALID_CONFIG' });
+		}
+	);
+
+	test('a Read Data step saved with both a key and a query reaches its handler', async () => {
+		const handler = vi.fn(() => null);
+		getFlowManager().addOperation('item-read', handler as any, true);
+
+		await (getFlowManager() as any).executeFlow(
+			flowWith('item-read', { collection: 'orders', key: [5], query: { fields: ['name'] } }),
+			{},
+			flowContext
+		);
+
+		expect(handler).toHaveBeenCalledOnce();
+
+		expect((handler.mock.calls[0] as unknown[])[1]).toMatchObject({
+			storedTargets: { key: 'configured', query: 'configured' },
+		});
+	});
+
+	test.each(['item-read', 'item-update', 'item-delete'])(
+		'an %s step stored without options reaches its handler with empty options',
+		async (type) => {
+			const handler = vi.fn(() => null);
+			getFlowManager().addOperation(type, handler as any, true);
+
+			await (getFlowManager() as any).executeFlow(flowWith(type, null as any), {}, flowContext);
+
+			expect(handler).toHaveBeenCalledOnce();
+			expect((handler.mock.calls[0] as unknown[])[0]).toEqual({});
+
+			expect((handler.mock.calls[0] as unknown[])[1]).toMatchObject({
+				storedTargets: { key: 'none', query: 'none' },
+			});
+		}
+	);
 });

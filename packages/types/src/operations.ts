@@ -5,6 +5,21 @@ import type { Field } from './fields.js';
 import type { DeepPartial } from './misc.js';
 import type { FlowRaw } from './flows.js';
 
+export type {
+	OperationAppliesWhen,
+	OperationCardinality,
+	OperationCollectionReference,
+	OperationEffect,
+	OperationEffectKind,
+	OperationInput,
+	OperationInputType,
+	OperationMetadata,
+	OperationTargets,
+	OperationTestCondition,
+	OperationTestTreatment,
+	OperationValue,
+} from '@cairncms/constants';
+
 export type OperationContext = ApiExtensionContext & {
 	data: Record<string, unknown>;
 	accountability: Accountability | null;

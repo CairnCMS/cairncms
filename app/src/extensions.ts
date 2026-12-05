@@ -6,7 +6,7 @@ import { getInternalItemViews } from './item-views';
 import { i18n } from './lang';
 import { getInternalLayouts, registerLayouts } from './layouts';
 import { getInternalModules, registerModules } from './modules';
-import { getInternalOperations, registerOperations } from './operations';
+import { getInternalOperations, registerOperations, withoutBuiltinOperations } from './operations';
 import { getInternalPanels, registerPanels } from './panels';
 import { getRootPath } from './utils/get-root-path';
 import { translate } from './utils/translate-object-values';
@@ -63,7 +63,7 @@ export function registerExtensions(app: App): void {
 		modules.push(...customExtensions.modules);
 		panels.push(...customExtensions.panels);
 		itemViews.push(...(customExtensions['item-views'] ?? []));
-		operations.push(...customExtensions.operations);
+		operations.push(...withoutBuiltinOperations(customExtensions.operations, operations));
 	}
 
 	registerInterfaces(interfaces, app);
@@ -80,7 +80,9 @@ export function registerExtensions(app: App): void {
 			extensions.layouts.value = translate(layouts);
 			extensions.panels.value = translate(panels);
 			extensions['item-views'].value = translate(itemViews);
-			extensions.operations.value = translate(operations);
+
+			// An operation's ID is the type a saved step stores, so it is never translated.
+			extensions.operations.value = operations.map(({ id, ...operation }) => ({ ...translate(operation), id }));
 		},
 		{ immediate: true }
 	);
