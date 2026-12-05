@@ -2159,6 +2159,7 @@ operations:
     recipient: User
     recipient_placeholder: Enter a UUID...
     recipient_note: Add user UUID and press enter...
+    item_note: Item key, or an app path starting with /
     message: Message
   request:
     name: Webhook / Request URL
