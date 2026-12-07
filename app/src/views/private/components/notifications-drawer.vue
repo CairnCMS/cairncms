@@ -171,10 +171,10 @@ function onRowClick({ item }: { item: Item; event: PointerEvent }) {
 	if (item.collection) {
 		const collection = collectionsStore.getCollection(item.collection);
 
-		if (collection?.meta?.singleton) {
+		if (collection?.meta?.singleton || !item.item) {
 			router.push(`/content/${item.collection}`);
 		} else {
-			router.push(`/content/${item.collection}/${item.item}`);
+			router.push(`/content/${item.collection}/${encodeURIComponent(item.item)}`);
 		}
 	} else if (String(item.item).startsWith('/')) {
 		router.push(item.item);
