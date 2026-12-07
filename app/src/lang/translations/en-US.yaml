@@ -33,6 +33,7 @@ tile_size: Tile Size
 edit_field: Edit Field
 conditions: Conditions
 location: Location
+collection_names_can_be_case_sensitive: Collection names can be case sensitive
 condition_rules: Condition Rules
 input: Input
 maps: Maps
@@ -150,6 +151,10 @@ validation_failure:
   nstarts_with: Value can't start with the excluded text
   ends_with: Value has to end with the required text
   nends_with: Value can't end with the excluded text
+  istarts_with: Value has to start with the required text
+  nistarts_with: Value can't start with the excluded text
+  iends_with: Value has to end with the required text
+  niends_with: Value can't end with the excluded text
 all_access: All Access
 no_access: No Access
 use_custom: Use Custom
@@ -713,8 +718,12 @@ operators:
   icontains: Contains (insensitive)
   starts_with: Starts with
   nstarts_with: Doesn't start with
+  istarts_with: Starts with (insensitive)
+  nistarts_with: Doesn't start with (insensitive)
   ends_with: Ends with
   nends_with: Doesn't end with
+  iends_with: Ends with (insensitive)
+  niends_with: Doesn't end with (insensitive)
   between: Is between
   nbetween: Isn't between
   empty: Is empty
@@ -2150,6 +2159,7 @@ operations:
     recipient: User
     recipient_placeholder: Enter a UUID...
     recipient_note: Add user UUID and press enter...
+    item_note: Item key, or an app path starting with /
     message: Message
   request:
     name: Webhook / Request URL

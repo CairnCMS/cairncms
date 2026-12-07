@@ -92,7 +92,7 @@ A notification is a message addressed to a specific user. It shows up in the use
 - **`sender`** — UUID of the user that sent the notification, or null for system-generated notifications.
 - **`subject`** — short summary line. Required.
 - **`message`** — the notification body.
-- **`collection`**, **`item`** — optional reference to a specific collection and item, used to deep-link from the notification feed into the relevant content.
+- **`collection`**, **`item`** — optional reference to a specific collection and item, used to deep-link from the notification feed into the relevant content. A `collection` without an `item`, or a singleton, opens the collection. Without a `collection`, an `item` starting with `/` opens that app path.
 
 ### Email side effect
 

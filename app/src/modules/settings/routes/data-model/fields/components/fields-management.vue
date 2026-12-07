@@ -51,6 +51,7 @@
 
 <script setup lang="ts">
 import { useFieldsStore } from '@/stores/fields';
+import { fieldSortValue } from '@/utils/field-sort-value';
 import { hideDragImage } from '@/utils/hide-drag-image';
 import { useCollection } from '@cairncms/composables';
 import { Field, LocalType } from '@cairncms/types';
@@ -71,7 +72,7 @@ const { fields } = useCollection(collection);
 const fieldsStore = useFieldsStore();
 
 const parsedFields = computed(() => {
-	return orderBy(fields.value, [(o) => (o.meta?.sort ? Number(o.meta?.sort) : null), (o) => o.meta?.id]).filter(
+	return orderBy(fields.value, [fieldSortValue, (o) => o.meta?.id]).filter(
 		(field) => field.field.startsWith('$') === false
 	);
 });

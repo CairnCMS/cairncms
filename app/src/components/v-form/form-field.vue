@@ -217,15 +217,15 @@ function useComputedValues() {
 </script>
 
 <style lang="scss" scoped>
+@import '@/styles/mixins/form-field-note';
+
 .field {
 	position: relative;
 }
 
 .type-note {
 	position: relative;
-	display: block;
-	max-width: 32.5rem;
-	margin-top: 0.25rem;
+	@include form-field-note;
 
 	:deep(a) {
 		color: var(--primary);

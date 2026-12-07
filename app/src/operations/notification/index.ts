@@ -42,7 +42,7 @@ export default defineOperationApp({
 			},
 		},
 		subject: {
-			name: '$t:title',
+			name: '$t:subject',
 			meta: {
 				width: 'full',
 				interface: 'input',
@@ -56,6 +56,24 @@ export default defineOperationApp({
 			meta: {
 				width: 'full',
 				interface: 'input-rich-text-md',
+			},
+		},
+		collection: {
+			name: '$t:collection',
+			meta: {
+				width: 'half',
+				interface: 'system-collection',
+			},
+		},
+		item: {
+			name: '$t:item',
+			meta: {
+				width: 'half',
+				interface: 'input',
+				options: {
+					iconRight: 'vpn_key',
+				},
+				note: '$t:operations.notification.item_note',
 			},
 		},
 	}),

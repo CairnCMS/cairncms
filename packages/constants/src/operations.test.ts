@@ -181,6 +181,14 @@ describe('core operation metadata', () => {
 		expect(conforms(key, input('item-read', 'key').accepts!)).toBe(true);
 	});
 
+	test.each([['1042'], [0], ['/settings/flows']])('accepts %j as a notification target item', (item) => {
+		expect(conforms(item, input('notification', 'item').accepts!)).toBe(true);
+	});
+
+	test('accepts a notification target item as one value, not a list', () => {
+		expect(conforms(['1', '2'], input('notification', 'item').accepts!)).toBe(false);
+	});
+
 	test('accepts Request headers as a list of header and value pairs, and not as a plain object', () => {
 		const headers = input('request', 'headers').accepts!;
 
