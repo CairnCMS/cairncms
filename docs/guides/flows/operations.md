@@ -113,6 +113,8 @@ Sends an in-app notification to one or more users.
 
 Recipients open the item with their own permissions.
 
+When Collection or Item is a template, a value that resolves to an empty string or `null` leaves that option unset, and any preset in the role's notification permissions still applies. A value missing from the data chain resolves to the text `undefined`, so pass an empty string or `null` to leave the option unset.
+
 Appends an array of notification IDs.
 
 ## Webhook / Request URL
