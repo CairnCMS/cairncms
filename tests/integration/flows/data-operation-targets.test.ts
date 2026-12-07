@@ -432,6 +432,35 @@ test('filters the builder turns into conditions still select only their rows', a
 	expect((await rowsOf(api, 'test_flow_targets_orders')).map((row) => row.name)).toEqual(['related', 'without']);
 });
 
+test('a case-insensitive prefix filter updates only the rows it matches', async ({ api, flows }) => {
+	await createRows(
+		api,
+		'test_flow_targets_prefix',
+		[
+			{ name: 'upper', code: 'ABC-1' },
+			{ name: 'lower', code: 'abc-2' },
+			{ name: 'other', code: 'xyz-3' },
+		],
+		{ name: 'string', code: 'string' }
+	);
+
+	const prefixed = flowNamed('Targets update', {
+		collection: 'test_flow_targets_prefix',
+		emitEvents: false,
+		key: undefined,
+		query: { filter: { code: { _istarts_with: 'abc' } } },
+	});
+
+	await flows.install([prefixed]);
+	await post(api, prefixed, { marker: 'prefixed' });
+
+	expect((await rowsOf(api, 'test_flow_targets_prefix')).map((row) => row.name)).toEqual([
+		'prefixed',
+		'prefixed',
+		'other',
+	]);
+});
+
 test('a filter that is the only selector must pass permissions and compile before any item is read', async ({
 	api,
 	flows,

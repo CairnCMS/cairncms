@@ -8,12 +8,21 @@ type Options = {
 	subject: string;
 	message?: unknown | null;
 	permissions: string; // $public, $trigger, $full, or UUID of a role
+	collection?: unknown;
+	item?: unknown;
 };
+
+function optionalString(value: unknown): string | undefined {
+	return value === undefined || value === null || value === '' ? undefined : optionToString(value);
+}
 
 export default defineOperationApi<Options>({
 	id: 'notification',
 
-	handler: async ({ recipient, subject, message, permissions }, { accountability, database, getSchema }) => {
+	handler: async (
+		{ recipient, subject, message, permissions, collection, item },
+		{ accountability, database, getSchema }
+	) => {
 		const schema = await getSchema({ database });
 		let customAccountability: Accountability | null;
 
@@ -34,6 +43,8 @@ export default defineOperationApi<Options>({
 		});
 
 		const messageString = message ? optionToString(message) : null;
+		const collectionString = optionalString(collection);
+		const itemString = optionalString(item);
 
 		const payload = toArray(recipient).map((userId) => {
 			return {
@@ -41,6 +52,8 @@ export default defineOperationApi<Options>({
 				sender: customAccountability?.user ?? null,
 				subject,
 				message: messageString,
+				...(collectionString === undefined ? {} : { collection: collectionString }),
+				...(itemString === undefined ? {} : { item: itemString }),
 			};
 		});
 

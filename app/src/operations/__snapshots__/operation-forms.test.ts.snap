@@ -757,7 +757,7 @@ exports[`defines the fields, defaults, and controls for built-in operations 1`] 
         },
         "width": "full",
       },
-      "name": "$t:title",
+      "name": "$t:subject",
       "type": "string",
     },
     {
@@ -768,6 +768,28 @@ exports[`defines the fields, defaults, and controls for built-in operations 1`] 
       },
       "name": "$t:operations.notification.message",
       "type": "text",
+    },
+    {
+      "field": "collection",
+      "meta": {
+        "interface": "system-collection",
+        "width": "half",
+      },
+      "name": "$t:collection",
+      "type": "string",
+    },
+    {
+      "field": "item",
+      "meta": {
+        "interface": "input",
+        "note": "$t:operations.notification.item_note",
+        "options": {
+          "iconRight": "vpn_key",
+        },
+        "width": "half",
+      },
+      "name": "$t:item",
+      "type": "string",
     },
   ],
   "request": [
