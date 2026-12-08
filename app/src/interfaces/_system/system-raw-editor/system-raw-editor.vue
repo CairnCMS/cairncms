@@ -6,16 +6,18 @@
 
 <script lang="ts" setup>
 import { useWindowSize } from '@/composables/use-window-size';
+import { getStringifiedValue } from '@/utils/get-stringified-value';
 import { parseJSON } from '@cairncms/utils';
 import CodeMirror from 'codemirror';
 import 'codemirror/addon/mode/simple';
+import { isEqual } from 'lodash';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { mustacheMode } from './mustacheMode';
 
 const props = withDefaults(
 	defineProps<{
-		value?: string | object;
+		value?: unknown;
 		autofocus?: boolean;
 		disabled?: boolean;
 		type?: string;
@@ -41,8 +43,30 @@ const { width } = useWindowSize();
 const codemirrorEl = ref<HTMLTextAreaElement | null>();
 let codemirror: CodeMirror.Editor | null;
 let previousContent: string | null = null;
+let pendingEcho: { value: unknown } | null = null;
 
 const isMultiLine = computed(() => ['text', 'json'].includes(props.type!));
+
+const isObjectLike = computed(
+	() => props.type === 'json' || props.type === 'csv' || props.type?.startsWith('geometry') === true
+);
+
+function displayText(value: unknown): string {
+	return typeof value === 'string' ? value : getStringifiedValue(value, isObjectLike.value);
+}
+
+function emitValue(value: unknown) {
+	pendingEcho = { value };
+	emit('input', value);
+}
+
+function parsedOrText(content: string): unknown {
+	try {
+		return parseJSON(content);
+	} catch {
+		return content;
+	}
+}
 
 onMounted(async () => {
 	if (codemirrorEl.value) {
@@ -50,7 +74,7 @@ onMounted(async () => {
 
 		codemirror = CodeMirror(codemirrorEl.value, {
 			mode: props.language,
-			value: typeof props.value === 'object' ? JSON.stringify(props.value, null, 4) : String(props.value ?? ''),
+			value: displayText(props.value),
 			tabSize: 0,
 			autoRefresh: true,
 			indentUnit: 4,
@@ -94,14 +118,10 @@ onMounted(async () => {
 
 			if (origin === 'setValue') return;
 
-			if (typeof props.value === 'object') {
-				try {
-					emit('input', content !== '' ? parseJSON(content) : null);
-				} catch {
-					// Skip emitting invalid JSON
-				}
+			if (content === '') {
+				emitValue(null);
 			} else {
-				emit('input', content !== '' ? content : null);
+				emitValue(isObjectLike.value ? parsedOrText(content) : content);
 			}
 		});
 	}
@@ -124,6 +144,19 @@ watch(
 		codemirror?.setOption('cursorBlinkRate', disabled ? -1 : 530);
 	},
 	{ immediate: true }
+);
+
+watch(
+	() => props.value,
+	(value) => {
+		const echo = pendingEcho;
+		pendingEcho = null;
+
+		if (echo && isEqual(value, echo.value)) return;
+
+		const text = displayText(value);
+		if (codemirror && codemirror.getValue() !== text) codemirror.setValue(text);
+	}
 );
 </script>
 
