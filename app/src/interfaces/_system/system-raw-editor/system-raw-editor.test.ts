@@ -1,3 +1,4 @@
+import { applyOptionsData, optionToObject, toArray } from '@cairncms/utils';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
@@ -121,6 +122,33 @@ describe('SystemRawEditor input', () => {
 		editor.type('{"a": 1}');
 
 		expect(wrapper.emitted('input')).toEqual([['{"a": 1}']]);
+	});
+
+	it.each([
+		['a quoted template', '"{{ $trigger.body.count }}"', '5'],
+		['an unquoted template', '{{ $trigger.body.count }}', 5],
+	])('keeps %s as typed, so it resolves as written', async (_label, typed, resolved) => {
+		const { wrapper, editor } = await mountEditor({ type: 'json', value: undefined });
+
+		editor.type(typed);
+
+		const [[stored]] = wrapper.emitted('input') as unknown[][];
+		const data = { $trigger: { body: { count: 5 } } };
+
+		expect(stored).toBe(typed);
+		expect(optionToObject(applyOptionsData({ json: stored }, data)['json'])).toBe(resolved);
+	});
+
+	it('passes a quoted recipient in a CSV field without its quotes', async () => {
+		const recipient = '6f0c6b0e-6a1f-4c5e-9d2a-1b2c3d4e5f60';
+		const { wrapper, editor } = await mountEditor({ type: 'csv', value: undefined });
+
+		editor.type(`"${recipient}"`);
+
+		const [[stored]] = wrapper.emitted('input') as unknown[][];
+
+		expect(stored).toBe(recipient);
+		expect(toArray(applyOptionsData({ recipient: stored }, {})['recipient'])).toEqual([recipient]);
 	});
 });
 

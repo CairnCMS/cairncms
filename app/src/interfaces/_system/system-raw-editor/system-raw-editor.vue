@@ -62,7 +62,8 @@ function emitValue(value: unknown) {
 
 function parsedOrText(content: string): unknown {
 	try {
-		return parseJSON(content);
+		const parsed = parseJSON(content);
+		return props.type === 'json' && typeof parsed === 'string' ? content : parsed;
 	} catch {
 		return content;
 	}
