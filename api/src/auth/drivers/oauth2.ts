@@ -208,7 +208,11 @@ export class OAuth2AuthDriver extends LocalAuthDriver {
 			await this.usersService.createOne(updatedUserPayload);
 		} catch (e) {
 			if (e instanceof RecordNotUniqueException) {
-				logger.warn(e, '[OAuth2] Failed to register user. User not unique');
+				logger.warn(
+					{ provider, field: this.knownUserField(e.extensions.field) },
+					'[OAuth2] Failed to register user. User not unique'
+				);
+
 				throw new InvalidProviderException();
 			}
 
@@ -229,7 +233,7 @@ export class OAuth2AuthDriver extends LocalAuthDriver {
 			try {
 				authData = parseJSON(authData);
 			} catch {
-				logger.warn(`[OAuth2] Session data isn't valid JSON: ${authData}`);
+				logger.warn({ provider: this.config['provider'] }, "[OAuth2] Session data isn't valid JSON");
 			}
 		}
 

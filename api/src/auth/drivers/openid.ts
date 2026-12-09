@@ -236,7 +236,11 @@ export class OpenIDAuthDriver extends LocalAuthDriver {
 			await this.usersService.createOne(updatedUserPayload);
 		} catch (e) {
 			if (e instanceof RecordNotUniqueException) {
-				logger.warn(e, '[OpenID] Failed to register user. User not unique');
+				logger.warn(
+					{ provider, field: this.knownUserField(e.extensions.field) },
+					'[OpenID] Failed to register user. User not unique'
+				);
+
 				throw new InvalidProviderException();
 			}
 
@@ -257,7 +261,7 @@ export class OpenIDAuthDriver extends LocalAuthDriver {
 			try {
 				authData = parseJSON(authData);
 			} catch {
-				logger.warn(`[OpenID] Session data isn't valid JSON: ${authData}`);
+				logger.warn({ provider: this.config['provider'] }, "[OpenID] Session data isn't valid JSON");
 			}
 		}
 

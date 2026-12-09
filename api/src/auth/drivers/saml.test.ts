@@ -4,6 +4,9 @@ import express from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { getAuthProvider } from '../../auth.js';
+import { extractError } from '../../exceptions/database/dialects/mysql.js';
+import type { RecordNotUniqueException } from '../../exceptions/database/record-not-unique.js';
+import { InvalidProviderException } from '../../exceptions/index.js';
 import logger from '../../logger.js';
 import errorHandler from '../../middleware/error-handler.js';
 import { AuthenticationService } from '../../services/authentication.js';
@@ -72,6 +75,51 @@ describe('SAML auth driver sign-in warnings', () => {
 			[`[SAML] User doesn't exist, and public registration not allowed for provider "saml-test"`],
 		]);
 	});
+
+	it.each([
+		['an ordinary identifier', 'external-identifier-0123456789', 'external_identifier', 'external_identifier'],
+		['an identifier with apostrophes', "a'b'directus_users.directus_users_leak_unique'c", 'leak', undefined],
+		[
+			'an identifier naming an inherited property',
+			"a'b'directus_users.directus_users_constructor_unique'c",
+			'constructor',
+			undefined,
+		],
+		['an identifier naming an alias field', "a'b'directus_users.directus_users_tasks_unique'c", 'tasks', undefined],
+	])(
+		'warns about a duplicate user with only a real users column, for %s through the MySQL translator',
+		async (_label, identifier, parsed, logged) => {
+			const driver = createDriver({ provider: 'saml-test', identifierKey: 'uid', allowPublicRegistration: true });
+
+			(driver as any).schema = {
+				collections: {
+					directus_users: {
+						fields: { email: { alias: false }, external_identifier: { alias: false }, tasks: { alias: true } },
+					},
+				},
+				relations: [],
+			};
+
+			const translated = extractError({
+				code: 'ER_DUP_ENTRY',
+				sqlMessage: `Duplicate entry '${identifier}' for key 'directus_users.directus_users_external_identifier_unique'`,
+			} as any);
+
+			expect((translated as RecordNotUniqueException).extensions.field).toBe(parsed);
+
+			driver.usersService = { createOne: vi.fn(async () => Promise.reject(translated)) } as any;
+
+			await expect(driver.getUserID({ uid: identifier })).rejects.toThrow(InvalidProviderException);
+
+			expect(warn.mock.calls).toEqual([
+				[{ provider: 'saml-test', field: logged }, '[SAML] Failed to register user. User not unique'],
+			]);
+
+			expect(JSON.stringify(warn.mock.calls)).not.toContain(identifier);
+
+			if (logged === undefined) expect(JSON.stringify(warn.mock.calls)).not.toContain(parsed);
+		}
+	);
 });
 
 describe('SAML callback warnings', () => {

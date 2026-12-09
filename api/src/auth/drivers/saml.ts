@@ -88,7 +88,11 @@ export class SAMLAuthDriver extends LocalAuthDriver {
 			return await this.usersService.createOne(updatedUserPayload);
 		} catch (error) {
 			if (error instanceof RecordNotUniqueException) {
-				logger.warn(error, '[SAML] Failed to register user. User not unique');
+				logger.warn(
+					{ provider, field: this.knownUserField(error.extensions.field) },
+					'[SAML] Failed to register user. User not unique'
+				);
+
 				throw new InvalidProviderException();
 			}
 

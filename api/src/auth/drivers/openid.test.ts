@@ -9,7 +9,8 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import emitter from '../../emitter.js';
 import env from '../../env.js';
-import { InvalidTokenException } from '../../exceptions/index.js';
+import { RecordNotUniqueException } from '../../exceptions/database/record-not-unique.js';
+import { InvalidProviderException, InvalidTokenException } from '../../exceptions/index.js';
 import logger from '../../logger.js';
 import errorHandler from '../../middleware/error-handler.js';
 import { AuthenticationService } from '../../services/authentication.js';
@@ -524,5 +525,69 @@ describe('OpenID callback warnings', () => {
 
 		expect(response.headers['location']).toBe('/admin?reason=SERVICE_UNAVAILABLE');
 		expect(warn.mock.calls).toEqual([[{ provider: 'test' }, '[OpenID] Unknown OP error']]);
+	});
+});
+
+describe('OpenID auth driver stored value warnings', () => {
+	let warn: MockInstance;
+
+	beforeEach(() => {
+		warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+	});
+
+	afterEach(() => {
+		warn.mockRestore();
+	});
+
+	it('warns about unreadable session data without writing the stored value', async () => {
+		const stored = 'stored-session-value-0123456789';
+		const { driver } = createDriver(undefined);
+
+		await driver.refresh({ id: 'user-1', auth_data: stored } as any);
+
+		expect(warn.mock.calls).toEqual([[{ provider: 'test' }, "[OpenID] Session data isn't valid JSON"]]);
+		expect(JSON.stringify(warn.mock.calls)).not.toContain(stored);
+	});
+
+	it('warns about a duplicate user with the field that collided and not its value', async () => {
+		const identifier = 'external-identifier-0123456789';
+		const { driver } = createDriver(undefined);
+
+		driver.config = { provider: 'test', allowPublicRegistration: true };
+
+		driver.schema = {
+			collections: { directus_users: { fields: { external_identifier: { alias: false } } } },
+			relations: [],
+		} as any;
+
+		(driver as any).fetchUserId = vi.fn(async () => undefined);
+
+		driver.client = Promise.resolve({
+			callback: vi.fn(async () => ({
+				access_token: 'ACCESS',
+				claims: () => ({ sub: identifier, email: 'user@example.com' }),
+			})),
+			issuer: { metadata: {} },
+		} as any);
+
+		driver.usersService = {
+			createOne: vi.fn(async () =>
+				Promise.reject(
+					new RecordNotUniqueException('external_identifier', {
+						collection: 'directus_users',
+						field: 'external_identifier',
+						invalid: identifier,
+					})
+				)
+			),
+		} as any;
+
+		await expect(driver.getUserID(payload)).rejects.toThrow(InvalidProviderException);
+
+		expect(warn.mock.calls).toEqual([
+			[{ provider: 'test', field: 'external_identifier' }, '[OpenID] Failed to register user. User not unique'],
+		]);
+
+		expect(JSON.stringify(warn.mock.calls)).not.toContain(identifier);
 	});
 });

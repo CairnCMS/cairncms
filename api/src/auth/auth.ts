@@ -11,6 +11,11 @@ export abstract class AuthDriver {
 		this.schema = options.schema;
 	}
 
+	protected knownUserField(field: string | null | undefined): string | undefined {
+		const fields = this.schema.collections['directus_users']?.fields;
+		return field && fields && Object.hasOwn(fields, field) && fields[field]!.alias === false ? field : undefined;
+	}
+
 	/**
 	 * Get user id for a given provider payload
 	 *
