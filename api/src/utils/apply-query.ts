@@ -22,7 +22,6 @@ import { getColumn } from './get-column.js';
 import { getRelationInfo } from './get-relation-info.js';
 import { stripFunction } from './strip-function.js';
 
-// @ts-ignore
 import { customAlphabet } from 'nanoid/non-secure';
 
 export const generateAlias = customAlphabet('abcdefghijklmnopqrstuvwxyz', 5);
@@ -64,7 +63,7 @@ export default function applyQuery(
 
 	if (query.search) {
 		if (options?.accountability === undefined) {
-			throw new InvalidQueryException(
+			throw new Error(
 				'applyQuery: query.search requires explicit accountability; pass null for trusted/system callers'
 			);
 		}
