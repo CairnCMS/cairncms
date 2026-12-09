@@ -1,5 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InvalidCredentialsException, ServiceUnavailableException } from '@cairncms/exceptions';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { errors, generators, Issuer } from 'openid-client';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import emitter from '../../emitter.js';
+import env from '../../env.js';
+import { InvalidTokenException } from '../../exceptions/index.js';
+import logger from '../../logger.js';
+import { getConfigFromEnv } from '../../utils/get-config-from-env.js';
 import { OpenIDAuthDriver } from './openid.js';
 
 vi.mock('../../emitter.js', () => ({
@@ -31,6 +39,7 @@ function createDriver(refreshToken: string | undefined) {
 	const driver = Object.create(OpenIDAuthDriver.prototype) as OpenIDAuthDriver;
 
 	driver.redirectUrl = 'http://localhost/auth/login/test/callback';
+	driver.clientSecrets = [];
 	driver.config = { provider: 'test' };
 	(driver as any).schema = { collections: {}, relations: [] };
 
@@ -86,5 +95,334 @@ describe('OpenID auth driver auth_data persistence', () => {
 		await driver.getUserID(payload);
 
 		expect(updateOne).toHaveBeenCalledWith('user-1', { auth_data: 'hook-modified' });
+	});
+});
+
+describe('OpenID auth driver provider failure warnings', () => {
+	const CLIENT_SECRET = 'S3cretValue/with+chars=0123456789';
+	const CODE = 'authorization-code-0123456789';
+	const VERIFIER = 'code-verifier-0123456789abcdefghijklmnopq';
+	const ACCESS_TOKEN = 'access-token-0123456789abcdef';
+	const REFRESH_TOKEN = 'refresh-token-0123456789abcdef';
+
+	let warn: MockInstance;
+
+	beforeEach(() => {
+		warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+	});
+
+	afterEach(() => {
+		warn.mockRestore();
+	});
+
+	function warnings() {
+		return warn.mock.calls.map(([details, label]) => ({ details, label }));
+	}
+
+	function failingDriver(client: Record<string, unknown>) {
+		const { driver } = createDriver(undefined);
+
+		driver.clientSecrets = [CLIENT_SECRET];
+		driver.client = Promise.resolve({ issuer: { metadata: {} }, ...client } as any);
+
+		return driver;
+	}
+
+	function rejectExchange(error: unknown) {
+		return failingDriver({ callback: vi.fn(async () => Promise.reject(error)) })
+			.getUserID({ code: CODE, codeVerifier: VERIFIER, state: 'STATE' })
+			.catch((caught: unknown) => caught);
+	}
+
+	it.each([
+		[
+			'an invalid grant',
+			new errors.OPError({ error: 'invalid_grant', error_description: 'Grant expired' }),
+			InvalidTokenException,
+			'[OpenID] Invalid grant',
+			{ provider: 'test', code: 'invalid_grant', description: 'Grant expired' },
+		],
+		[
+			'a provider error',
+			new errors.OPError({ error: 'server_error', error_description: 'Upstream unavailable' }),
+			ServiceUnavailableException,
+			'[OpenID] Unknown OP error',
+			{ provider: 'test', code: 'server_error', description: 'Upstream unavailable' },
+		],
+		[
+			'a failed response check',
+			new errors.RPError({
+				message: 'unexpected iss value, expected https://a.example, got: https://b.example',
+				jwt: 'header.payload.signature',
+				checks: { code_verifier: VERIFIER },
+				params: { code: CODE },
+			}),
+			InvalidCredentialsException,
+			'[OpenID] Unknown RP error',
+			{ provider: 'test', reason: 'unexpected iss value, expected https://a.example, got: https://b.example' },
+		],
+	])(
+		'logs %s once with its own text and returns the same exception',
+		async (_label, error, Exception, label, details) => {
+			const caught = await rejectExchange(error);
+
+			expect(caught).toBeInstanceOf(Exception);
+			expect(warnings()).toEqual([{ details, label }]);
+		}
+	);
+
+	it('keeps the provider description in the exception it returns for a provider error', async () => {
+		const caught = await rejectExchange(
+			new errors.OPError({ error: 'server_error', error_description: 'Upstream unavailable' })
+		);
+
+		expect((caught as ServiceUnavailableException).extensions).toEqual({
+			service: 'openid',
+			message: 'Upstream unavailable',
+		});
+	});
+
+	it('logs a state mismatch from a second sign-in without its code verifier', async () => {
+		const { driver } = createDriver(undefined);
+
+		const issuer = new Issuer({
+			issuer: 'https://idp.example',
+			authorization_endpoint: 'http://127.0.0.1:9/authorize',
+			token_endpoint: 'http://127.0.0.1:9/token',
+			jwks_uri: 'http://127.0.0.1:9/jwks',
+		});
+
+		driver.clientSecrets = [CLIENT_SECRET];
+
+		driver.client = Promise.resolve(
+			new issuer.Client({
+				client_id: 'client',
+				client_secret: CLIENT_SECRET,
+				redirect_uris: [driver.redirectUrl],
+				response_types: ['code'],
+			})
+		);
+
+		const secondVerifier = generators.codeVerifier();
+		const firstState = generators.codeChallenge(generators.codeVerifier());
+
+		const caught = await driver
+			.getUserID({ code: CODE, codeVerifier: secondVerifier, state: firstState })
+			.catch((error: unknown) => error);
+
+		expect(caught).toBeInstanceOf(InvalidCredentialsException);
+		expect(warnings()).toHaveLength(1);
+		expect(warnings()[0]!.label).toBe('[OpenID] Unknown RP error');
+		expect((warnings()[0]!.details as { reason: string }).reason.startsWith('state mismatch')).toBe(true);
+		expect(JSON.stringify(warnings())).not.toContain(secondVerifier);
+	});
+
+	it.each([
+		['client secret', CLIENT_SECRET],
+		['authorization code', CODE],
+		['code verifier', VERIFIER],
+	])('removes an echoed %s from the description', async (_label, echoed) => {
+		await rejectExchange(new errors.OPError({ error: 'invalid_client', error_description: `Rejected ${echoed} here` }));
+
+		expect(warnings()).toHaveLength(1);
+		expect(JSON.stringify(warnings())).not.toContain(echoed);
+	});
+
+	it('removes an echoed access token when the user info request fails', async () => {
+		const driver = failingDriver({
+			issuer: { metadata: { userinfo_endpoint: 'http://127.0.0.1:9/userinfo' } },
+			callback: vi.fn(async () => ({ access_token: ACCESS_TOKEN, claims: () => ({}) })),
+			userinfo: vi.fn(async () =>
+				Promise.reject(
+					new errors.OPError({ error: 'invalid_token', error_description: `Token ${ACCESS_TOKEN} revoked` })
+				)
+			),
+		});
+
+		await driver.getUserID({ code: CODE, codeVerifier: VERIFIER, state: 'STATE' }).catch(() => undefined);
+
+		expect(warnings()).toHaveLength(1);
+		expect(JSON.stringify(warnings())).not.toContain(ACCESS_TOKEN);
+	});
+
+	it('removes an echoed refresh token on refresh', async () => {
+		const driver = failingDriver({
+			refresh: vi.fn(async () =>
+				Promise.reject(
+					new errors.OPError({ error: 'invalid_grant', error_description: `Refresh token ${REFRESH_TOKEN} expired` })
+				)
+			),
+		});
+
+		const caught = await driver
+			.refresh({ id: 'user-1', auth_data: JSON.stringify({ refreshToken: REFRESH_TOKEN }) } as any)
+			.catch((error: unknown) => error);
+
+		expect(caught).toBeInstanceOf(InvalidTokenException);
+
+		expect(warnings()).toEqual([
+			{
+				details: { provider: 'test', code: 'invalid_grant', description: expect.any(String) },
+				label: '[OpenID] Invalid grant',
+			},
+		]);
+
+		expect(JSON.stringify(warnings())).not.toContain(REFRESH_TOKEN);
+	});
+
+	it('removes an echoed code verifier when building the sign-in URL fails', async () => {
+		const driver = failingDriver({
+			authorizationUrl: vi.fn(() => {
+				throw new errors.RPError(`Unsupported parameter for ${VERIFIER}`);
+			}),
+		});
+
+		await expect(driver.generateAuthUrl(VERIFIER)).rejects.toThrow(InvalidCredentialsException);
+		expect(warnings()).toHaveLength(1);
+		expect(JSON.stringify(warnings())).not.toContain(VERIFIER);
+	});
+
+	describe('with a client secret from the config loader', () => {
+		const received: string[] = [];
+		let server: Server;
+		let base = '';
+
+		beforeAll(async () => {
+			server = createServer((req, res) => {
+				if (req.url === '/.well-known/openid-configuration') {
+					res.writeHead(200, { 'content-type': 'application/json' });
+
+					res.end(
+						JSON.stringify({
+							issuer: base,
+							authorization_endpoint: `${base}/authorize`,
+							token_endpoint: `${base}/token`,
+							jwks_uri: `${base}/jwks`,
+							response_types_supported: ['code'],
+							token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],
+						})
+					);
+
+					return;
+				}
+
+				let body = '';
+
+				req.on('data', (chunk) => (body += chunk));
+
+				req.on('end', () => {
+					const basic = req.headers.authorization?.split(' ')[1];
+
+					const values = basic
+						? [decodeURIComponent(Buffer.from(basic, 'base64').toString().split(':')[1]!)]
+						: new URLSearchParams(body).getAll('client_secret');
+
+					received.push(...values);
+					res.writeHead(400, { 'content-type': 'application/json' });
+
+					res.end(
+						JSON.stringify({
+							error: 'invalid_client',
+							error_description: `Client secret ${values.join(' and ')} is not valid`,
+						})
+					);
+				});
+			});
+
+			await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+			base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+			const savedEnv = process.env;
+			let loaded: Record<string, unknown>;
+
+			process.env = { ...savedEnv };
+
+			for (const [name, secret, extra] of [
+				['DIGITS', '73915482650193', {}],
+				['COMMA', 'first-secret-part,second-secret-part', { CLIENT_TOKEN_ENDPOINT_AUTH_METHOD: 'client_secret_post' }],
+			] as const) {
+				for (const [key, value] of Object.entries({
+					CLIENT_ID: 'client',
+					CLIENT_SECRET: secret,
+					ISSUER_URL: base,
+					...extra,
+				})) {
+					process.env[`AUTH_${name}_${key}`] = value;
+				}
+			}
+
+			try {
+				loaded = ((await vi.importActual('../../env.js')) as { default: Record<string, unknown> }).default;
+			} finally {
+				process.env = savedEnv;
+			}
+
+			for (const key of Object.keys(loaded).filter((key) => key.startsWith('AUTH_'))) {
+				(env as Record<string, unknown>)[key] = loaded[key];
+			}
+		});
+
+		afterAll(async () => {
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		});
+
+		it.each([
+			['digits-only', 'digits', 73915482650193, ['73915482650193']],
+			[
+				'comma-containing',
+				'comma',
+				['first-secret-part', 'second-secret-part'],
+				['first-secret-part', 'second-secret-part'],
+			],
+		])('removes a %s client secret in every form the client sends it', async (_label, name, loadedValue, sent) => {
+			const config = getConfigFromEnv(`AUTH_${name.toUpperCase()}_`);
+
+			expect(config['clientSecret']).toEqual(loadedValue);
+
+			const driver = new OpenIDAuthDriver({ knex: {}, schema: { collections: {}, relations: [] } } as any, {
+				provider: name,
+				...config,
+			});
+
+			received.length = 0;
+
+			const caught = await driver
+				.getUserID({ code: CODE, codeVerifier: VERIFIER, state: generators.codeChallenge(VERIFIER) })
+				.catch((error: unknown) => error);
+
+			expect(caught).toBeInstanceOf(ServiceUnavailableException);
+			expect(received).toEqual(sent);
+			expect(warnings()).toHaveLength(1);
+
+			for (const value of sent) expect(JSON.stringify(warnings())).not.toContain(value);
+		});
+	});
+
+	it('falls back to the provider when a known credential cannot be scrubbed, and returns the same exception', async () => {
+		const driver = failingDriver({
+			issuer: { metadata: { userinfo_endpoint: 'http://127.0.0.1:9/userinfo' } },
+			callback: vi.fn(async () => ({
+				access_token: ACCESS_TOKEN,
+				refresh_token: 'refresh-\uD800-token',
+				claims: () => ({}),
+			})),
+			userinfo: vi.fn(async () =>
+				Promise.reject(new errors.OPError({ error: 'server_error', error_description: 'Upstream unavailable' }))
+			),
+		});
+
+		const caught = await driver
+			.getUserID({ code: CODE, codeVerifier: VERIFIER, state: 'STATE' })
+			.catch((error: unknown) => error);
+
+		expect(caught).toBeInstanceOf(ServiceUnavailableException);
+		expect(warnings()).toEqual([{ details: { provider: 'test' }, label: '[OpenID] Unknown OP error' }]);
+	});
+
+	it('returns an unexpected error unchanged without a driver warning', async () => {
+		const error = new Error('socket hang up');
+
+		expect(await rejectExchange(error)).toBe(error);
+		expect(warn).not.toHaveBeenCalled();
 	});
 });

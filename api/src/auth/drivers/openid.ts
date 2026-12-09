@@ -21,12 +21,14 @@ import asyncHandler from '../../utils/async-handler.js';
 import { getConfigFromEnv } from '../../utils/get-config-from-env.js';
 import { getIPFromReq } from '../../utils/get-ip-from-req.js';
 import { getMilliseconds } from '../../utils/get-milliseconds.js';
+import { credentialForms, logProviderFailure, type ProviderFailureContext } from '../../utils/log-provider-failure.js';
 import { Url } from '../../utils/url.js';
 import { getSafeRedirect, getSafeRedirectWithReason } from '../../utils/validate-redirect.js';
 import { LocalAuthDriver } from './local.js';
 
 export class OpenIDAuthDriver extends LocalAuthDriver {
 	client: Promise<Client>;
+	clientSecrets: string[];
 	redirectUrl: string;
 	usersService: UsersService;
 	config: Record<string, any>;
@@ -49,6 +51,7 @@ export class OpenIDAuthDriver extends LocalAuthDriver {
 		);
 
 		this.redirectUrl = redirectUrl.toString();
+		this.clientSecrets = credentialForms(clientSecret);
 		this.usersService = new UsersService({ knex: this.knex, schema: this.schema });
 		this.config = additionalConfig;
 
@@ -104,8 +107,12 @@ export class OpenIDAuthDriver extends LocalAuthDriver {
 				nonce: codeChallenge,
 			});
 		} catch (e) {
-			throw handleError(e);
+			throw handleError(e, this.failureContext(codeVerifier));
 		}
+	}
+
+	private failureContext(...credentials: Array<string | null | undefined>): ProviderFailureContext {
+		return { provider: this.config['provider'], credentials: [...this.clientSecrets, ...credentials] };
 	}
 
 	private async fetchUserId(identifier: string): Promise<string | undefined> {
@@ -146,7 +153,16 @@ export class OpenIDAuthDriver extends LocalAuthDriver {
 				};
 			}
 		} catch (e) {
-			throw handleError(e);
+			throw handleError(
+				e,
+				this.failureContext(
+					payload['code'],
+					payload['codeVerifier'],
+					tokenSet?.access_token,
+					tokenSet?.refresh_token,
+					tokenSet?.id_token
+				)
+			);
 		}
 
 		// Flatten response to support dot indexes
@@ -257,33 +273,29 @@ export class OpenIDAuthDriver extends LocalAuthDriver {
 					});
 				}
 			} catch (e) {
-				throw handleError(e);
+				throw handleError(e, this.failureContext(authData['refreshToken']));
 			}
 		}
 	}
 }
 
-const handleError = (e: any) => {
+const handleError = (e: unknown, context: ProviderFailureContext) => {
 	if (e instanceof errors.OPError) {
 		if (e.error === 'invalid_grant') {
-			// Invalid token
-			logger.trace(e, `[OpenID] Invalid grant`);
+			logProviderFailure('[OpenID] Invalid grant', e, context);
 			return new InvalidTokenException();
 		}
 
-		// Server response error
-		logger.trace(e, `[OpenID] Unknown OP error`);
+		logProviderFailure('[OpenID] Unknown OP error', e, context);
 		return new ServiceUnavailableException('Service returned unexpected response', {
 			service: 'openid',
 			message: e.error_description,
 		});
 	} else if (e instanceof errors.RPError) {
-		// Internal client error
-		logger.trace(e, `[OpenID] Unknown RP error`);
+		logProviderFailure('[OpenID] Unknown RP error', e, context);
 		return new InvalidCredentialsException();
 	}
 
-	logger.trace(e, `[OpenID] Unknown error`);
 	return e;
 };
 
