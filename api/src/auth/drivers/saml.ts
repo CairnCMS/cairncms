@@ -202,7 +202,6 @@ export function createSAMLAuthRouter(providerName: string) {
 					return res.redirect(`./?reason=${reason}`);
 				}
 
-				logger.warn(error, `[SAML] Unexpected error during SAML login`);
 				throw error;
 			}
 		}),

@@ -380,7 +380,6 @@ export function createOAuth2AuthRouter(providerName: string): Router {
 					return res.redirect(`./?reason=${reason}`);
 				}
 
-				logger.warn(error, `[OAuth2] Unexpected error during OAuth2 login`);
 				throw error;
 			}
 

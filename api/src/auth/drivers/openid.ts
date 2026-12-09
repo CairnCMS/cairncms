@@ -391,8 +391,6 @@ export function createOpenIDAuthRouter(providerName: string): Router {
 					return res.redirect(`./?${redirect ? `redirect=${redirect}&` : ''}prompt=true`);
 				}
 
-				logger.warn(error);
-
 				if (redirect) {
 					let reason = 'UNKNOWN_EXCEPTION';
 
@@ -412,7 +410,6 @@ export function createOpenIDAuthRouter(providerName: string): Router {
 					return res.redirect(`./?reason=${reason}`);
 				}
 
-				logger.warn(error, `[OpenID] Unexpected error during OpenID login`);
 				throw error;
 			}
 

@@ -1,14 +1,28 @@
 import { InvalidCredentialsException, ServiceUnavailableException } from '@cairncms/exceptions';
+import cookieParser from 'cookie-parser';
+import express from 'express';
+import jwt from 'jsonwebtoken';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { errors, generators, Issuer } from 'openid-client';
+import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import emitter from '../../emitter.js';
 import env from '../../env.js';
 import { InvalidTokenException } from '../../exceptions/index.js';
 import logger from '../../logger.js';
+import errorHandler from '../../middleware/error-handler.js';
+import { AuthenticationService } from '../../services/authentication.js';
+import { logRedactedError } from '../../utils/error-log.js';
 import { getConfigFromEnv } from '../../utils/get-config-from-env.js';
-import { OpenIDAuthDriver } from './openid.js';
+import { createOpenIDAuthRouter, OpenIDAuthDriver } from './openid.js';
+
+vi.mock('../../services/authentication.js', () => ({ AuthenticationService: vi.fn() }));
+
+vi.mock('../../utils/error-log.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../utils/error-log.js')>()),
+	logRedactedError: vi.fn(),
+}));
 
 vi.mock('../../emitter.js', () => ({
 	default: {
@@ -424,5 +438,91 @@ describe('OpenID auth driver provider failure warnings', () => {
 
 		expect(await rejectExchange(error)).toBe(error);
 		expect(warn).not.toHaveBeenCalled();
+	});
+});
+
+describe('OpenID callback warnings', () => {
+	let warn: MockInstance;
+
+	beforeEach(() => {
+		warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		vi.mocked(logRedactedError).mockClear();
+	});
+
+	afterEach(() => {
+		warn.mockRestore();
+	});
+
+	function callback(login: (payload: Record<string, unknown>) => Promise<unknown>, redirect?: string) {
+		vi.mocked(AuthenticationService).mockImplementation(function () {
+			return { login: vi.fn((_provider: string, payload: Record<string, unknown>) => login(payload)) } as any;
+		});
+
+		const app = express();
+
+		app.use(cookieParser());
+		app.use('/auth/login/test', createOpenIDAuthRouter('test'));
+		app.use(errorHandler);
+
+		const cookie = jwt.sign({ verifier: 'VERIFIER', redirect, prompt: false }, 'test-secret-for-jwt', {
+			issuer: 'cairncms',
+			expiresIn: '5m',
+		});
+
+		return request(app).get('/auth/login/test/callback?code=CODE&state=STATE').set('Cookie', `openid.test=${cookie}`);
+	}
+
+	it.each([
+		['a CairnCMS exception', new InvalidCredentialsException(), 401, 'INVALID_CREDENTIALS', 'debug'],
+		['an unexpected error', new Error('socket hang up'), 500, 'INTERNAL_SERVER_ERROR', 'error'],
+	])(
+		'passes %s without a redirect to the error handler, with no callback warning',
+		async (_label, error, status, code, level) => {
+			const response = await callback(async () => Promise.reject(error));
+
+			expect(response.status).toBe(status);
+			expect(response.body.errors[0].extensions.code).toBe(code);
+			expect(warn).not.toHaveBeenCalled();
+			expect(vi.mocked(logRedactedError).mock.calls.map(([logged]) => logged)).toEqual([level]);
+		}
+	);
+
+	it('redirects with the code of a CairnCMS exception and no callback warning', async () => {
+		const response = await callback(async () => Promise.reject(new InvalidCredentialsException()), '/admin');
+
+		expect(response.status).toBe(302);
+		expect(response.headers['location']).toBe('/admin?reason=INVALID_CREDENTIALS');
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it('warns once and redirects with UNKNOWN_EXCEPTION for an unexpected error', async () => {
+		const error = new Error('socket hang up');
+		const response = await callback(async () => Promise.reject(error), '/admin');
+
+		expect(response.headers['location']).toBe('/admin?reason=UNKNOWN_EXCEPTION');
+		expect(warn.mock.calls).toEqual([[error, '[OpenID] Unexpected error during OpenID login']]);
+	});
+
+	it('redirects with the reason of the exception a fallback warning returns', async () => {
+		const { driver } = createDriver(undefined);
+
+		driver.clientSecrets = ['client-secret-0123456789'];
+
+		driver.client = Promise.resolve({
+			issuer: { metadata: { userinfo_endpoint: 'http://127.0.0.1:9/userinfo' } },
+			callback: vi.fn(async () => ({
+				access_token: 'ACCESS',
+				refresh_token: 'refresh-\uD800-token',
+				claims: () => ({}),
+			})),
+			userinfo: vi.fn(async () =>
+				Promise.reject(new errors.OPError({ error: 'server_error', error_description: 'Upstream unavailable' }))
+			),
+		} as any);
+
+		const response = await callback((payload) => driver.getUserID(payload), '/admin');
+
+		expect(response.headers['location']).toBe('/admin?reason=SERVICE_UNAVAILABLE');
+		expect(warn.mock.calls).toEqual([[{ provider: 'test' }, '[OpenID] Unknown OP error']]);
 	});
 });
