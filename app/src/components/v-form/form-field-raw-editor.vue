@@ -33,8 +33,9 @@
 
 <script setup lang="ts">
 import { getJSType } from '@/utils/get-js-type';
-import { isNil } from 'lodash';
-import { computed, ref, watch } from 'vue';
+import { getStringifiedValue } from '@/utils/get-stringified-value';
+import { isValidJSON, parseJSON } from '@cairncms/utils';
+import { computed, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { FormField } from './types';
 
@@ -54,30 +55,60 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits(['cancel', 'setRawValue']);
 
 const { t } = useI18n();
-const internalValue = ref();
+const rawEditorEnabled = inject('rawEditorEnabled', ref(false));
+const internalValue = ref<string | null>();
+let openedText: string | undefined;
 
 const type = computed(() => {
 	return getJSType(props.field);
 });
 
+const isJSONLike = computed(() => {
+	const fieldType = props.field.type;
+	return fieldType === 'json' || fieldType === 'csv' || fieldType?.startsWith('geometry') === true;
+});
+
+const isRelational = computed(
+	() =>
+		props.field.meta?.special?.find((special) =>
+			['file', 'files', 'm2o', 'o2m', 'm2m', 'm2a', 'translations'].includes(special)
+		) !== undefined
+);
+
 watch(
 	() => props.showModal,
 	(isActive) => {
-		if (isActive) {
-			if (isNil(props.currentValue)) {
-				return;
-			}
+		if (!isActive) return;
 
-			if (type.value === 'object') {
-				internalValue.value = JSON.stringify(props.currentValue, null, '\t');
-			} else {
-				internalValue.value = String(props.currentValue);
-			}
-		}
+		openedText = displayText(props.currentValue);
+		internalValue.value = openedText;
 	}
 );
 
+function displayText(value: unknown): string {
+	if (type.value === 'object' && typeof value === 'string') return JSON.stringify(value);
+	return getStringifiedValue(value, type.value === 'object');
+}
+
+function setObjectValue(text: string) {
+	if (text === '') {
+		if (isJSONLike.value && !isRelational.value) emit('setRawValue', null);
+		return;
+	}
+
+	if (isValidJSON(text)) {
+		emit('setRawValue', parseJSON(text));
+	} else if (rawEditorEnabled.value) {
+		emit('setRawValue', text);
+	}
+}
+
 const setRawValue = () => {
+	if ((internalValue.value ?? '') === openedText) {
+		emit('cancel');
+		return;
+	}
+
 	switch (type.value) {
 		case 'string':
 			emit('setRawValue', internalValue.value);
@@ -89,7 +120,7 @@ const setRawValue = () => {
 			emit('setRawValue', internalValue.value === 'true');
 			break;
 		case 'object':
-			emit('setRawValue', JSON.parse(internalValue.value));
+			setObjectValue(internalValue.value ?? '');
 			break;
 		default:
 			emit('setRawValue', internalValue.value);

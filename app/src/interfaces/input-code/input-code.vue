@@ -10,8 +10,9 @@
 
 <script setup lang="ts">
 import { useWindowSize } from '@/composables/use-window-size';
+import { getStringifiedValue } from '@/utils/get-stringified-value';
 import CodeMirror, { ModeSpec } from 'codemirror';
-import { Ref, computed, onMounted, ref, watch } from 'vue';
+import { Ref, computed, inject, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import importCodemirrorMode from './import-codemirror-mode';
 
@@ -56,6 +57,16 @@ const codemirrorEl: Ref<HTMLTextAreaElement | null> = ref(null);
 let codemirror: CodeMirror.Editor | null;
 let previousContent: string | null = null;
 
+const rawEditorEnabled = inject('rawEditorEnabled', ref(false));
+
+function isWholeTemplate(text: string): boolean {
+	return /^\{\{\s*[^}\s]+\s*\}\}$/.test(text);
+}
+
+function isTemplateValue(value: unknown): value is string {
+	return rawEditorEnabled.value && typeof value === 'string' && isWholeTemplate(value);
+}
+
 onMounted(async () => {
 	if (codemirrorEl.value) {
 		await getImports(cmOptions.value);
@@ -85,6 +96,10 @@ onMounted(async () => {
 					return emit('input', null);
 				}
 
+				if (isTemplateValue(content)) {
+					return emit('input', content);
+				}
+
 				try {
 					const parsedJson = JSON.parse(content);
 					if (typeof parsedJson !== 'string') return emit('input', parsedJson);
@@ -100,13 +115,8 @@ onMounted(async () => {
 });
 
 const stringValue = computed(() => {
-	if (props.value === null || props.value === undefined) return '';
-
-	if (props.type === 'json' || typeof props.value === 'object') {
-		return JSON.stringify(props.value, null, 4);
-	}
-
-	return props.value as string;
+	if (isTemplateValue(props.value)) return props.value;
+	return getStringifiedValue(props.value, props.type === 'json');
 });
 
 watch(
@@ -136,9 +146,12 @@ async function setLanguage() {
 			const jsonlint = (await import('jsonlint-mod')) as any;
 
 			codemirror.setOption('mode', { name: 'javascript', json: true } as ModeSpec<{ json: boolean }>);
+			codemirror.state.allowWholeTemplate = rawEditorEnabled.value;
 
-			CodeMirror.registerHelper('lint', 'json', (text: string) => {
+			CodeMirror.registerHelper('lint', 'json', (text: string, _options: unknown, editor?: CodeMirror.Editor) => {
 				const found: Record<string, any>[] = [];
+
+				if (editor?.state.allowWholeTemplate && isWholeTemplate(text)) return found;
 				const parser = jsonlint.parser;
 
 				parser.parseError = (str: string, hash: any) => {
