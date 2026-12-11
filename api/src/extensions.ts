@@ -72,6 +72,7 @@ import { resolveConfinedRuntime, type ConfinedSupervisor } from './extensions/co
 import { describePosture, type SandboxPosture } from './extensions/confined/sandbox-hardening.js';
 import getModuleDefault from './utils/get-module-default.js';
 import { filterServerExtensions } from './utils/filter-server-extensions.js';
+import { isAppOnlyBundle } from './utils/is-app-only-bundle.js';
 import { sanitizeExtensionError, type SanitizedExtensionError } from './utils/sanitize-extension-error.js';
 import { JobQueue } from './utils/job-queue.js';
 
@@ -583,7 +584,13 @@ export class ExtensionManager {
 				? discovered
 				: discovered.filter((extension) => APP_EXTENSION_TYPES.includes(extension.type as any) === false);
 
-			this.discoveredAppExtensions = discovered.filter((extension) => isIn(extension.type, APP_EXTENSION_TYPES));
+			// A confined app-only bundle stays on the confined path, whose load gate refuses it.
+			this.discoveredAppExtensions = discovered.filter(
+				(extension) =>
+					isIn(extension.type, APP_EXTENSION_TYPES) ||
+					(isAppOnlyBundle(extension) && extension.runtime !== CONFINED_RUNTIME)
+			);
+
 			discoverySucceeded = true;
 		} catch (err: any) {
 			const reason = sanitizeExtensionError(err, 'DISCOVERY_FAILED');

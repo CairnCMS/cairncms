@@ -40,6 +40,25 @@ const confinedBundle: Extension = {
 	runtime: 'confined-server',
 };
 
+const appOnlyBundle: Extension = {
+	...base,
+	name: 'app-only-bundle',
+	type: 'bundle',
+	entrypoint: { app: 'app.js', api: 'api.js' },
+	entries: [
+		{ name: 'my-interface', type: 'interface' },
+		{ name: 'my-display', type: 'display' },
+	],
+};
+
+const emptyBundle: Extension = {
+	...base,
+	name: 'empty-bundle',
+	type: 'bundle',
+	entrypoint: { app: 'app.js', api: 'api.js' },
+	entries: [],
+};
+
 const appInterface: Extension = { ...base, name: 'app-interface', type: 'interface', entrypoint: 'index.js' };
 
 describe('filterServerExtensions', () => {
@@ -58,6 +77,14 @@ describe('filterServerExtensions', () => {
 
 		expect(names).toContain('plain-bundle');
 		expect(names).not.toContain('confined-bundle');
+	});
+
+	it('excludes a bundle whose entries are all app extensions and keeps an empty bundle', () => {
+		const names = filterServerExtensions([appOnlyBundle, emptyBundle, plainBundle, confinedBundle]).map(
+			(extension) => extension.name
+		);
+
+		expect(names).toEqual(['empty-bundle', 'plain-bundle']);
 	});
 
 	it('passes app-only extensions through untouched', () => {

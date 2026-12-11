@@ -1,4 +1,4 @@
-import type { Extension } from '@cairncms/types';
+import type { BundleExtension, Extension } from '@cairncms/types';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -649,6 +649,134 @@ describe('app-extension settings ownership is independent of SERVE_APP', () => {
 				status: 'available',
 				declaration: { theme: { type: 'string', scope: 'global', appReadable: true } },
 			},
+		]);
+	});
+});
+
+describe('bundles whose entries are all app extensions', () => {
+	afterEach(() => {
+		envState['SERVE_APP'] = false;
+	});
+
+	function appOnlyBundle(dir: string, name: string): BundleExtension {
+		return {
+			path: path.join(root, dir),
+			name,
+			type: 'bundle',
+			entrypoint: { app: 'app.js', api: 'api.js' },
+			entries: [
+				{ type: 'interface', name: `${name}-interface` },
+				{ type: 'display', name: `${name}-display` },
+			],
+			local: true,
+		};
+	}
+
+	function rowsNamed(instance: ExtensionManager, name: string) {
+		return instance.getDiagnostics().filter((diagnostic) => diagnostic.name === name);
+	}
+
+	// The bundle directories hold no files, so importing a server output would record the bundle as failed.
+	it.each([false, true])('reports the bundle as discovered without importing it, SERVE_APP %s', async (serveApp) => {
+		envState['SERVE_APP'] = serveApp;
+
+		const instance = new ExtensionManager();
+		(instance as any).getExtensions = async () => [appOnlyBundle('missing-app-only-bundle', 'app-only-bundle')];
+		(instance as any).generateExtensionBundle = async () => null;
+
+		await (instance as any).load();
+
+		expect(rowsNamed(instance, 'app-only-bundle')).toEqual([
+			{
+				name: 'app-only-bundle',
+				type: 'bundle',
+				local: true,
+				status: 'discovered',
+				entries: [
+					{ name: 'app-only-bundle-interface', type: 'interface' },
+					{ name: 'app-only-bundle-display', type: 'display' },
+				],
+			},
+		]);
+	});
+
+	it('still imports a bundle that has a server entry', async () => {
+		const mixed: Extension = {
+			...appOnlyBundle('missing-mixed-bundle', 'mixed-bundle'),
+			entries: [
+				{ type: 'interface', name: 'mixed-bundle-interface' },
+				{ type: 'endpoint', name: 'mixed-bundle-endpoint' },
+			],
+		};
+
+		const instance = new ExtensionManager();
+		(instance as any).getExtensions = async () => [mixed];
+
+		await (instance as any).load();
+
+		expect(rowsNamed(instance, 'mixed-bundle')).toEqual([expect.objectContaining({ status: 'failed' })]);
+	});
+
+	it('leaves a confined bundle with no server entry to the load gate refusal', async () => {
+		const dir = path.join(root, 'confined-app-only-bundle');
+		mkdirSync(path.join(dir, 'src'), { recursive: true });
+
+		writeFileSync(
+			path.join(dir, 'package.json'),
+			JSON.stringify({
+				name: 'confined-app-only-bundle',
+				version: '1.0.0',
+				'cairncms:extension': {
+					type: 'bundle',
+					path: { app: 'app.js', api: 'api.js' },
+					entries: [{ type: 'interface', name: 'confined-app-only-bundle-interface', source: 'src/ui.js' }],
+					runtime: 'confined-server',
+					host: '^10.0.0',
+				},
+			})
+		);
+
+		writeFileSync(path.join(dir, 'src', 'ui.js'), 'export default {};\n');
+		writeFileSync(path.join(dir, 'api.js'), 'var CairnBundle = (() => ({ default: {} }))();\n');
+
+		const confined: Extension = {
+			path: dir,
+			name: 'confined-app-only-bundle',
+			type: 'bundle',
+			entrypoint: { app: 'app.js', api: 'api.js' },
+			entries: [{ type: 'interface', name: 'confined-app-only-bundle-interface' }],
+			local: true,
+			runtime: 'confined-server',
+		};
+
+		const instance = new ExtensionManager();
+		(instance as any).getExtensions = async () => [confined];
+
+		await (instance as any).load();
+
+		const rows = rowsNamed(instance, 'confined-app-only-bundle');
+
+		expect(rows).toHaveLength(1);
+
+		expect(rows[0]).toMatchObject({
+			status: 'failed',
+			reason: { code: 'MANIFEST_INVALID', detail: 'a confined bundle must declare at least one server entry' },
+		});
+	});
+
+	it('carries the settings status of a bundle that declares settings', async () => {
+		const owner: Extension = {
+			...appOnlyBundle('missing-settings-bundle', 'cairncms-extension-settings-bundle'),
+			settings: { theme: { type: 'string', scope: 'global', appReadable: true } },
+		};
+
+		const instance = new ExtensionManager();
+		(instance as any).getExtensions = async () => [owner];
+
+		await (instance as any).load();
+
+		expect(rowsNamed(instance, 'cairncms-extension-settings-bundle')).toEqual([
+			expect.objectContaining({ status: 'discovered', settings: { status: 'available' } }),
 		]);
 	});
 });
