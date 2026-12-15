@@ -17,7 +17,8 @@ beforeEach(() => {
 test('Sets body to empty, calls next on GET requests', async () => {
 	mockRequest.method = 'GET';
 
-	await validateBatch('read')(mockRequest as Request, mockResponse as Response, nextFunction);
+	validateBatch('read')(mockRequest as Request, mockResponse as Response, nextFunction);
+	await vi.waitFor(() => expect(nextFunction).toHaveBeenCalled());
 
 	expect(mockRequest.body).toEqual({});
 	expect(nextFunction).toHaveBeenCalledTimes(1);
@@ -28,7 +29,8 @@ test(`Short circuits on singletons that aren't queried through SEARCH`, async ()
 	mockRequest.singleton = true;
 	mockRequest.body = { title: 'test' };
 
-	await validateBatch('update')(mockRequest as Request, mockResponse as Response, nextFunction);
+	validateBatch('update')(mockRequest as Request, mockResponse as Response, nextFunction);
+	await vi.waitFor(() => expect(nextFunction).toHaveBeenCalled());
 
 	expect(nextFunction).toHaveBeenCalledTimes(1);
 });
@@ -36,7 +38,8 @@ test(`Short circuits on singletons that aren't queried through SEARCH`, async ()
 test('Throws InvalidPayloadException on missing body', async () => {
 	mockRequest.method = 'SEARCH';
 
-	await validateBatch('read')(mockRequest as Request, mockResponse as Response, nextFunction);
+	validateBatch('read')(mockRequest as Request, mockResponse as Response, nextFunction);
+	await vi.waitFor(() => expect(nextFunction).toHaveBeenCalled());
 
 	expect(nextFunction).toHaveBeenCalledTimes(1);
 	expect(vi.mocked(nextFunction).mock.calls[0]![0]).toBeInstanceOf(InvalidPayloadException);
@@ -46,7 +49,8 @@ test(`Short circuits on Array body in update/delete use`, async () => {
 	mockRequest.method = 'PATCH';
 	mockRequest.body = [1, 2, 3];
 
-	await validateBatch('update')(mockRequest as Request, mockResponse as Response, nextFunction);
+	validateBatch('update')(mockRequest as Request, mockResponse as Response, nextFunction);
+	await vi.waitFor(() => expect(nextFunction).toHaveBeenCalled());
 
 	expect(mockRequest.sanitizedQuery).toBe(undefined);
 	expect(nextFunction).toHaveBeenCalled();
@@ -61,7 +65,8 @@ test(`Sets sanitizedQuery based on body.query in read operations`, async () => {
 		},
 	};
 
-	await validateBatch('read')(mockRequest as Request, mockResponse as Response, nextFunction);
+	validateBatch('read')(mockRequest as Request, mockResponse as Response, nextFunction);
+	await vi.waitFor(() => expect(nextFunction).toHaveBeenCalled());
 
 	expect(mockRequest.sanitizedQuery).toEqual({
 		sort: ['id'],
@@ -75,7 +80,8 @@ test(`Validates the body query on SEARCH and rejects an invalid limit`, async ()
 		query: { deep: { translations: { _limit: -2 } } },
 	};
 
-	await validateBatch('read')(mockRequest as Request, mockResponse as Response, nextFunction);
+	validateBatch('read')(mockRequest as Request, mockResponse as Response, nextFunction);
+	await vi.waitFor(() => expect(nextFunction).toHaveBeenCalled());
 
 	expect(nextFunction).toHaveBeenCalledTimes(1);
 	expect(vi.mocked(nextFunction).mock.calls[0]![0]).toBeInstanceOf(InvalidQueryException);
@@ -89,7 +95,8 @@ test(`Doesn't allow both query and keys in a batch delete`, async () => {
 		query: { filter: {} },
 	};
 
-	await validateBatch('delete')(mockRequest as Request, mockResponse as Response, nextFunction);
+	validateBatch('delete')(mockRequest as Request, mockResponse as Response, nextFunction);
+	await vi.waitFor(() => expect(nextFunction).toHaveBeenCalled());
 
 	expect(nextFunction).toHaveBeenCalledTimes(1);
 	expect(vi.mocked(nextFunction).mock.calls[0]![0]).toBeInstanceOf(FailedValidationException);
@@ -103,7 +110,8 @@ test(`Requires 'data' on batch update`, async () => {
 		query: { filter: {} },
 	};
 
-	await validateBatch('update')(mockRequest as Request, mockResponse as Response, nextFunction);
+	validateBatch('update')(mockRequest as Request, mockResponse as Response, nextFunction);
+	await vi.waitFor(() => expect(nextFunction).toHaveBeenCalled());
 
 	expect(nextFunction).toHaveBeenCalledTimes(1);
 	expect(vi.mocked(nextFunction).mock.calls[0]![0]).toBeInstanceOf(FailedValidationException);
@@ -117,7 +125,8 @@ test(`Calls next when all is well`, async () => {
 		data: {},
 	};
 
-	await validateBatch('update')(mockRequest as Request, mockResponse as Response, nextFunction);
+	validateBatch('update')(mockRequest as Request, mockResponse as Response, nextFunction);
+	await vi.waitFor(() => expect(nextFunction).toHaveBeenCalled());
 
 	expect(nextFunction).toHaveBeenCalledTimes(1);
 	expect(vi.mocked(nextFunction).mock.calls[0]![0]).toBeUndefined();

@@ -194,6 +194,44 @@ module.exports = defineConfig([
 		// Vitest fixtures with no dependencies still take an empty object pattern as their first parameter.
 		rules: { 'no-empty-pattern': ['error', { allowObjectPatternsAsParameters: true }] },
 	},
+	{
+		files: ['{api,packages,sdk,tests}/**/*.{ts,cts,mts}'],
+		ignores: ['**/*.d.ts', 'packages/extensions-sdk/templates/**'],
+		languageOptions: {
+			parserOptions: {
+				// Each file uses its nearest tsconfig.json. These files belong to no project.
+				projectService: {
+					allowDefaultProject: [
+						'api/vitest.config.ts',
+						'sdk/vitest.config.ts',
+						'sdk/vitest.integration.config.ts',
+						'tests/shared/requests.ts',
+					],
+					defaultProject: 'tests/integration/tsconfig.json',
+				},
+				tsconfigRootDir: __dirname,
+			},
+		},
+		rules: {
+			'@typescript-eslint/await-thenable': 'error',
+			'@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: false }],
+			'@typescript-eslint/no-misused-promises': 'error',
+		},
+	},
+	{
+		// Vitest fails a run on an unhandled rejection, so test code may start a promise with void.
+		files: ['{api,packages,sdk}/**/*.test.{ts,cts,mts}', 'sdk/tests/**/*.{ts,cts,mts}', 'tests/**/*.{ts,cts,mts}'],
+		rules: { '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: true }] },
+	},
+	{
+		// Flow execution in this file is being reworked separately.
+		files: ['api/src/flows.ts'],
+		rules: {
+			'@typescript-eslint/await-thenable': 'off',
+			'@typescript-eslint/no-floating-promises': 'off',
+			'@typescript-eslint/no-misused-promises': 'off',
+		},
+	},
 	{ files: ['**/*.{cjs,cts}'], languageOptions: { sourceType: 'commonjs' } },
 	{
 		// Keep the scaffolds' terminal-output examples without changing generated extension behavior.

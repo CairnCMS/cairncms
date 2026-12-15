@@ -30,7 +30,7 @@ export async function apply(snapshotPath: string, options?: { yes: boolean; dryR
 
 	if ((await isInstalled()) === false) {
 		logger.error(`System tables are not installed on this database. Please run "cairncms bootstrap" first.`);
-		database.destroy();
+		await database.destroy();
 		process.exit(0);
 	}
 
@@ -60,7 +60,7 @@ export async function apply(snapshotPath: string, options?: { yes: boolean; dryR
 			snapshotDiff.relations.length === 0
 		) {
 			logger.info('No changes to apply.');
-			database.destroy();
+			await database.destroy();
 			process.exit(0);
 		}
 
@@ -158,11 +158,11 @@ export async function apply(snapshotPath: string, options?: { yes: boolean; dryR
 
 		logger.info(`Snapshot applied successfully`);
 
-		database.destroy();
+		await database.destroy();
 		process.exit(0);
 	} catch (err: any) {
 		logger.error(err);
-		database.destroy();
+		await database.destroy();
 		process.exit(1);
 	}
 }

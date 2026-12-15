@@ -583,6 +583,7 @@ export abstract class SocketController {
 	}
 
 	private emitEvent(event: string, client: SocketClient, extra: Record<string, unknown> = {}): void {
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- emitActionBounded settles every listener and logs a failure.
 		void this.emitEventAwaited(event, client, extra);
 	}
 
@@ -608,6 +609,7 @@ export abstract class SocketController {
 
 		const drain = this.drain(client, state);
 		this.inflightDrains.add(drain);
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- drain catches each frame's failure and reports it to the client.
 		void drain.finally(() => this.inflightDrains.delete(drain));
 	}
 

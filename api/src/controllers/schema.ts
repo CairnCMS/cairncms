@@ -77,42 +77,44 @@ const schemaMultipartHandler: RequestHandler = (req, res, next) => {
 	let isFileIncluded = false;
 	let upload: any | null = null;
 
-	busboy.on('file', async (_, fileStream, { mimeType }) => {
-		if (isFileIncluded) return next(new InvalidPayloadException(`More than one file was included in the body`));
+	busboy.on('file', (_, fileStream, { mimeType }) => {
+		(async () => {
+			if (isFileIncluded) return next(new InvalidPayloadException(`More than one file was included in the body`));
 
-		isFileIncluded = true;
+			isFileIncluded = true;
 
-		const { readableStreamToString } = await import('@cairncms/utils/node');
+			const { readableStreamToString } = await import('@cairncms/utils/node');
 
-		try {
-			const uploadedString = await readableStreamToString(fileStream);
+			try {
+				const uploadedString = await readableStreamToString(fileStream);
 
-			if (mimeType === 'application/json') {
-				try {
-					upload = parseJSON(uploadedString);
-				} catch (err: any) {
-					logger.warn(err);
-					throw new InvalidPayloadException('The provided JSON is invalid.');
+				if (mimeType === 'application/json') {
+					try {
+						upload = parseJSON(uploadedString);
+					} catch (err: any) {
+						logger.warn(err);
+						throw new InvalidPayloadException('The provided JSON is invalid.');
+					}
+				} else {
+					try {
+						upload = await loadYaml(uploadedString);
+					} catch (err: any) {
+						logger.warn(err);
+						throw new InvalidPayloadException('The provided YAML is invalid.');
+					}
 				}
-			} else {
-				try {
-					upload = await loadYaml(uploadedString);
-				} catch (err: any) {
-					logger.warn(err);
-					throw new InvalidPayloadException('The provided YAML is invalid.');
+
+				if (!upload) {
+					throw new InvalidPayloadException(`No file was included in the body`);
 				}
+
+				res.locals['upload'] = upload;
+
+				return next();
+			} catch (error: any) {
+				busboy.emit('error', error);
 			}
-
-			if (!upload) {
-				throw new InvalidPayloadException(`No file was included in the body`);
-			}
-
-			res.locals['upload'] = upload;
-
-			return next();
-		} catch (error: any) {
-			busboy.emit('error', error);
-		}
+		})().catch((error: Error) => busboy.emit('error', error));
 	});
 
 	busboy.on('error', (error: Error) => next(error));

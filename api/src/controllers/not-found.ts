@@ -1,7 +1,8 @@
 import { RouteNotFoundException } from '@cairncms/exceptions';
-import type { RequestHandler } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import getDatabase from '../database/index.js';
 import emitter from '../emitter.js';
+import asyncHandler from '../utils/async-handler.js';
 
 /** Pathname for the 404 diagnostic, with any credentials in a malformed authority dropped. */
 function diagnosticPath(originalUrl: string): string {
@@ -23,7 +24,7 @@ function diagnosticPath(originalUrl: string): string {
  * @param res
  * @param next
  */
-const notFound: RequestHandler = async (req, res, next) => {
+const notFound = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
 	try {
 		const hooksResult = await emitter.emitFilter(
 			'request.not_found',
@@ -46,4 +47,4 @@ const notFound: RequestHandler = async (req, res, next) => {
 	}
 };
 
-export default notFound;
+export default asyncHandler(notFound);

@@ -379,7 +379,7 @@ router.post(
 			const role = (await rolesService.readOne(req.accountability.role)) as Role;
 
 			if (role && role.enforce_tfa) {
-				const existingPermission = await req.accountability.permissions?.find(
+				const existingPermission = req.accountability.permissions?.find(
 					(p) => p.collection === 'directus_users' && p.action === 'update'
 				);
 
@@ -434,7 +434,7 @@ router.post(
 			const role = (await rolesService.readOne(req.accountability.role)) as Role;
 
 			if (role && role.enforce_tfa) {
-				const existingPermission = await req.accountability.permissions?.find(
+				const existingPermission = req.accountability.permissions?.find(
 					(p) => p.collection === 'directus_users' && p.action === 'update'
 				);
 
