@@ -69,7 +69,11 @@ import {
 } from './extensions/confined/load-gate.js';
 import { resolveSettingsSubjects, safeExtensionName } from './extensions/settings-subjects.js';
 import { resolveConfinedRuntime, type ConfinedSupervisor } from './extensions/confined/supervisor.js';
-import { describePosture, type SandboxPosture } from './extensions/confined/sandbox-hardening.js';
+import {
+	describeLayersNotRetained,
+	describePosture,
+	type SandboxPosture,
+} from './extensions/confined/sandbox-hardening.js';
 import getModuleDefault from './utils/get-module-default.js';
 import { filterServerExtensions } from './utils/filter-server-extensions.js';
 import { isAppOnlyBundle } from './utils/is-app-only-bundle.js';
@@ -391,6 +395,10 @@ export class ExtensionManager {
 		this.confinedRuntimePosture = resolution.posture;
 
 		logger.info(describePosture(resolution.posture));
+
+		if (resolution.layersNotRetained.length > 0) {
+			logger.warn(describeLayersNotRetained(resolution.layersNotRetained));
+		}
 	}
 
 	/**

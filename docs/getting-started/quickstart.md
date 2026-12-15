@@ -16,7 +16,7 @@ This guide is for local development. It is not a production deployment guide.
 Before you start, make sure you have:
 
 - Docker with Compose v2
-- Node.js 24, version 24.16.0 or later, to run `npx cairncms init`. The generated `npm start`, `npm stop`, and `npm logs` shortcuts also run through npm.
+- Node.js 24 (24.16.0 or later) or Node.js 26 (26.1.0 or later), to run `npx cairncms init`. The generated `npm start`, `npm stop`, and `npm logs` shortcuts also run through npm.
 
 ## Create a local project
 

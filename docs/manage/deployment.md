@@ -102,7 +102,7 @@ In production, these need to be backed by durable storage:
 
 If you prefer to run CairnCMS directly on a host:
 
-1. Install Node.js 24, version 24.16.0 or later, on the host.
+1. Install Node.js 24 (24.16.0 or later) or Node.js 26 (26.1.0 or later) on the host.
 2. Install the CairnCMS package: `npm install -g cairncms` (or use the source tree if you're building from this repo). The `cairncms` package is the one that registers the `cairncms` CLI binary.
 3. Provide the configuration through a `.env` file or environment variables (see [Configuration](/docs/manage/configuration/)).
 4. Run `cairncms bootstrap` once to install system tables and apply migrations.

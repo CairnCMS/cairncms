@@ -246,8 +246,8 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
       isolated-vm:
-        specifier: 6.2.0
-        version: 6.2.0
+        specifier: 7.0.3
+        version: 7.0.3
       joi:
         specifier: 17.13.9
         version: 17.13.9
@@ -5794,9 +5794,9 @@ packages:
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
 
-  isolated-vm@6.2.0:
-    resolution: {integrity: sha512-UuSlxSHWt2QuJ5WvBhzlIJx2VVZN/a44SqBbEZFKNdvuSyhOvhmyDo8SQ+njVbhnh/njoL/aW0bUTiFYlpweGQ==}
-    engines: {node: '>=22.0.0'}
+  isolated-vm@7.0.3:
+    resolution: {integrity: sha512-rX7NyDsaIr7EHFUB0p3zU7r5x2qPb+o2OiMaShzu4i7gNhrics2VsgbFsk8SuwBlR3Fkb/s7aqcOhILG2YH0Eg==}
+    engines: {node: '>=24.0.0'}
 
   istanbul-lib-coverage@3.2.2:
     resolution: {integrity: sha512-O8dpsF+r0WV/8MNRKfnmrtCWhuKjxrq2w+jpzBL5UZKTi2LeVWnWOmWRxFlesJONmc+wLAGvKQZEOanko0LFTg==}
@@ -13096,7 +13096,7 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isolated-vm@6.2.0:
+  isolated-vm@7.0.3:
     dependencies:
       node-gyp-build: 4.8.4
 

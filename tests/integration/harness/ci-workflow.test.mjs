@@ -34,14 +34,16 @@ test('API workflow filters documentation pushes and runs complete independent ve
 
 	for (const job of ['restoration', 'test'])
 		for (const entry of workflow.jobs[job].strategy.matrix.include)
-			assert.equal(entry.node, '24', `${job} Node version for ${entry.vendor}`);
+			assert(['24', '26'].includes(entry.node), `${job} Node version for ${entry.vendor}: ${entry.node}`);
 
 	assert.deepEqual(lanes('test', '24'), vendors);
+	assert.deepEqual(lanes('test', '26'), ['sqlite3', 'postgres18']);
 
 	assert.equal(workflow.jobs.test.strategy['fail-fast'], false);
 	assert.equal(workflow.jobs.restoration.strategy['fail-fast'], false);
 
 	assert.deepEqual(lanes('restoration', '24'), ['postgres18', 'mysql84', 'maria123', 'sqlite3']);
+	assert.deepEqual(lanes('restoration', '26'), ['postgres18', 'sqlite3']);
 
 	for (const job of ['restoration', 'test'])
 		for (const entry of workflow.jobs[job].strategy.matrix.include)

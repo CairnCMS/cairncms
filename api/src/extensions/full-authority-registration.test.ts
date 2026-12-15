@@ -74,6 +74,7 @@ vi.mock('./confined/supervisor.js', async (importOriginal) => {
 			decision: 'run',
 			cgroupMechanic: null,
 		},
+		layersNotRetained: [],
 	});
 
 	return { ...actual, resolveConfinedRuntime: () => (confinedRuntime.resolve ?? baseline)() };
