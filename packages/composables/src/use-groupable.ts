@@ -163,6 +163,7 @@ export function useGroupableParent(
 
 	// It takes a tick before all children are rendered, this will make sure the start state of the
 	// children matches the start selection
+	// eslint-disable-next-line @typescript-eslint/no-floating-promises -- nextTick resolves after the next render, and updateChildren only sets refs.
 	nextTick().then(updateChildren);
 
 	watch(

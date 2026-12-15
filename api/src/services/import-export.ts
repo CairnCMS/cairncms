@@ -83,6 +83,7 @@ export class ImportService {
 				accountability: this.accountability,
 			});
 
+			// eslint-disable-next-line @typescript-eslint/no-misused-promises -- The async library runs an async worker directly and reports its rejection to saveQueue.error.
 			const saveQueue = queue(async (value: Record<string, unknown>) => {
 				return await service.upsertOne(value, { bypassEmitAction: (params) => nestedActionEvents.push(params) });
 			});
@@ -108,6 +109,7 @@ export class ImportService {
 				stream.pipe(extractJSON);
 
 				extractJSON.on('data', ({ value }: Record<string, any>) => {
+					// eslint-disable-next-line @typescript-eslint/no-floating-promises -- push resolves even when the worker fails. Failures reach saveQueue.error.
 					if (!settled) saveQueue.push(value);
 				});
 
@@ -141,6 +143,7 @@ export class ImportService {
 				accountability: this.accountability,
 			});
 
+			// eslint-disable-next-line @typescript-eslint/no-misused-promises -- The async library runs an async worker directly and reports its rejection to saveQueue.error.
 			const saveQueue = queue(async (value: Record<string, unknown>) => {
 				return await service.upsertOne(value, { bypassEmitAction: (action) => nestedActionEvents.push(action) });
 			});
@@ -186,6 +189,7 @@ export class ImportService {
 							}
 						});
 
+						// eslint-disable-next-line @typescript-eslint/no-floating-promises -- push resolves even when the worker fails. Failures reach saveQueue.error.
 						saveQueue.push(obj);
 					})
 					.on('error', (err: any) => {

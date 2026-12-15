@@ -196,6 +196,7 @@ export class DispatchCoordinator {
 		const worker = this.runWorker(collection, queue);
 		this.workers.add(worker);
 
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- runWorker catches and logs each entry's failure.
 		void worker.finally(() => {
 			this.workers.delete(worker);
 			this.maybeRecover();

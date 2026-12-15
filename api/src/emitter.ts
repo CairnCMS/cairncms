@@ -53,6 +53,7 @@ export class Emitter {
 	}
 
 	public emitAction(event: string | string[], meta: Record<string, any>, context: EventContext): void {
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- dispatchActions catches and logs each listener's failure.
 		void this.dispatchActions(event, meta, context);
 	}
 
@@ -132,6 +133,7 @@ export class Emitter {
 	}
 
 	public onAction(event: string, handler: AsyncActionHandler): void {
+		// eslint-disable-next-line @typescript-eslint/no-misused-promises -- EventEmitter2 only stores action listeners. dispatchActions and emitActionBounded call them and catch a rejection.
 		this.actionEmitter.on(event, handler);
 	}
 
@@ -144,6 +146,7 @@ export class Emitter {
 	}
 
 	public offAction(event: string, handler: AsyncActionHandler): void {
+		// eslint-disable-next-line @typescript-eslint/no-misused-promises -- Removing a listener never calls it.
 		this.actionEmitter.off(event, handler);
 	}
 

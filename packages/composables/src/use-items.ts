@@ -101,6 +101,7 @@ export function useItems(collection: Ref<string | null>, query: ComputedQuery): 
 				});
 			}
 
+			// eslint-disable-next-line @typescript-eslint/no-floating-promises -- fetchItems catches its failure and sets error.
 			fetchItems();
 		},
 		{ deep: true, immediate: true }
