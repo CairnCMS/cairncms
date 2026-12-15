@@ -105,9 +105,15 @@ Appends `null`.
 Sends an in-app notification to one or more users.
 
 - **Users** — one or more user UUIDs
-- **Title** — the notification title
+- **Subject** — the notification subject
 - **Message** — the notification body
+- **Collection** — optional. With an Item, clicking the notification opens that item. On its own, it opens the collection. For a singleton, leave Item blank.
+- **Item** — optional item key. Without a Collection, an app path starting with `/`, such as `/settings/flows`, opens that page instead.
 - **Permissions** — the role whose permissions the operation runs under
+
+Recipients open the item with their own permissions.
+
+When Collection or Item is a template, a value that resolves to an empty string or `null` leaves that option unset, and any preset in the role's notification permissions still applies. A value missing from the data chain resolves to the text `undefined`, so pass an empty string or `null` to leave the option unset.
 
 Appends an array of notification IDs.
 

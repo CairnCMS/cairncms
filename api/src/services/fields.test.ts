@@ -4,6 +4,7 @@ import { createTracker, MockClient, Tracker } from 'knex-mock-client';
 import type { MockedFunction } from 'vitest';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanupPermissionsOnFieldDelete, FieldsService } from './fields.js';
+import { ItemsService } from './items.js';
 import { sanitizeColumn } from '../utils/sanitize-schema.js';
 
 vi.mock('../../src/database/index', () => ({
@@ -385,5 +386,113 @@ describe('schema-apply refusals', () => {
 
 			expect(calls).toContainEqual(['boolean', ['flag']]);
 		});
+	});
+});
+
+describe('createField position', () => {
+	let db: MockedFunction<Knex>;
+	let tracker: Tracker;
+	let written: Record<string, unknown> | undefined;
+	let siblingQueries: number;
+
+	const schema = {
+		collections: { articles: { collection: 'articles', primary: 'id', fields: {} } },
+		relations: [],
+	};
+
+	type Row = { collection: string; group: string | null; sort: number | string | null };
+
+	async function create(meta: Record<string, unknown>, rows: Row[], type = 'string') {
+		db = vi.mocked(knex.default({ client: MockClient, dialect: 'pg' }));
+		tracker = createTracker(db);
+		written = undefined;
+		siblingQueries = 0;
+
+		tracker.on
+			.select((query) => query.sql.includes('"sort"'))
+			.response(() => {
+				siblingQueries++;
+				return rows;
+			});
+
+		tracker.on.select('directus_fields').response(undefined);
+		tracker.on.any(/alter table/i).response([]);
+
+		vi.spyOn(ItemsService.prototype, 'createOne').mockImplementation(async function (this: ItemsService, data) {
+			if (this.collection === 'directus_fields') written = data as Record<string, unknown>;
+			return 1;
+		});
+
+		const service = new FieldsService({ knex: db as unknown as Knex, schema: schema as any, accountability: null });
+		await service.createField('articles', { field: 'added', type: type as any, meta: meta as any });
+
+		return written;
+	}
+
+	const row = (sort: Row['sort'], group: string | null = null, collection = 'articles'): Row => ({
+		collection,
+		group,
+		sort,
+	});
+
+	afterEach(() => {
+		tracker?.reset();
+		vi.restoreAllMocks();
+	});
+
+	it('gives the first field in a group position 1', async () => {
+		expect((await create({}, []))?.['sort']).toBe(1);
+	});
+
+	it('places a field after numbered siblings', async () => {
+		expect((await create({}, [row(1), row(2)]))?.['sort']).toBe(3);
+	});
+
+	it('leaves the position unset when any sibling is unnumbered', async () => {
+		expect(await create({}, [row(1), row(null)])).not.toHaveProperty('sort');
+	});
+
+	it('leaves the position unset when a sibling has a blank position', async () => {
+		expect(await create({}, [row(1), row('')])).not.toHaveProperty('sort');
+	});
+
+	it('reads a sibling position returned as a string', async () => {
+		expect((await create({}, [row(1), row('4')]))?.['sort']).toBe(5);
+	});
+
+	it('leaves the position unset when a sibling is at the largest storable position', async () => {
+		expect(await create({}, [row(1), row(2147483647)])).not.toHaveProperty('sort');
+	});
+
+	it('counts only the siblings in the field group', async () => {
+		const rows = [row(1), row(2), row(1, 'details'), row(7, 'details')];
+
+		expect((await create({ group: 'details' }, rows))?.['sort']).toBe(8);
+		expect((await create({}, rows))?.['sort']).toBe(3);
+	});
+
+	it('treats an empty-string group as its own group', async () => {
+		expect((await create({ group: '' }, [row(1), row(2), row(4, '')]))?.['sort']).toBe(5);
+	});
+
+	it('matches the group name exactly', async () => {
+		expect(
+			(await create({ group: 'details' }, [row(null, 'Details'), row(1, 'details'), row(2, 'details')]))?.['sort']
+		).toBe(3);
+	});
+
+	it('matches the collection name exactly', async () => {
+		const rows = [row(1, 'details'), row(2, 'details'), row(null, 'details', 'Articles')];
+
+		expect((await create({ group: 'details' }, rows))?.['sort']).toBe(3);
+	});
+
+	it('keeps a supplied position without reading the siblings', async () => {
+		expect((await create({ sort: 7 }, [row(1)]))?.['sort']).toBe(7);
+		expect(siblingQueries).toBe(0);
+	});
+
+	it('keeps a supplied null position', async () => {
+		expect((await create({ sort: null }, [row(1)]))?.['sort']).toBeNull();
 	});
 });

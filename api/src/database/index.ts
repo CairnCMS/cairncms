@@ -14,6 +14,7 @@ import type { DatabaseClient } from '../types/index.js';
 import { getConfigFromEnv } from '../utils/get-config-from-env.js';
 import { validateEnv } from '../utils/validate-env.js';
 import { cockroachAfterCreate, createMysqlAfterCreate, sqliteAfterCreate } from './connection-hooks.js';
+import { listCustomMigrationFiles } from './custom-migrations.js';
 import { getHelpers } from './helpers/index.js';
 import { getSqliteClient } from './sqlite-driver.js';
 import { installSqliteTransaction } from './sqlite-transaction.js';
@@ -231,24 +232,17 @@ export async function isInstalled(): Promise<boolean> {
 	return await inspector.hasTable('directus_collections');
 }
 
-export async function validateMigrations(): Promise<boolean> {
-	const database = getDatabase();
+export async function validateMigrations(database?: Knex): Promise<boolean> {
+	database = database ?? getDatabase();
 
 	try {
 		let migrationFiles = await fse.readdir(path.join(__dirname, 'migrations'));
-
-		const customMigrationsPath = path.resolve(env['EXTENSIONS_PATH'], 'migrations');
-
-		let customMigrationFiles =
-			((await fse.pathExists(customMigrationsPath)) && (await fse.readdir(customMigrationsPath))) || [];
 
 		migrationFiles = migrationFiles.filter(
 			(file: string) => file.startsWith('run') === false && file.endsWith('.d.ts') === false
 		);
 
-		customMigrationFiles = customMigrationFiles.filter((file: string) => file.endsWith('.js'));
-
-		migrationFiles.push(...customMigrationFiles);
+		migrationFiles.push(...(await listCustomMigrationFiles()));
 
 		const requiredVersions = migrationFiles.map((filePath) => filePath.split('-')[0]);
 

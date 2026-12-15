@@ -1,6 +1,6 @@
 {
 	"name": "@cairncms/api",
-	"version": "1.8.0",
+	"version": "1.8.1",
 	"description": "CairnCMS is a real-time API and App dashboard for managing SQL database content",
 	"type": "module",
 	"keywords": [
@@ -216,6 +216,6 @@
 		"tedious": "16.0.0"
 	},
 	"engines": {
-		"node": ">=22.0.0"
+		"node": "^24.16.0"
 	}
 }

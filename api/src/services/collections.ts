@@ -25,6 +25,7 @@ import type {
 	CollectionMeta,
 	MutationOptions,
 } from '../types/index.js';
+import { integerPosition } from '../utils/field-position.js';
 import { getSchema } from '../utils/get-schema.js';
 import {
 	assertCollectionAbsent,
@@ -40,6 +41,31 @@ export type RawCollection = {
 	schema?: Partial<Table> | null;
 	meta?: Partial<CollectionMeta> | null;
 };
+
+function withDefaultSorts(metas: FieldMeta[]): FieldMeta[] {
+	const groups = new Map<string | null, { taken: Set<number>; next: number }>();
+
+	const groupOf = (meta: FieldMeta) => {
+		const key = meta.group ?? null;
+		const group = groups.get(key) ?? { taken: new Set<number>(), next: 1 };
+		groups.set(key, group);
+		return group;
+	};
+
+	for (const meta of metas) {
+		const position = integerPosition(meta.sort);
+		if (position !== null) groupOf(meta).taken.add(position);
+	}
+
+	return metas.map((meta) => {
+		if (meta.sort !== undefined) return meta;
+
+		const group = groupOf(meta);
+		while (group.taken.has(group.next)) group.next++;
+
+		return { ...meta, sort: group.next++ };
+	});
+}
 
 export class CollectionsService {
 	knex: Knex;
@@ -151,7 +177,9 @@ export class CollectionsService {
 						schema: this.schema,
 					});
 
-					const fieldPayloads = payload.fields!.filter((field) => field.meta).map((field) => field.meta) as FieldMeta[];
+					const fieldPayloads = withDefaultSorts(
+						payload.fields!.filter((field) => field.meta).map((field) => field.meta) as FieldMeta[]
+					);
 
 					await fieldItemsService.createMany(fieldPayloads, {
 						bypassEmitAction: (params) =>

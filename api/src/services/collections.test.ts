@@ -125,3 +125,108 @@ describe('CollectionsService schema-apply refusals', () => {
 		expect(writes).toEqual([]);
 	});
 });
+
+describe('CollectionsService field positions on create', () => {
+	let db: any;
+	let tracker: Tracker;
+	let created: Record<string, unknown>[];
+
+	beforeEach(() => {
+		db = vi.mocked(knex.default({ client: MockClient, dialect: 'pg' }));
+		tracker = createTracker(db);
+		created = [];
+
+		tracker.on.select('directus_collections').response([]);
+		tracker.on.any(/create table|insert into/i).response([]);
+
+		vi.spyOn(ItemsService.prototype, 'createMany').mockImplementation(async function (this: ItemsService, data) {
+			if (this.collection === 'directus_fields') created = data as Record<string, unknown>[];
+			return [];
+		});
+	});
+
+	afterEach(() => {
+		tracker.reset();
+		vi.restoreAllMocks();
+	});
+
+	async function create(fields: Record<string, unknown>[]) {
+		await new CollectionsService({
+			knex: db,
+			schema: { collections: {}, relations: [] } as any,
+			accountability: admin,
+		}).createOne({ collection: 'articles', schema: {}, fields } as any);
+
+		return created.map((meta) => ({ field: meta['field'], group: meta['group'], sort: meta['sort'] }));
+	}
+
+	const field = (name: string, meta: Record<string, unknown> = {}) => ({ field: name, type: 'string', meta });
+	const alias = (name: string, meta: Record<string, unknown> = {}) => ({ field: name, type: 'alias', meta });
+
+	it('numbers top-level fields in the supplied order', async () => {
+		expect(await create([field('id'), field('title'), field('author')])).toEqual([
+			{ field: 'id', group: undefined, sort: 1 },
+			{ field: 'title', group: undefined, sort: 2 },
+			{ field: 'author', group: undefined, sort: 3 },
+		]);
+	});
+
+	it('restarts the numbering within each group', async () => {
+		expect(
+			await create([
+				field('id'),
+				alias('details'),
+				field('title', { group: 'details' }),
+				field('body', { group: 'details' }),
+				field('author'),
+			])
+		).toEqual([
+			{ field: 'id', group: undefined, sort: 1 },
+			{ field: 'details', group: undefined, sort: 2 },
+			{ field: 'title', group: 'details', sort: 1 },
+			{ field: 'body', group: 'details', sort: 2 },
+			{ field: 'author', group: undefined, sort: 3 },
+		]);
+	});
+
+	it('keeps a supplied position, including null', async () => {
+		expect(await create([field('id', { sort: 5 }), field('title', { sort: null }), field('author')])).toEqual([
+			{ field: 'id', group: undefined, sort: 5 },
+			{ field: 'title', group: undefined, sort: null },
+			{ field: 'author', group: undefined, sort: 1 },
+		]);
+	});
+
+	it('avoids a supplied position when generating one', async () => {
+		expect(await create([field('id'), field('title', { sort: 3 }), field('author')])).toEqual([
+			{ field: 'id', group: undefined, sort: 1 },
+			{ field: 'title', group: undefined, sort: 3 },
+			{ field: 'author', group: undefined, sort: 2 },
+		]);
+	});
+
+	it.each(['2', '+2', ' 2 ', '2.0'])('avoids a supplied position of %j and writes it as given', async (sort) => {
+		expect(await create([field('id', { sort: 1 }), field('title', { sort }), field('author')])).toEqual([
+			{ field: 'id', group: undefined, sort: 1 },
+			{ field: 'title', group: undefined, sort },
+			{ field: 'author', group: undefined, sort: 3 },
+		]);
+	});
+
+	it('keeps the metadata of a field in an empty-string group', async () => {
+		await create([field('id'), field('title', { group: '', hidden: true, note: 'Kept' })]);
+
+		expect(created.find((meta) => meta['field'] === 'title')).toMatchObject({
+			group: '',
+			hidden: true,
+			note: 'Kept',
+			sort: 1,
+		});
+	});
+
+	it('writes no metadata row for a field supplied without metadata', async () => {
+		await create([field('id'), { field: 'plain', type: 'string' }]);
+
+		expect(created.map((meta) => meta['field'])).toEqual(['id']);
+	});
+});

@@ -41,7 +41,9 @@ Custom migration files must:
 
 CairnCMS's built-in migrations use the format `<YYYYMMDD><LETTER>-<description>.ts`, where the letter disambiguates multiple migrations on the same date (`A`, `B`, `C`, …). Following the same convention for custom migrations is recommended, because it puts custom and built-in migrations in a sensible chronological order and avoids version collisions.
 
-The version (the part before the first `-`) must be unique across all migrations, built-in and custom combined. CairnCMS refuses to start if it detects two migrations with the same version key.
+The version (the part before the first `-`) must be unique across all migrations, built-in and custom combined. If two files share a version, migration commands and `bootstrap` stop before applying or rolling back a migration.
+
+CairnCMS treats every `.js`, `.cjs`, or `.mjs` file directly inside `migrations/` as a migration. Put shared helpers in a subfolder, such as `migrations/lib/`, and import them from your migration files.
 
 ## Module format
 
@@ -74,6 +76,8 @@ export async function down(knex) {
 ```
 
 `up` runs when the migration is applied. `down` runs when it is rolled back. The two should be exact inverses. Anything `up` creates, `down` should drop; anything `up` modifies, `down` should restore.
+
+`migrate:latest`, `migrate:up`, and `bootstrap` need `up`, and `migrate:down` needs `down`. If the function a command needs is missing, the command stops with an error that names the file and the function, such as `Migration "20260101A-add-orders-index.mjs" has no "down" function`. If `up` is missing, that migration stays pending, and earlier migrations completed by the same command stay applied. If `down` is missing, the migration stays applied. Export the missing function from the named file, then rerun the command.
 
 Use Knex's schema builder rather than raw SQL where possible. Knex translates schema operations to the dialect of whichever vendor CairnCMS is connected to, which keeps the migration portable across SQLite, PostgreSQL, MySQL, and MariaDB.
 

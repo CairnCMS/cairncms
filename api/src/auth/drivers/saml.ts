@@ -59,7 +59,7 @@ export class SAMLAuthDriver extends LocalAuthDriver {
 		if (userID) return userID;
 
 		if (!allowPublicRegistration) {
-			logger.trace(`[SAML] User doesn't exist, and public registration not allowed for provider "${provider}"`);
+			logger.warn(`[SAML] User doesn't exist, and public registration not allowed for provider "${provider}"`);
 			throw new InvalidCredentialsException();
 		}
 
@@ -88,7 +88,11 @@ export class SAMLAuthDriver extends LocalAuthDriver {
 			return await this.usersService.createOne(updatedUserPayload);
 		} catch (error) {
 			if (error instanceof RecordNotUniqueException) {
-				logger.warn(error, '[SAML] Failed to register user. User not unique');
+				logger.warn(
+					{ provider, field: this.knownUserField(error.extensions.field) },
+					'[SAML] Failed to register user. User not unique'
+				);
+
 				throw new InvalidProviderException();
 			}
 
@@ -202,7 +206,6 @@ export function createSAMLAuthRouter(providerName: string) {
 					return res.redirect(`./?reason=${reason}`);
 				}
 
-				logger.warn(error, `[SAML] Unexpected error during SAML login`);
 				throw error;
 			}
 		}),

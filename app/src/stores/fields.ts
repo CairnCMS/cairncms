@@ -1,6 +1,7 @@
 import api from '@/api';
 import { i18n } from '@/lang';
 import { useCollectionsStore } from '@/stores/collections';
+import { fieldSortValue } from '@/utils/field-sort-value';
 import { useRelationsStore } from '@/stores/relations';
 import { getLiteralInterpolatedTranslation } from '@/utils/get-literal-interpolated-translation';
 import { translate as translateLiteral } from '@/utils/translate-literal';
@@ -286,7 +287,7 @@ export const useFieldsStore = defineStore({
 		getFieldsForCollection(collection: string): Field[] {
 			return orderBy(
 				this.fields.filter((field) => field.collection === collection),
-				[(field) => field.meta?.system === true, (field) => (field.meta?.sort ? Number(field.meta?.sort) : null)],
+				[(field) => field.meta?.system === true, fieldSortValue],
 				['desc', 'asc']
 			);
 		},

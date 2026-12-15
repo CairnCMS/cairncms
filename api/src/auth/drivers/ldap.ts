@@ -319,7 +319,11 @@ export class LDAPAuthDriver extends AuthDriver {
 			await this.usersService.createOne(updatedUserPayload);
 		} catch (e) {
 			if (e instanceof RecordNotUniqueException) {
-				logger.warn(e, '[LDAP] Failed to register user. User not unique');
+				logger.warn(
+					{ provider: this.config['provider'], field: this.knownUserField(e.extensions.field) },
+					'[LDAP] Failed to register user. User not unique'
+				);
+
 				throw new InvalidProviderException();
 			}
 

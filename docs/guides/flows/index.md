@@ -87,6 +87,8 @@ The mustache syntax substitutes values; it does not evaluate expressions. For co
 
 Most configuration fields support data chain variables, including dropdowns, toggles, and other inputs once you enable the raw editor on that field.
 
+In a JSON field, a variable that fills the whole field, such as `{{ $trigger.body }}`, passes its value through as is, including objects and lists. The JSON code editor accepts valid JSON or such a variable. In the raw editor and the Edit Raw Value dialog, text that isn't valid JSON, such as `{"count": {{ $last.count }}}`, is saved as written.
+
 ## Control flow
 
 Operations can succeed or fail. Each operation has two outgoing paths:

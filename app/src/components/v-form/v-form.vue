@@ -220,6 +220,11 @@ watch(
 
 provide('values', values);
 
+provide(
+	'rawEditorEnabled',
+	computed(() => props.rawEditorEnabled)
+);
+
 function useForm() {
 	const fieldsStore = useFieldsStore();
 	const fields = ref<Field[]>(getFields());
