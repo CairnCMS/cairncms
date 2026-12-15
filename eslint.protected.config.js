@@ -115,6 +115,7 @@ function apiBoundaryRules({ clients = [], names = {}, context = {} } = {}) {
 					message: outboundMessage,
 					allowTypeImports: true,
 					...(name === 'axios' && { allowImportNames: ['isAxiosError'] }),
+					...(name === 'openid-client' && { allowImportNames: ['errors'] }),
 					...(nodeHttpModules.includes(name) && {
 						allowImportNames: [...nodeHttpSafeNames, ...(names[name] ?? [])],
 					}),
