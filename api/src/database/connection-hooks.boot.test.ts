@@ -104,7 +104,9 @@ describe('getDatabase sqlite connection wiring', () => {
 
 		expect(error).toHaveBeenCalledWith(
 			expect.objectContaining({
-				message: expect.stringContaining('SQLite requires the node:sqlite module, available in Node.js 22.13.0'),
+				message: expect.stringContaining(
+					'CairnCMS could not load the node:sqlite module. Use Node.js 24, version 24.16.0'
+				),
 			})
 		);
 	});
