@@ -1,14 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
 	buildHardenedSpawn,
 	candidateLayerSets,
+	channelNeedsAllowNet,
 	describePosture,
 	detectCapabilities,
 	generateScopeUnit,
+	probePermissionChannel,
 	reconcilePosture,
 	resolveHardeningPosture,
 	validateComposedHardening,
 	type CgroupMechanic,
+	type ChannelProbeRun,
 	type HardeningCapabilities,
 	type HardeningLayer,
 	type HardenedSpawn,
@@ -21,6 +27,7 @@ function caps(layers: HardeningLayer[], mechanic: CgroupMechanic = 'systemd-run'
 	return {
 		networkNamespace: layers.includes('network-namespace'),
 		permissionModel: layers.includes('permission-model'),
+		permissionChannelNeedsAllowNet: false,
 		cgroupMemory: layers.includes('cgroup-memory') ? { mechanic } : null,
 	};
 }
@@ -44,6 +51,7 @@ function makeSpec(overrides: Partial<HardenedSpawnSpec> = {}): HardenedSpawnSpec
 		isBundled: true,
 		memoryMaxBytes: 223 * 1024 * 1024,
 		scopeUnit: 'cairn-confined-test.scope',
+		permissionChannelNeedsAllowNet: false,
 		childEnv: { PATH: '/usr/bin', CONFINED_SANDBOX_LIMITS: '{"maxResultBytes":16}' },
 		busEnv: { DBUS_SESSION_BUS_ADDRESS: 'unix:/run/bus', XDG_RUNTIME_DIR: '/run/user/1000' },
 		...overrides,
@@ -207,6 +215,32 @@ describe('buildHardenedSpawn', () => {
 			command: '/usr/bin/node',
 			args: ['--permission', '--allow-fs-read=/app/runtime', '/app/runtime/child-host.mjs'],
 		});
+	});
+
+	it('adds --allow-net after the read scope when the permission layer applies and the channel needs it', () => {
+		const spawned = buildHardenedSpawn(
+			postureFor(['network-namespace', 'permission-model']),
+			makeSpec({ permissionChannelNeedsAllowNet: true })
+		);
+
+		expect(spawned.args).toEqual([
+			'-rn',
+			'/usr/bin/node',
+			'--permission',
+			'--allow-fs-read=/app/runtime',
+			'--allow-net',
+			'/app/runtime/child-host.mjs',
+		]);
+	});
+
+	it('omits --allow-net when the permission layer does not apply, even if the channel would need it', () => {
+		const spawned = buildHardenedSpawn(
+			postureFor(['network-namespace']),
+			makeSpec({ permissionChannelNeedsAllowNet: true })
+		);
+
+		expect(spawned.args).not.toContain('--allow-net');
+		expect(spawned.args).not.toContain('--permission');
 	});
 
 	it('wraps the child in a private network namespace for the namespace layer', () => {
@@ -420,6 +454,135 @@ describe('detectCapabilities', () => {
 		const detected = detectCapabilities();
 		expect(typeof detected.networkNamespace).toBe('boolean');
 		expect(typeof detected.permissionModel).toBe('boolean');
+		expect(typeof detected.permissionChannelNeedsAllowNet).toBe('boolean');
 		expect(detected.cgroupMemory === null || typeof detected.cgroupMemory.mechanic === 'string').toBe(true);
+	});
+
+	it('reports the same permission capabilities when the API process carries a noisy preload', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'noisy-preload-'));
+		const preload = join(dir, 'preload.cjs');
+		writeFileSync(preload, "process.stdout.write('preloaded\\n');\n");
+		const previous = process.env['NODE_OPTIONS'];
+
+		try {
+			const clean = detectCapabilities();
+			process.env['NODE_OPTIONS'] = `--require ${preload}`;
+			const noisy = detectCapabilities();
+
+			expect(noisy.permissionModel).toBe(clean.permissionModel);
+			expect(noisy.permissionChannelNeedsAllowNet).toBe(clean.permissionChannelNeedsAllowNet);
+		} finally {
+			if (previous === undefined) delete process.env['NODE_OPTIONS'];
+			else process.env['NODE_OPTIONS'] = previous;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('channelNeedsAllowNet', () => {
+	const WORKS: ChannelProbeRun = { ok: true, denial: null };
+	const FAILS: ChannelProbeRun = { ok: false, denial: null };
+	const NET_DENIAL: ChannelProbeRun = { ok: false, denial: { code: 'ERR_ACCESS_DENIED', permission: 'Net' } };
+
+	function runs(...results: ChannelProbeRun[]) {
+		const flags: string[][] = [];
+
+		const run = (runFlags: string[]) => {
+			flags.push(runFlags);
+			return results[flags.length - 1] ?? FAILS;
+		};
+
+		return { run, flags };
+	}
+
+	it('needs no flag when the channel works under the permission model', () => {
+		const { run, flags } = runs(WORKS);
+		expect(channelNeedsAllowNet(run)).toBe(false);
+		expect(flags).toEqual([['--permission']]);
+	});
+
+	it('needs the flag when a network denial is followed by a working --allow-net run', () => {
+		const { run, flags } = runs(NET_DENIAL, WORKS);
+		expect(channelNeedsAllowNet(run)).toBe(true);
+		expect(flags).toEqual([['--permission'], ['--permission', '--allow-net']]);
+	});
+
+	it('withholds the flag when the --allow-net run fails too', () => {
+		const { run } = runs(NET_DENIAL, FAILS);
+		expect(channelNeedsAllowNet(run)).toBe(false);
+	});
+
+	it.each<[string, ChannelProbeRun]>([
+		['a failure that reports no denial', FAILS],
+		[
+			'a denial of another permission',
+			{ ok: false, denial: { code: 'ERR_ACCESS_DENIED', permission: 'FileSystemRead' } },
+		],
+		['another error code', { ok: false, denial: { code: 'EBADF', permission: 'Net' } }],
+	])('withholds the flag without an --allow-net run after %s', (_, first) => {
+		const { run, flags } = runs(first, WORKS);
+		expect(channelNeedsAllowNet(run)).toBe(false);
+		expect(flags).toEqual([['--permission']]);
+	});
+});
+
+describe('probePermissionChannel', () => {
+	const NET_DENIAL_JSON = '{"code":"ERR_ACCESS_DENIED","permission":"Net"}';
+	const GRANTS_WITH_ALLOW_NET = 'case " $* " in *" --allow-net "*) printf ok >&3; exit 0;; esac';
+	let dir: string;
+
+	beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), 'channel-probe-'));
+	});
+
+	afterAll(() => {
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	// A stand-in for node. Each one opens the channel on the --allow-net run, so a retry the
+	// probe should not make shows up as a wrong answer.
+	function fakeNode(name: string, firstRun: string): string {
+		const path = join(dir, name);
+		writeFileSync(path, `#!/bin/sh\n${GRANTS_WITH_ALLOW_NET}\n${firstRun}\n`, { mode: 0o755 });
+		return path;
+	}
+
+	it('needs no flag when the channel works under the permission model', () => {
+		expect(probePermissionChannel(fakeNode('channel-works', 'printf ok >&3; exit 0'))).toBe(false);
+	});
+
+	it('needs the flag when the child reports a network denial with the denial status', () => {
+		expect(probePermissionChannel(fakeNode('net-denied', `printf '%s' '${NET_DENIAL_JSON}'; exit 77`))).toBe(true);
+	});
+
+	it.each([0, 1, 139])('withholds the flag when a network denial arrives with exit status %i', (status) => {
+		const node = fakeNode(`net-denied-exit-${status}`, `printf '%s' '${NET_DENIAL_JSON}'; exit ${status}`);
+		expect(probePermissionChannel(node)).toBe(false);
+	});
+
+	it('withholds the flag when the first run times out', () => {
+		expect(probePermissionChannel(fakeNode('hangs', 'exec sleep 5'), { timeoutMs: 200 })).toBe(false);
+	});
+
+	it('withholds the flag after another exit status', () => {
+		expect(probePermissionChannel(fakeNode('crashes', "printf 'Segmentation fault'; exit 139"))).toBe(false);
+	});
+
+	it('withholds the flag after a denial of another permission, even with the denial status', () => {
+		const otherDenial = '{"code":"ERR_ACCESS_DENIED","permission":"FileSystemRead"}';
+		expect(probePermissionChannel(fakeNode('fs-denied', `printf '%s' '${otherDenial}'; exit 77`))).toBe(false);
+	});
+
+	it('runs the child without the inherited NODE_OPTIONS', () => {
+		// Reports the network denial only when NODE_OPTIONS is absent, so a leaked NODE_OPTIONS
+		// turns the expected true into false.
+		const node = fakeNode('env-check', `[ -z "$NODE_OPTIONS" ] || exit 1\nprintf '%s' '${NET_DENIAL_JSON}'; exit 77`);
+		const env = { PATH: process.env['PATH'], NODE_OPTIONS: '--require /nonexistent/preload.cjs' };
+
+		expect(probePermissionChannel(node, { env })).toBe(true);
+	});
+
+	it('withholds the flag when node cannot be spawned', () => {
+		expect(probePermissionChannel(join(dir, 'missing-node'))).toBe(false);
 	});
 });

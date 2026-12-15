@@ -27,6 +27,7 @@ export const HARDENING_ENV_VAR = 'EXTENSIONS_SANDBOX_OS_HARDENING';
 export interface HardeningCapabilities {
 	networkNamespace: boolean;
 	permissionModel: boolean;
+	permissionChannelNeedsAllowNet: boolean;
 	cgroupMemory: { mechanic: CgroupMechanic } | null;
 }
 
@@ -156,6 +157,9 @@ export interface HardenedSpawnSpec {
 	isBundled: boolean;
 	memoryMaxBytes: number;
 	scopeUnit: string;
+	// Whether the permission model refuses the child's fd-3 channel unless network access is
+	// allowed, which some Node 26 releases do.
+	permissionChannelNeedsAllowNet: boolean;
 	// The env offered to the child. The bundled path reduces it to a fixed allowlist before
 	// the child sees it, so the caller cannot widen the hardened child's env.
 	childEnv: Record<string, string | undefined>;
@@ -209,7 +213,8 @@ export function buildHardenedSpawn(posture: SandboxPosture, spec: HardenedSpawnS
 	let args = [spec.childPath];
 
 	if (posture.applied.includes('permission-model')) {
-		args = ['--permission', `--allow-fs-read=${spec.runtimeDir}`, ...args];
+		const allowNet = spec.permissionChannelNeedsAllowNet ? ['--allow-net'] : [];
+		args = ['--permission', `--allow-fs-read=${spec.runtimeDir}`, ...allowNet, ...args];
 	}
 
 	if (posture.applied.includes('network-namespace')) {
@@ -273,9 +278,76 @@ function probeNetworkNamespace(): boolean {
 	return !result.error && result.status === 0;
 }
 
-function probePermissionModel(execPath: string): boolean {
-	const result = spawnSync(execPath, ['--permission', '-e', ''], { stdio: 'ignore' });
+// The Node probes run with the env the bundled child receives, so an inherited NODE_OPTIONS
+// or preload cannot change what they report about the child's runtime.
+function probePermissionModel(execPath: string, env: Record<string, string | undefined>): boolean {
+	const result = spawnSync(execPath, ['--permission', '-e', ''], { stdio: 'ignore', env: bundledChildEnv(env) });
 	return !result.error && result.status === 0;
+}
+
+// sysexits EX_NOPERM, which no Node exit status uses.
+const CHANNEL_DENIED_STATUS = 77;
+
+// Opens fd 3 the way `child-host.ts` does. A plain fs write to fd 3 succeeds even where the
+// permission model refuses the socket, so it cannot stand in for the real channel.
+const CHANNEL_PROBE_SCRIPT = [
+	'let channel;',
+	"try { channel = new (require('node:net').Socket)({ fd: 3, readable: true, writable: true }); }",
+	'catch (error) {',
+	'  process.stdout.write(JSON.stringify({ code: error.code, permission: error.permission }));',
+	`  process.exit(error.code === 'ERR_ACCESS_DENIED' && error.permission === 'Net' ? ${CHANNEL_DENIED_STATUS} : 1);`,
+	'}',
+	"channel.end('ok', () => process.exit(0));",
+].join('\n');
+
+export interface ChannelProbeRun {
+	ok: boolean;
+	denial: { code?: unknown; permission?: unknown } | null;
+}
+
+function runChannelProbe(
+	execPath: string,
+	flags: string[],
+	timeoutMs: number,
+	env: Record<string, string | undefined>
+): ChannelProbeRun {
+	const result = spawnSync(execPath, [...flags, '-e', CHANNEL_PROBE_SCRIPT], {
+		stdio: ['ignore', 'pipe', 'ignore', 'pipe'],
+		timeout: timeoutMs,
+		encoding: 'utf8',
+		env: bundledChildEnv(env),
+	});
+
+	if (result.error) return { ok: false, denial: null };
+	if (result.status === 0 && result.output[3] === 'ok') return { ok: true, denial: null };
+	if (result.status !== CHANNEL_DENIED_STATUS) return { ok: false, denial: null };
+
+	try {
+		return { ok: false, denial: JSON.parse(result.stdout) };
+	} catch {
+		return { ok: false, denial: null };
+	}
+}
+
+/**
+ * Decides from the probe runs whether the child's channel needs `--allow-net` under the
+ * permission model. Only a network-permission denial earns the `--allow-net` run, so a
+ * timeout or any other failure never widens the child's permissions.
+ */
+export function channelNeedsAllowNet(run: (flags: string[]) => ChannelProbeRun): boolean {
+	const first = run(['--permission']);
+	if (first.ok) return false;
+	if (first.denial?.code !== 'ERR_ACCESS_DENIED' || first.denial.permission !== 'Net') return false;
+	return run(['--permission', '--allow-net']).ok;
+}
+
+/** Probes whether this Node's permission model needs `--allow-net` for the child's channel. */
+export function probePermissionChannel(
+	execPath: string = process.execPath,
+	options: { timeoutMs?: number; env?: Record<string, string | undefined> } = {}
+): boolean {
+	const { timeoutMs = 5000, env = process.env } = options;
+	return channelNeedsAllowNet((flags) => runChannelProbe(execPath, flags, timeoutMs, env));
 }
 
 function delegatedCgroupRoot(): string | null {
@@ -330,9 +402,13 @@ export function detectCapabilities(
 	execPath: string = process.execPath,
 	env: Record<string, string | undefined> = process.env
 ): HardeningCapabilities {
+	const networkNamespace = probeNetworkNamespace();
+	const permissionModel = probePermissionModel(execPath, env);
+
 	return {
-		networkNamespace: probeNetworkNamespace(),
-		permissionModel: probePermissionModel(execPath),
+		networkNamespace,
+		permissionModel,
+		permissionChannelNeedsAllowNet: permissionModel && probePermissionChannel(execPath, { env }),
 		cgroupMemory: detectCgroupMechanic(env),
 	};
 }

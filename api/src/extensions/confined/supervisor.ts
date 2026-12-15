@@ -195,6 +195,8 @@ export interface ConfinedSupervisorOptions {
 	isBundled?: boolean;
 	// The validated OS-hardening posture. Defaults to the conservative baseline.
 	posture?: SandboxPosture;
+	// From capability detection: the permission model needs `--allow-net` for the child's channel.
+	permissionChannelNeedsAllowNet?: boolean;
 	// Test seams for the OS-hardening side effects.
 	spawn?: typeof spawn;
 	cgroupOps?: ConfinedCgroupOps;
@@ -291,6 +293,7 @@ export class ConfinedSupervisor {
 	private readonly childExecArgv: string[];
 	private readonly isBundled: boolean;
 	private readonly posture: SandboxPosture;
+	private readonly permissionChannelNeedsAllowNet: boolean;
 	private readonly spawnFn: typeof spawn;
 	private readonly cgroupOps: ConfinedCgroupOps;
 	private readonly logger: ConfinedSupervisorLogger;
@@ -323,6 +326,7 @@ export class ConfinedSupervisor {
 		}
 
 		this.posture = options.posture ?? BASELINE_POSTURE;
+		this.permissionChannelNeedsAllowNet = options.permissionChannelNeedsAllowNet ?? false;
 
 		if (this.posture.decision === 'refuse') {
 			throw new Error('confined runtime refuses to start: the required OS hardening core is unavailable');
@@ -429,6 +433,7 @@ export class ConfinedSupervisor {
 				isBundled: this.isBundled,
 				memoryMaxBytes: cgroupMemoryMax(limits.memoryBytes),
 				scopeUnit: generateScopeUnit(),
+				permissionChannelNeedsAllowNet: this.permissionChannelNeedsAllowNet,
 				childEnv: childEnv(this.limits),
 				busEnv: {
 					DBUS_SESSION_BUS_ADDRESS: process.env['DBUS_SESSION_BUS_ADDRESS'],
@@ -772,7 +777,8 @@ export async function resolveConfinedRuntime(
 
 	try {
 		const child = resolveChildFn();
-		const intended = resolveHardeningPosture(env, detect(process.execPath, env));
+		const capabilities = detect(process.execPath, env);
+		const intended = resolveHardeningPosture(env, capabilities);
 
 		if (!intended.ok) {
 			return { ok: false, error: { envVar: intended.error.envVar, message: intended.error.message } };
@@ -786,6 +792,7 @@ export async function resolveConfinedRuntime(
 			isBundled: child.isBundled,
 			memoryMaxBytes: cgroupMemoryMax(config.runtime.memoryBytes),
 			scopeUnit: generateScopeUnit(),
+			permissionChannelNeedsAllowNet: capabilities.permissionChannelNeedsAllowNet,
 			childEnv: childEnv(config.sandbox),
 			busEnv: {
 				DBUS_SESSION_BUS_ADDRESS: env['DBUS_SESSION_BUS_ADDRESS'],
@@ -818,6 +825,7 @@ export async function resolveConfinedRuntime(
 				childPath: child.path,
 				childExecArgv: child.execArgv,
 				isBundled: child.isBundled,
+				permissionChannelNeedsAllowNet: capabilities.permissionChannelNeedsAllowNet,
 			}),
 			config,
 			posture,

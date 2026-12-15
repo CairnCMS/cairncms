@@ -5,12 +5,14 @@ import { resolveConfinedRuntime, type ResolveConfinedRuntimeDeps } from './super
 const NO_CAPABILITIES: HardeningCapabilities = {
 	networkNamespace: false,
 	permissionModel: false,
+	permissionChannelNeedsAllowNet: false,
 	cgroupMemory: null,
 };
 
 const FULL_CAPABILITIES: HardeningCapabilities = {
 	networkNamespace: true,
 	permissionModel: true,
+	permissionChannelNeedsAllowNet: false,
 	cgroupMemory: { mechanic: 'systemd-run' },
 };
 
@@ -122,6 +124,25 @@ describe('resolveConfinedRuntime', () => {
 		expect(options.childExecArgv).toEqual(child.execArgv);
 		expect(options.isBundled).toBe(true);
 	});
+
+	it.each([true, false])(
+		'carries the detected channel need (%s) into both the self-check spec and the supervisor',
+		async (needsAllowNet) => {
+			const validate = vi.fn<NonNullable<ResolveConfinedRuntimeDeps['validate']>>(async () => []);
+			const makeSupervisor = vi.fn<NonNullable<ResolveConfinedRuntimeDeps['makeSupervisor']>>(() => ({} as never));
+
+			await resolveConfinedRuntime(
+				deps({
+					detect: () => ({ ...FULL_CAPABILITIES, permissionChannelNeedsAllowNet: needsAllowNet }),
+					validate,
+					makeSupervisor,
+				})
+			);
+
+			expect(validate.mock.calls[0]![1].permissionChannelNeedsAllowNet).toBe(needsAllowNet);
+			expect(makeSupervisor.mock.calls[0]![0].permissionChannelNeedsAllowNet).toBe(needsAllowNet);
+		}
+	);
 
 	it('claims no hardening for an unbundled child in auto mode and never runs the self-check', async () => {
 		const validate = vi.fn<NonNullable<ResolveConfinedRuntimeDeps['validate']>>(async () => ['network-namespace']);
