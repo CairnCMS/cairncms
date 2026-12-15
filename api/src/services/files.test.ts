@@ -458,6 +458,33 @@ describe('Integration Tests', () => {
 				expect(deleteSpy).toHaveBeenCalledWith(newPk, { emitEvents: false });
 			});
 
+			it('cleans the new row and object when reading back an image fails', async () => {
+				const newPk = 'dddddddd-1111-2222-3333-cccccccccccc';
+				vi.spyOn(ItemsService.prototype, 'createOne').mockResolvedValue(newPk as never);
+				const deleteSpy = vi.spyOn(ItemsService.prototype, 'deleteOne').mockResolvedValue(newPk as never);
+
+				storageRead.mockResolvedValueOnce(
+					new Readable({
+						read() {
+							this.destroy(new Error('storage read failed'));
+						},
+					})
+				);
+
+				await expect(
+					uploadService().uploadOne(
+						Readable.from(['img']),
+						{ storage: 'local', type: 'image/png', filename_download: 'new.png', folder: null },
+						undefined,
+						{ emitEvents: false }
+					)
+				).rejects.toThrow('storage read failed');
+
+				expect(deleteSpy).toHaveBeenCalledWith(newPk, { emitEvents: false });
+				const freshKey = (storageWrite.mock.calls[0] as unknown[])[0];
+				expect(storageDelete).toHaveBeenCalledWith(freshKey);
+			});
+
 			it('preserves the existing row and old object when a replace write fails', async () => {
 				mockExisting();
 				const deleteSpy = vi.spyOn(ItemsService.prototype, 'deleteOne');

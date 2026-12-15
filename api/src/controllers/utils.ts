@@ -8,6 +8,7 @@ import Busboy from 'busboy';
 import { Router } from 'express';
 import Joi from 'joi';
 import { flushCaches } from '../cache.js';
+import logger from '../logger.js';
 import collectionExists from '../middleware/collection-exists.js';
 import { respond } from '../middleware/respond.js';
 import { ExportService, ImportService } from '../services/import-export.js';
@@ -15,6 +16,7 @@ import { RevisionsService } from '../services/revisions.js';
 import { UtilsService } from '../services/utils.js';
 import asyncHandler from '../utils/async-handler.js';
 import { generateHash } from '../utils/generate-hash.js';
+import { safeLogFragment } from '../utils/safe-log-fragment.js';
 import { sanitizeQuery } from '../utils/sanitize-query.js';
 import { baseLimitSchema, validateDeepQueryLimits } from '../utils/validate-query.js';
 import { verifyHash } from '../utils/verify-hash.js';
@@ -139,14 +141,16 @@ router.post(
 
 		const busboy = Busboy({ headers });
 
-		busboy.on('file', async (_fieldname, fileStream, { mimeType }) => {
-			try {
-				await service.import(req.params['collection']!, mimeType, fileStream);
-			} catch (err: any) {
-				return next(err);
-			}
+		busboy.on('file', (_fieldname, fileStream, { mimeType }) => {
+			(async () => {
+				try {
+					await service.import(req.params['collection']!, mimeType, fileStream);
+				} catch (err: any) {
+					return next(err);
+				}
 
-			return res.status(200).end();
+				return res.status(200).end();
+			})().catch(next);
 		});
 
 		busboy.on('error', (err: Error) => next(err));
@@ -194,9 +198,13 @@ router.post(
 		}
 
 		// We're not awaiting this, as it's supposed to run async in the background
-		service.exportToFile(req.params['collection']!, sanitizedQuery, req.body.format, {
-			file: req.body.file,
-		});
+		service
+			.exportToFile(req.params['collection']!, sanitizedQuery, req.body.format, {
+				file: req.body.file,
+			})
+			.catch(() => {
+				logger.error(`The export of "${safeLogFragment(req.params['collection'])}" failed`);
+			});
 
 		return next();
 	}),

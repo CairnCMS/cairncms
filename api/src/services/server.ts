@@ -18,6 +18,7 @@ import { SERVER_ONLINE } from '../server.js';
 import { getStorage } from '../storage/index.js';
 import type { AbstractServiceOptions } from '../types/index.js';
 import { version } from '../utils/package.js';
+import { safeLogFragment } from '../utils/safe-log-fragment.js';
 import { getActiveRealtime } from '../websocket/controllers/active.js';
 import { SettingsService } from './settings.js';
 
@@ -386,9 +387,12 @@ export class ServerService {
 					await disk.write(`health-${checkID}`, Readable.from(['check']));
 					const fileStream = await disk.read(`health-${checkID}`);
 
-					fileStream.on('data', async () => {
+					fileStream.on('data', () => {
 						fileStream.destroy();
-						await disk.delete(`health-${checkID}`);
+
+						disk.delete(`health-${checkID}`).catch(() => {
+							logger.warn(`Couldn't delete the health check file from storage location "${safeLogFragment(location)}"`);
+						});
 					});
 				} catch (err: any) {
 					checks[`storage:${location}:responseTime`]![0]!.status = 'error';

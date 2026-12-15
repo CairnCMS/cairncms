@@ -95,7 +95,10 @@ export function useItems(collection: Ref<string | null>, query: ComputedQuery): 
 			}
 
 			if (newCollection !== oldCollection || !isEqual(newFilter, oldFilter) || newSearch !== oldSearch) {
-				getItemCount();
+				getItemCount().catch(() => {
+					// eslint-disable-next-line no-console -- A failed count is reported without holding up the item list.
+					console.warn(`Couldn't load the item count`);
+				});
 			}
 
 			fetchItems();
@@ -135,7 +138,10 @@ export function useItems(collection: Ref<string | null>, query: ComputedQuery): 
 		}, 150);
 
 		if (unref(totalCount) === null) {
-			getTotalCount();
+			getTotalCount().catch(() => {
+				// eslint-disable-next-line no-console -- A failed count is reported without holding up the item list.
+				console.warn(`Couldn't load the total item count`);
+			});
 		}
 
 		let fieldsToFetch = [...(unref(fields) ?? [])];

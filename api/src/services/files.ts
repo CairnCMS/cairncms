@@ -254,115 +254,119 @@ export class FilesService extends ItemsService {
 		return new Promise((resolve, reject) => {
 			pipeline(
 				stream,
-				sharp().metadata(async (err, sharpMetadata) => {
+				sharp().metadata((err, sharpMetadata) => {
 					if (err) {
 						reject(err);
 						return;
 					}
 
-					const metadata: Metadata = {};
+					try {
+						const metadata: Metadata = {};
 
-					if (sharpMetadata.orientation && sharpMetadata.orientation >= 5) {
-						metadata.height = sharpMetadata.width;
-						metadata.width = sharpMetadata.height;
-					} else {
-						metadata.width = sharpMetadata.width;
-						metadata.height = sharpMetadata.height;
-					}
-
-					// Backward-compatible layout as it used to be with 'exifr'
-					const fullMetadata: {
-						ifd0?: Record<string, unknown>;
-						ifd1?: Record<string, unknown>;
-						exif?: Record<string, unknown>;
-						gps?: Record<string, unknown>;
-						interop?: Record<string, unknown>;
-						icc?: IccProfile;
-						iptc?: Record<string, unknown>;
-						xmp?: Record<string, unknown>;
-					} = {};
-
-					if (sharpMetadata.exif) {
-						try {
-							const { image, thumbnail, interoperability, ...rest } = exif(sharpMetadata.exif);
-
-							if (image) {
-								fullMetadata.ifd0 = image;
-							}
-
-							if (thumbnail) {
-								fullMetadata.ifd1 = thumbnail;
-							}
-
-							if (interoperability) {
-								fullMetadata.interop = interoperability;
-							}
-
-							Object.assign(fullMetadata, rest);
-						} catch (err) {
-							logger.warn(`Couldn't extract EXIF metadata from file`);
-							logger.warn(err);
+						if (sharpMetadata.orientation && sharpMetadata.orientation >= 5) {
+							metadata.height = sharpMetadata.width;
+							metadata.width = sharpMetadata.height;
+						} else {
+							metadata.width = sharpMetadata.width;
+							metadata.height = sharpMetadata.height;
 						}
-					}
 
-					if (sharpMetadata.icc) {
-						try {
-							fullMetadata.icc = parseIcc(sharpMetadata.icc);
-						} catch (err) {
-							logger.warn(`Couldn't extract ICC profile data from file`);
-							logger.warn(err);
-						}
-					}
+						// Backward-compatible layout as it used to be with 'exifr'
+						const fullMetadata: {
+							ifd0?: Record<string, unknown>;
+							ifd1?: Record<string, unknown>;
+							exif?: Record<string, unknown>;
+							gps?: Record<string, unknown>;
+							interop?: Record<string, unknown>;
+							icc?: IccProfile;
+							iptc?: Record<string, unknown>;
+							xmp?: Record<string, unknown>;
+						} = {};
 
-					if (sharpMetadata.iptc) {
-						try {
-							fullMetadata.iptc = parseIptc(sharpMetadata.iptc);
-						} catch (err) {
-							logger.warn(`Couldn't extract IPTC Photo Metadata from file`);
-							logger.warn(err);
-						}
-					}
+						if (sharpMetadata.exif) {
+							try {
+								const { image, thumbnail, interoperability, ...rest } = exif(sharpMetadata.exif);
 
-					if (sharpMetadata.xmp) {
-						try {
-							fullMetadata.xmp = parseXmp(sharpMetadata.xmp);
-						} catch (err) {
-							logger.warn(`Couldn't extract XMP data from file`);
-							logger.warn(err);
-						}
-					}
+								if (image) {
+									fullMetadata.ifd0 = image;
+								}
 
-					if (fullMetadata?.iptc?.['Caption'] && typeof fullMetadata.iptc['Caption'] === 'string') {
-						metadata.description = fullMetadata.iptc?.['Caption'];
-					}
+								if (thumbnail) {
+									fullMetadata.ifd1 = thumbnail;
+								}
 
-					if (fullMetadata?.iptc?.['Headline'] && typeof fullMetadata.iptc['Headline'] === 'string') {
-						metadata.title = fullMetadata.iptc['Headline'];
-					}
+								if (interoperability) {
+									fullMetadata.interop = interoperability;
+								}
 
-					if (fullMetadata?.iptc?.['Keywords']) {
-						metadata.tags = fullMetadata.iptc['Keywords'];
-					}
-
-					if (allowList === '*' || allowList?.[0] === '*') {
-						metadata.metadata = fullMetadata;
-					} else {
-						metadata.metadata = pick(fullMetadata, allowList);
-					}
-
-					// Fix (incorrectly parsed?) values starting / ending with spaces,
-					// limited to one level and string values only
-					for (const section of Object.keys(metadata.metadata)) {
-						for (const [key, value] of Object.entries(metadata.metadata[section])) {
-							if (typeof value === 'string') {
-								metadata.metadata[section][key] = value.trim();
+								Object.assign(fullMetadata, rest);
+							} catch (err) {
+								logger.warn(`Couldn't extract EXIF metadata from file`);
+								logger.warn(err);
 							}
 						}
-					}
 
-					resolve(metadata);
+						if (sharpMetadata.icc) {
+							try {
+								fullMetadata.icc = parseIcc(sharpMetadata.icc);
+							} catch (err) {
+								logger.warn(`Couldn't extract ICC profile data from file`);
+								logger.warn(err);
+							}
+						}
+
+						if (sharpMetadata.iptc) {
+							try {
+								fullMetadata.iptc = parseIptc(sharpMetadata.iptc);
+							} catch (err) {
+								logger.warn(`Couldn't extract IPTC Photo Metadata from file`);
+								logger.warn(err);
+							}
+						}
+
+						if (sharpMetadata.xmp) {
+							try {
+								fullMetadata.xmp = parseXmp(sharpMetadata.xmp);
+							} catch (err) {
+								logger.warn(`Couldn't extract XMP data from file`);
+								logger.warn(err);
+							}
+						}
+
+						if (fullMetadata?.iptc?.['Caption'] && typeof fullMetadata.iptc['Caption'] === 'string') {
+							metadata.description = fullMetadata.iptc?.['Caption'];
+						}
+
+						if (fullMetadata?.iptc?.['Headline'] && typeof fullMetadata.iptc['Headline'] === 'string') {
+							metadata.title = fullMetadata.iptc['Headline'];
+						}
+
+						if (fullMetadata?.iptc?.['Keywords']) {
+							metadata.tags = fullMetadata.iptc['Keywords'];
+						}
+
+						if (allowList === '*' || allowList?.[0] === '*') {
+							metadata.metadata = fullMetadata;
+						} else {
+							metadata.metadata = pick(fullMetadata, allowList);
+						}
+
+						// Fix (incorrectly parsed?) values starting / ending with spaces,
+						// limited to one level and string values only
+						for (const section of Object.keys(metadata.metadata)) {
+							for (const [key, value] of Object.entries(metadata.metadata[section])) {
+								if (typeof value === 'string') {
+									metadata.metadata[section][key] = value.trim();
+								}
+							}
+						}
+
+						resolve(metadata);
+					} catch (error) {
+						reject(error);
+					}
 				})
-			);
+			).catch(reject);
 		});
 	}
 

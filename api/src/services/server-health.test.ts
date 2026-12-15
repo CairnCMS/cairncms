@@ -1,5 +1,6 @@
 import type { Accountability, SchemaOverview } from '@cairncms/types';
 import type { Knex } from 'knex';
+import { Readable } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const hoisted = vi.hoisted(() => ({
@@ -10,6 +11,8 @@ const hoisted = vi.hoisted(() => ({
 	logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 	mailer: { verify: vi.fn() },
 	noTransport: false,
+	storageRead: vi.fn(),
+	storageDelete: vi.fn(),
 }));
 
 vi.mock('../env.js', () => ({
@@ -36,8 +39,8 @@ vi.mock('../storage/index.js', () => ({
 		Promise.resolve({
 			location: () => ({
 				write: () => Promise.resolve(),
-				read: () => Promise.resolve({ on: () => undefined, destroy: () => undefined }),
-				delete: () => Promise.resolve(),
+				read: hoisted.storageRead,
+				delete: hoisted.storageDelete,
 			}),
 		})
 	),
@@ -87,6 +90,8 @@ beforeEach(() => {
 	hoisted.logger.warn.mockClear();
 	hoisted.mailer.verify.mockReset().mockResolvedValue(true);
 	hoisted.noTransport = false;
+	hoisted.storageRead.mockReset().mockResolvedValue({ on: () => undefined, destroy: () => undefined });
+	hoisted.storageDelete.mockReset().mockResolvedValue(undefined);
 });
 
 const admin = { admin: true } as Accountability;
@@ -192,6 +197,32 @@ describe('ServerService.health email check', () => {
 
 		expect(data['checks']['email:connection'][0]).toMatchObject({ status: 'error', componentType: 'email' });
 		expect(data['checks']['email:connection'][0].output).toBeInstanceOf(TypeError);
+	});
+});
+
+describe('ServerService.health storage check', () => {
+	it('reports a failed removal of the check file without its error, and keeps the check result', async () => {
+		const credential = 'storage-credential-fixture';
+		hoisted.storageRead.mockResolvedValue(Readable.from(['check']));
+
+		hoisted.storageDelete.mockRejectedValue(
+			Object.assign(new Error('delete denied'), { response: { headers: { 'x-amz-security-token': credential } } })
+		);
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({
+			status: 'ok',
+			componentType: 'objectstore',
+		});
+
+		await vi.waitFor(() =>
+			expect(hoisted.logger.warn).toHaveBeenCalledWith(
+				`Couldn't delete the health check file from storage location "local"`
+			)
+		);
+
+		expect(JSON.stringify(hoisted.logger.warn.mock.calls)).not.toContain(credential);
 	});
 });
 

@@ -76,53 +76,55 @@ export const multipartHandler: RequestHandler = (req, res, next) => {
 		payload[fieldname] = fieldValue;
 	});
 
-	busboy.on('file', async (_fieldname, fileStream, { filename, mimeType }) => {
-		if (done) {
-			// A prior failure already resolved the request; drain so the parser can finish.
-			fileStream.resume();
-			return;
-		}
-
-		if (!filename) {
-			fileStream.resume();
-			return fail(new InvalidPayloadException(`File is missing filename`));
-		}
-
-		const { mimeType: normalizedMimeType, allowed } = resolveMimeType(mimeType);
-
-		if (allowed === false) {
-			fileStream.resume();
-			return fail(new InvalidPayloadException(`File is of invalid content type`));
-		}
-
-		fileCount++;
-
-		if (!existingPrimaryKey) {
-			if (!payload.title) {
-				payload.title = formatTitle(path.parse(filename).name);
+	busboy.on('file', (_fieldname, fileStream, { filename, mimeType }) => {
+		(async () => {
+			if (done) {
+				// A prior failure already resolved the request. Drain the stream so the parser can finish.
+				fileStream.resume();
+				return;
 			}
 
-			payload.filename_download = filename;
-		}
+			if (!filename) {
+				fileStream.resume();
+				return fail(new InvalidPayloadException(`File is missing filename`));
+			}
 
-		const payloadWithRequiredFields = {
-			...payload,
-			type: normalizedMimeType,
-			storage: payload.storage || disk,
-		};
+			const { mimeType: normalizedMimeType, allowed } = resolveMimeType(mimeType);
 
-		// Clear the payload for the next to-be-uploaded file
-		payload = {};
+			if (allowed === false) {
+				fileStream.resume();
+				return fail(new InvalidPayloadException(`File is of invalid content type`));
+			}
 
-		try {
-			const primaryKey = await service.uploadOne(fileStream, payloadWithRequiredFields, existingPrimaryKey);
-			savedFiles.push(primaryKey);
-			tryDone();
-		} catch (error: any) {
-			fail(error);
-		}
+			fileCount++;
 
-		return undefined;
+			if (!existingPrimaryKey) {
+				if (!payload.title) {
+					payload.title = formatTitle(path.parse(filename).name);
+				}
+
+				payload.filename_download = filename;
+			}
+
+			const payloadWithRequiredFields = {
+				...payload,
+				type: normalizedMimeType,
+				storage: payload.storage || disk,
+			};
+
+			// Clear the payload for the next to-be-uploaded file
+			payload = {};
+
+			try {
+				const primaryKey = await service.uploadOne(fileStream, payloadWithRequiredFields, existingPrimaryKey);
+				savedFiles.push(primaryKey);
+				tryDone();
+			} catch (error: any) {
+				fail(error);
+			}
+
+			return undefined;
+		})().catch(fail);
 	});
 
 	busboy.on('error', (error: Error) => {
