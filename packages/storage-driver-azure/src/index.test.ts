@@ -496,6 +496,12 @@ describe('#list', () => {
 	beforeEach(() => {
 		mockListBlobsFlat = vi.fn().mockReturnValue([]);
 
+		driver['fullPath'] = vi.fn().mockImplementation((input) => {
+			if (input === sample.path.input) return sample.path.inputFull;
+
+			return '.';
+		});
+
 		driver['containerClient'] = {
 			listBlobsFlat: mockListBlobsFlat,
 		} as unknown as ContainerClient;
@@ -532,5 +538,89 @@ describe('#list', () => {
 		}
 
 		expect(output).toStrictEqual([mockFile]);
+	});
+});
+
+describe('#list with a configured root', () => {
+	const roots = [
+		{ label: 'uploads', root: 'uploads', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: 'uploads/', root: 'uploads/', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: '/uploads/', root: '/uploads/', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: './uploads', root: './uploads', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: '/', root: '/', directory: '/', prefixed: '/abc' },
+		{ label: '.', root: '.', directory: '', prefixed: 'abc' },
+		{ label: 'no root', root: undefined, directory: '', prefixed: 'abc' },
+	];
+
+	beforeEach(async () => {
+		const actualPath = await vi.importActual<typeof import('node:path')>('node:path');
+		const actualUtils = await vi.importActual<typeof import('@cairncms/utils')>('@cairncms/utils');
+
+		vi.mocked(join).mockImplementation(actualPath.join);
+		vi.mocked(normalizePath).mockImplementation(actualUtils.normalizePath);
+	});
+
+	function rootedDriver(root: string | undefined) {
+		const rooted = new DriverAzure({
+			containerName: sample.config.containerName,
+			accountKey: sample.config.accountKey,
+			accountName: sample.config.accountName,
+			...(root === undefined ? {} : { root }),
+		});
+
+		rooted['containerClient'] = {
+			listBlobsFlat: vi.fn().mockReturnValue([]),
+		} as unknown as ContainerClient;
+
+		return rooted;
+	}
+
+	function listingReturns(rooted: DriverAzure, names: string[]) {
+		vi.mocked(rooted['containerClient'].listBlobsFlat).mockReturnValue(
+			names.map((name) => ({ name })) as unknown as ReturnType<ContainerClient['listBlobsFlat']>
+		);
+	}
+
+	async function listAll(rooted: DriverAzure, prefix?: string) {
+		const output: string[] = [];
+
+		for await (const filepath of rooted.list(prefix)) {
+			output.push(filepath);
+		}
+
+		return output;
+	}
+
+	test.each(roots)('Lists stored files relative to the root for $label', async ({ root }) => {
+		const rooted = rootedDriver(root);
+
+		listingReturns(rooted, [rooted['fullPath']('abc.png'), rooted['fullPath']('sub/abc.png')]);
+
+		expect(await listAll(rooted)).toStrictEqual(['abc.png', 'sub/abc.png']);
+	});
+
+	test.each(roots)('Lists a prefix under the root for $label', async ({ root, prefixed }) => {
+		const rooted = rootedDriver(root);
+
+		listingReturns(rooted, [rooted['fullPath']('abc.png'), rooted['fullPath']('abc-replacement.png')]);
+
+		expect(await listAll(rooted, 'abc')).toStrictEqual(['abc.png', 'abc-replacement.png']);
+		expect(rooted['containerClient'].listBlobsFlat).toHaveBeenCalledWith({ prefix: prefixed });
+	});
+
+	test.each(roots)('Lists the whole location from its directory for $label', async ({ root, directory }) => {
+		const rooted = rootedDriver(root);
+
+		await rooted.list().next();
+
+		expect(rooted['containerClient'].listBlobsFlat).toHaveBeenCalledWith({ prefix: directory });
+	});
+
+	test('Skips folder markers', async () => {
+		const rooted = rootedDriver('uploads');
+
+		listingReturns(rooted, ['uploads/', 'uploads/sub/', 'uploads/abc.png']);
+
+		expect(await listAll(rooted)).toStrictEqual(['abc.png']);
 	});
 });
