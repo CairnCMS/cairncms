@@ -29,6 +29,15 @@ export class DriverGCS implements Driver {
 		return normalizePath(join(this.root, filepath));
 	}
 
+	/**
+	 * The name prefix shared by every stored file, derived from `fullPath` so it matches the names writes use.
+	 */
+	private listDirectory() {
+		const directory = this.fullPath('');
+		if (directory === '.') return '';
+		return directory.endsWith('/') ? directory : `${directory}/`;
+	}
+
 	private file(filepath: string) {
 		return this.bucket.file(filepath);
 	}
@@ -68,8 +77,10 @@ export class DriverGCS implements Driver {
 	}
 
 	async *list(prefix = '') {
+		const directory = this.listDirectory();
+
 		let query: GetFilesOptions = {
-			prefix: this.fullPath(prefix),
+			prefix: prefix ? this.fullPath(prefix) : directory,
 			autoPaginate: false,
 			maxResults: 500,
 		};
@@ -78,7 +89,8 @@ export class DriverGCS implements Driver {
 			const [files, nextQuery] = await this.bucket.getFiles(query);
 
 			for (const file of files) {
-				yield file.name.substring(this.root.length);
+				if (file.name.endsWith('/')) continue;
+				yield file.name.slice(directory.length);
 			}
 
 			query = nextQuery;

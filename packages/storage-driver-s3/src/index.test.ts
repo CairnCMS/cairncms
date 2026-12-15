@@ -645,6 +645,14 @@ describe('#delete', () => {
 });
 
 describe('#list', () => {
+	beforeEach(() => {
+		driver['fullPath'] = vi.fn().mockImplementation((input) => {
+			if (input === sample.path.input) return sample.path.inputFull;
+
+			return '.';
+		});
+	});
+
 	test('Constructs list objects params based on input prefix', async () => {
 		vi.mocked(driver['client'].send).mockResolvedValue({} as unknown as void);
 
@@ -677,10 +685,10 @@ describe('#list', () => {
 				NextContinuationToken: randWord(),
 				Contents: [
 					{
-						Key: randFilePath(),
+						Key: 'abc-1.png',
 					},
 					{
-						Key: randFilePath(),
+						Key: 'abc-2.png',
 					},
 				],
 			} as unknown as void)
@@ -688,7 +696,7 @@ describe('#list', () => {
 				NextContinuationToken: randWord(),
 				Contents: [
 					{
-						Key: randFilePath(),
+						Key: 'abc-3.png',
 					},
 				],
 			} as unknown as void)
@@ -696,7 +704,7 @@ describe('#list', () => {
 				NextContinuationToken: undefined,
 				Contents: [
 					{
-						Key: randFilePath(),
+						Key: 'abc-4.png',
 					},
 				],
 			} as unknown as void);
@@ -710,7 +718,7 @@ describe('#list', () => {
 		}
 
 		expect(driver['client'].send).toHaveBeenCalledTimes(3);
-		expect(output.length).toBe(4);
+		expect(output).toStrictEqual(['abc-1.png', 'abc-2.png', 'abc-3.png', 'abc-4.png']);
 	});
 });
 

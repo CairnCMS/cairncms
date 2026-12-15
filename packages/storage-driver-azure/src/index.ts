@@ -33,6 +33,15 @@ export class DriverAzure implements Driver {
 		return normalizePath(join(this.root, filepath));
 	}
 
+	/**
+	 * The blob name prefix shared by every stored file, derived from `fullPath` so it matches the names writes use.
+	 */
+	private listDirectory() {
+		const directory = this.fullPath('');
+		if (directory === '.') return '';
+		return directory.endsWith('/') ? directory : `${directory}/`;
+	}
+
 	async read(filepath: string, range?: Range) {
 		const { readableStreamBody } = await this.containerClient
 			.getBlobClient(this.fullPath(filepath))
@@ -84,12 +93,15 @@ export class DriverAzure implements Driver {
 	}
 
 	async *list(prefix = '') {
+		const directory = this.listDirectory();
+
 		const blobs = this.containerClient.listBlobsFlat({
-			prefix: this.fullPath(prefix),
+			prefix: prefix ? this.fullPath(prefix) : directory,
 		});
 
 		for await (const blob of blobs) {
-			yield (blob.name as string).substring(this.root.length);
+			if (blob.name.endsWith('/')) continue;
+			yield blob.name.slice(directory.length);
 		}
 	}
 }
