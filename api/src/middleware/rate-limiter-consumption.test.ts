@@ -40,7 +40,9 @@ async function consumeViaHttp(middleware: RequestHandler, ip: string): Promise<v
 	};
 
 	const res: any = { set: () => undefined };
-	await middleware(req, res, () => undefined);
+	const next = vi.fn();
+	middleware(req, res, next);
+	await vi.waitFor(() => expect(next).toHaveBeenCalled());
 }
 
 const IP_ENABLED = {
