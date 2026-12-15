@@ -99,6 +99,15 @@ export class DriverS3 implements Driver {
 		return normalizePath(join(this.root, filepath));
 	}
 
+	/**
+	 * The key prefix shared by every stored file, derived from `fullPath` so it matches the keys writes use.
+	 */
+	private listDirectory() {
+		const directory = this.fullPath('');
+		if (directory === '.') return '';
+		return directory.endsWith('/') ? directory : `${directory}/`;
+	}
+
 	async read(filepath: string, range?: Range): Promise<Readable> {
 		const commandInput: GetObjectCommandInput = {
 			Key: this.fullPath(filepath),
@@ -196,12 +205,13 @@ export class DriverS3 implements Driver {
 	}
 
 	async *list(prefix = '') {
+		const directory = this.listDirectory();
 		let continuationToken: string | undefined = undefined;
 
 		do {
 			const listObjectsV2CommandInput: ListObjectsV2CommandInput = {
 				Bucket: this.config.bucket,
-				Prefix: this.fullPath(prefix),
+				Prefix: prefix ? this.fullPath(prefix) : directory,
 				MaxKeys: 1000,
 			};
 
@@ -215,9 +225,8 @@ export class DriverS3 implements Driver {
 
 			if (response.Contents) {
 				for (const file of response.Contents) {
-					if (file.Key) {
-						yield file.Key.substring(this.root.length);
-					}
+					if (!file.Key || file.Key.endsWith('/')) continue;
+					yield file.Key.slice(directory.length);
 				}
 			}
 		} while (continuationToken);
