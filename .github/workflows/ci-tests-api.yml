@@ -120,6 +120,12 @@ jobs:
           - vendor: sqlite3
             label: SQLite
             node: '24'
+          - vendor: postgres18
+            label: PostgreSQL 18 / PostGIS 3.6
+            node: '26'
+          - vendor: sqlite3
+            label: SQLite
+            node: '26'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -205,6 +211,12 @@ jobs:
           - vendor: maria1011
             label: MariaDB 10.11
             node: '24'
+          - vendor: sqlite3
+            label: SQLite
+            node: '26'
+          - vendor: postgres18
+            label: PostgreSQL 18 / PostGIS 3.6
+            node: '26'
     steps:
       - uses: actions/checkout@v4
         with:
