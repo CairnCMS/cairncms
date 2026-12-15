@@ -5,8 +5,8 @@ case, a suite, or all suites across nine engine lines from four database vendors
 
 ## Run tests
 
-Use Node.js 22 and the repository's pinned pnpm version. PostgreSQL 18 is the default and requires a running Docker
-daemon and the Docker CLI. The harness starts and stops its own containers.
+Use Node.js 24, version 24.16.0 or later, and the repository's pinned pnpm version. PostgreSQL 18 is the default and
+requires a running Docker daemon and the Docker CLI. The harness starts and stops its own containers.
 
 Run these commands from the repository root:
 
