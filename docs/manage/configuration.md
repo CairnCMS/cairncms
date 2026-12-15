@@ -162,8 +162,6 @@ PostgreSQL can also take a single `DB_CONNECTION_STRING` in place of `DB_HOST`, 
 
 ### SQLite
 
-SQLite needs Node.js 22.13.0 or later, or 22.5.0 or later started with `--experimental-sqlite`. On an older release, CairnCMS cannot open the database and stops at startup. Run a current Node.js 22 or 24 release. The official image already does.
-
 SQLite uses a single database connection. `DB_POOL__MIN` and `DB_POOL__MAX` are limited to 1, with a warning at startup if a higher value is set. A slow query, or another program holding a lock on the database file, pauses the whole server. SQLite suits development, evaluation, and small single-instance sites. Use PostgreSQL, MySQL, or MariaDB for anything larger.
 
 ### MySQL and MariaDB charset
