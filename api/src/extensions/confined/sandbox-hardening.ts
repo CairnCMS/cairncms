@@ -245,6 +245,29 @@ export function buildHardenedSpawn(posture: SandboxPosture, spec: HardenedSpawnS
 	return { command, args, env: childEnv, scopeUnit: null };
 }
 
+/**
+ * The intended layers the composed self-check can confirm. The delegated mechanic applies
+ * its cap after spawn, which a spawn-only check cannot exercise, so its `cgroup-memory` is
+ * left out and the posture under-claims rather than report a cap it did not confirm.
+ */
+export function selfCheckedLayers(intended: SandboxPosture): HardeningLayer[] {
+	return intended.cgroupMechanic === 'delegated-cgroup'
+		? intended.applied.filter((layer) => layer !== 'cgroup-memory')
+		: intended.applied;
+}
+
+/**
+ * The boot warning for self-checked layers the validated configuration does not keep. The
+ * self-check tries layer combinations, so it can name what was not retained but not which
+ * layer caused a failure.
+ */
+export function describeLayersNotRetained(layers: HardeningLayer[]): string {
+	const subject = layers.length === 1 ? 'that layer' : 'those layers';
+	return `confined OS hardening: the self-check could not validate a configuration retaining ${layers.join(
+		', '
+	)}. Continuing without ${subject}.`;
+}
+
 /** The boot-log shape: the mode, the applied layers, the missing layers, and the cgroup mechanic. */
 export function describePosture(posture: SandboxPosture): string {
 	const applied = posture.applied.length > 0 ? posture.applied.join(', ') : 'none';
@@ -499,21 +522,14 @@ function probeComposedSpawn(spawned: HardenedSpawn): Promise<boolean> {
  *
  * Under the systemd-run mechanic the cgroup cap is part of the composed command, so a
  * candidate including `cgroup-memory` is validated as a whole and the cgroup is never
- * accepted in isolation. The delegated mechanic applies the cap after spawn, which this
- * spawn-only check cannot exercise, so `cgroup-memory` is excluded from validation there and
- * the posture under-claims rather than report a cap it did not confirm.
+ * accepted in isolation. `selfCheckedLayers` leaves out the delegated mechanic's cap.
  */
 export async function validateComposedHardening(
 	intended: SandboxPosture,
 	spec: HardenedSpawnSpec,
 	probe: (spawned: HardenedSpawn) => Promise<boolean> = probeComposedSpawn
 ): Promise<HardeningLayer[]> {
-	const validatable =
-		intended.cgroupMechanic === 'delegated-cgroup'
-			? intended.applied.filter((layer) => layer !== 'cgroup-memory')
-			: intended.applied;
-
-	for (const candidate of candidateLayerSets(validatable)) {
+	for (const candidate of candidateLayerSets(selfCheckedLayers(intended))) {
 		const candidatePosture = posture(intended.mode, candidate, intended.cgroupMechanic);
 		const spawned = buildHardenedSpawn(candidatePosture, spec);
 		if (await probe(spawned)) return candidate;

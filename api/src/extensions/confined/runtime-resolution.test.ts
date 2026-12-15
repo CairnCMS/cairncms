@@ -204,3 +204,50 @@ describe('resolveConfinedRuntime', () => {
 		if (!result.ok) expect(result.error.message).toBe('the confined runtime could not be initialized');
 	});
 });
+
+describe('resolveConfinedRuntime layers not retained', () => {
+	async function layersNotRetained(
+		capabilities: HardeningCapabilities,
+		validated: HardeningLayer[],
+		child: { path: string; execArgv: string[]; isBundled: boolean } = BUNDLED_CHILD
+	): Promise<HardeningLayer[]> {
+		const result = await resolveConfinedRuntime(
+			deps({ detect: () => capabilities, validate: async () => validated, resolveChild: () => child })
+		);
+
+		if (!result.ok) throw new Error(result.error.message);
+		return result.layersNotRetained;
+	}
+
+	it('reports the self-checked layers the validated configuration does not keep', async () => {
+		await expect(layersNotRetained(FULL_CAPABILITIES, ['network-namespace'])).resolves.toEqual([
+			'permission-model',
+			'cgroup-memory',
+		]);
+	});
+
+	it('reports only the layer a smaller validated combination leaves out', async () => {
+		const capabilities = { ...FULL_CAPABILITIES, cgroupMemory: null };
+		await expect(layersNotRetained(capabilities, ['permission-model'])).resolves.toEqual(['network-namespace']);
+	});
+
+	it('reports nothing when every self-checked layer is kept', async () => {
+		await expect(
+			layersNotRetained(FULL_CAPABILITIES, ['network-namespace', 'permission-model', 'cgroup-memory'])
+		).resolves.toEqual([]);
+	});
+
+	it('reports nothing for an unbundled child, which runs no self-check', async () => {
+		const child = { path: '/src/child-host.ts', execArgv: ['--import', 'tsx'], isBundled: false };
+		await expect(layersNotRetained(FULL_CAPABILITIES, [], child)).resolves.toEqual([]);
+	});
+
+	it('does not report the delegated cgroup, which the self-check cannot exercise', async () => {
+		const capabilities: HardeningCapabilities = {
+			...FULL_CAPABILITIES,
+			cgroupMemory: { mechanic: 'delegated-cgroup' },
+		};
+
+		await expect(layersNotRetained(capabilities, ['network-namespace', 'permission-model'])).resolves.toEqual([]);
+	});
+});

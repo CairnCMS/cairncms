@@ -18,6 +18,7 @@ import {
 	reconcilePosture,
 	removeCgroup,
 	resolveHardeningPosture,
+	selfCheckedLayers,
 	validateComposedHardening,
 	type ChildCgroup,
 	type HardenedSpawnSpec,
@@ -734,7 +735,14 @@ export function getConfinedSupervisor(): ConfinedSupervisor {
 }
 
 export type ConfinedRuntimeResolution =
-	| { ok: true; supervisor: ConfinedSupervisor; config: SandboxConfig; posture: SandboxPosture }
+	| {
+			ok: true;
+			supervisor: ConfinedSupervisor;
+			config: SandboxConfig;
+			posture: SandboxPosture;
+			// Self-checked layers the host offers that the validated configuration does not keep.
+			layersNotRetained: HardeningLayer[];
+	  }
 	| { ok: false; error: { envVar?: string; message: string } };
 
 export interface ResolveConfinedRuntimeDeps {
@@ -829,6 +837,9 @@ export async function resolveConfinedRuntime(
 			}),
 			config,
 			posture,
+			layersNotRetained: child.isBundled
+				? selfCheckedLayers(intended.posture).filter((layer) => !validatedLayers.includes(layer))
+				: [],
 		};
 	} catch {
 		// Detection, the composed self-check, or construction failed. Fail confined

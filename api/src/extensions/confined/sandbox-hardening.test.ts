@@ -6,12 +6,14 @@ import {
 	buildHardenedSpawn,
 	candidateLayerSets,
 	channelNeedsAllowNet,
+	describeLayersNotRetained,
 	describePosture,
 	detectCapabilities,
 	generateScopeUnit,
 	probePermissionChannel,
 	reconcilePosture,
 	resolveHardeningPosture,
+	selfCheckedLayers,
 	validateComposedHardening,
 	type CgroupMechanic,
 	type ChannelProbeRun,
@@ -374,6 +376,30 @@ describe('describePosture', () => {
 		expect(describePosture(postureFor([]))).toBe(
 			'confined OS hardening: mode=auto decision=run applied=[none] missing=[network-namespace, permission-model, cgroup-memory]'
 		);
+	});
+});
+
+describe('describeLayersNotRetained', () => {
+	it('names one layer the self-check could not keep, without claiming it failed', () => {
+		expect(describeLayersNotRetained(['permission-model'])).toBe(
+			'confined OS hardening: the self-check could not validate a configuration retaining permission-model. Continuing without that layer.'
+		);
+	});
+
+	it('names several layers together', () => {
+		expect(describeLayersNotRetained(['permission-model', 'cgroup-memory'])).toBe(
+			'confined OS hardening: the self-check could not validate a configuration retaining permission-model, cgroup-memory. Continuing without those layers.'
+		);
+	});
+});
+
+describe('selfCheckedLayers', () => {
+	it('keeps every intended layer under the systemd-run mechanic', () => {
+		expect(selfCheckedLayers(postureFor(FULL, 'systemd-run'))).toEqual(FULL);
+	});
+
+	it('leaves out the delegated cgroup, which a spawn-only check cannot exercise', () => {
+		expect(selfCheckedLayers(postureFor(FULL, 'delegated-cgroup'))).toEqual(['network-namespace', 'permission-model']);
 	});
 });
 
