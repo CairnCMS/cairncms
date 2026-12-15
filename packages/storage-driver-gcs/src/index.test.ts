@@ -339,12 +339,12 @@ describe('#exists', () => {
 	});
 
 	test('Gets file reference', async () => {
-		driver.exists(sample.path.input);
+		await driver.exists(sample.path.input);
 		expect(driver['file']).toHaveBeenCalledWith(sample.path.inputFull);
 	});
 
 	test('Calls exists on file', async () => {
-		driver.exists(sample.path.input);
+		await driver.exists(sample.path.input);
 
 		expect(mockFile.exists).toHaveBeenCalledOnce();
 		expect(mockFile.exists).toHaveBeenCalledWith();
