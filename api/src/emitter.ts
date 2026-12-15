@@ -1,6 +1,7 @@
-import type { ActionHandler, EventContext, FilterHandler, InitHandler } from '@cairncms/types';
+import type { EventContext, FilterHandler, InitHandler } from '@cairncms/types';
 import ee2 from 'eventemitter2';
 import logger from './logger.js';
+import type { AsyncActionHandler } from './types/events.js';
 import { safeLogFragment } from './utils/safe-log-fragment.js';
 
 export class Emitter {
@@ -73,7 +74,7 @@ export class Emitter {
 
 		// Start every listener before awaiting, and handle each returned promise before invoking the next.
 		for (const event of events) {
-			for (const listener of this.actionEmitter.listeners(event) as ActionHandler[]) {
+			for (const listener of this.actionEmitter.listeners(event) as AsyncActionHandler[]) {
 				// EventEmitter2 restores the current event before each invocation, in case a listener emits.
 				(this.actionEmitter as unknown as { event: string }).event = event;
 
@@ -99,7 +100,7 @@ export class Emitter {
 	}
 
 	public async emitActionBounded(event: string, meta: Record<string, any>, context: EventContext): Promise<void> {
-		const listeners = this.actionEmitter.listeners(event) as ActionHandler[];
+		const listeners = this.actionEmitter.listeners(event) as AsyncActionHandler[];
 		const payload = { event, ...meta };
 
 		const pending = listeners.map((listener) => {
@@ -130,7 +131,7 @@ export class Emitter {
 		this.filterEmitter.on(event, handler);
 	}
 
-	public onAction(event: string, handler: ActionHandler): void {
+	public onAction(event: string, handler: AsyncActionHandler): void {
 		this.actionEmitter.on(event, handler);
 	}
 
@@ -142,7 +143,7 @@ export class Emitter {
 		this.filterEmitter.off(event, handler);
 	}
 
-	public offAction(event: string, handler: ActionHandler): void {
+	public offAction(event: string, handler: AsyncActionHandler): void {
 		this.actionEmitter.off(event, handler);
 	}
 

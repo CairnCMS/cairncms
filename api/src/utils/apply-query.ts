@@ -831,13 +831,13 @@ export function applyFilter(
 	}
 }
 
-export async function applySearch(
+export function applySearch(
 	schema: SchemaOverview,
 	dbQuery: Knex.QueryBuilder,
 	searchQuery: string,
 	collection: string,
 	accountability: Accountability | null
-): Promise<void> {
+): void {
 	const allFields = Object.entries(schema.collections[collection]!.fields);
 
 	let searchableFields = allFields;
