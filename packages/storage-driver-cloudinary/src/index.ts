@@ -2,13 +2,39 @@ import type { Driver, Range } from '@cairncms/storage';
 import { normalizePath, safeLogFragment } from '@cairncms/utils';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
+import type { ClientRequestArgs } from 'node:http';
+import { Agent } from 'node:https';
 import { extname, join, parse } from 'node:path/posix';
+import type { Duplex } from 'node:stream';
 import { Readable } from 'node:stream';
-import type { RequestInit } from 'undici';
-import { fetch } from 'undici';
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from './constants.js';
 
 type Cloudinary = typeof import('cloudinary').v2;
+
+type SearchPage = {
+	resources: { public_id: string; resource_type: string; format?: string }[];
+	next_cursor?: string;
+};
+
+const SEARCH_SYNTAX = /[!(){}[\]*^~?:\\=&><"\s]/g;
+
+const SEARCH_TIMEOUT = 60_000;
+
+/** The SDK sets a timeout on search requests but never closes a request that reaches it. */
+class SearchAgent extends Agent {
+	override createConnection(
+		options: ClientRequestArgs,
+		callback?: (err: Error | null, stream: Duplex) => void
+	): Duplex | null | undefined {
+		const socket = super.createConnection(options, callback);
+
+		socket?.on('timeout', () => socket.destroy(new Error('Cloudinary did not answer in time.')));
+
+		return socket;
+	}
+}
+
+const SEARCH_AGENT = new SearchAgent();
 
 const API_HOST = 'https://api.cloudinary.com';
 
@@ -43,6 +69,12 @@ export class DriverCloudinary implements Driver {
 
 	private fullPath(filepath: string) {
 		return normalizePath(join(this.root, filepath), { removeLeading: true });
+	}
+
+	private listDirectory() {
+		const directory = this.fullPath('');
+		if (directory === '.' || directory === '/') return '';
+		return directory.endsWith('/') ? directory : `${directory}/`;
 	}
 
 	/** The SDK parses CLOUDINARY_URL on import. An invalid URL can prevent other storage locations from registering. */
@@ -86,7 +118,7 @@ export class DriverCloudinary implements Driver {
 		return v2;
 	}
 
-	private requestOptions(resourceType: 'image' | 'video' | 'raw') {
+	private locationOptions() {
 		return {
 			cloud_name: this.cloudName,
 			api_key: this.apiKey,
@@ -99,6 +131,12 @@ export class DriverCloudinary implements Driver {
 			secure_cdn_subdomain: false,
 			shorten: false,
 			use_root_path: false,
+		};
+	}
+
+	private requestOptions(resourceType: 'image' | 'video' | 'raw') {
+		return {
+			...this.locationOptions(),
 			resource_type: resourceType,
 			type: 'upload' as const,
 		};
@@ -182,15 +220,6 @@ export class DriverCloudinary implements Driver {
 			if (this.httpStatus(error) !== 404 || !this.mayBeStoredAsRaw(fullPath)) throw error;
 			return await request('raw');
 		}
-	}
-
-	/**
-	 * Generates the Authorization header value for Cloudinary's basic auth endpoints
-	 */
-	private getBasicAuth() {
-		const creds = `${this.apiKey}:${this.apiSecret}`;
-		const base64 = Buffer.from(creds).toString('base64');
-		return `Basic ${base64}`;
 	}
 
 	async read(filepath: string, range?: Range) {
@@ -366,48 +395,47 @@ export class DriverCloudinary implements Driver {
 			v2.uploader.destroy(this.getPublicId(fullPath, resourceType), this.requestOptions(resourceType));
 
 		try {
-			const { result } = await destroy(this.getResourceType(fullPath));
+			let { result } = await destroy(this.getResourceType(fullPath));
 
-			if (result === 'not found' && this.mayBeStoredAsRaw(fullPath)) await destroy('raw');
+			if (result === 'not found' && this.mayBeStoredAsRaw(fullPath)) ({ result } = await destroy('raw'));
+
+			if (result !== 'ok' && result !== 'not found') throw new Error(`Unexpected result "${result}"`);
 		} catch (error) {
 			throw this.failure('delete', filepath, error);
 		}
 	}
 
 	async *list(prefix = '') {
-		const fullPath = this.fullPath(prefix);
-		const publicId = this.getPublicId(fullPath);
+		const v2 = await this.cloudinary();
+		const directory = this.listDirectory();
+		const expression = `public_id:${`${directory}${prefix}`.replace(SEARCH_SYNTAX, '\\$&')}*`;
 
-		let nextCursor = '';
+		let nextCursor: string | undefined;
 
 		do {
-			const response = await fetch(
-				`https://api.cloudinary.com/v1_1/${this.cloudName}/resources/search?expression=${publicId}*&next_cursor=${nextCursor}`,
-				{
-					method: 'GET',
-					headers: {
-						Authorization: this.getBasicAuth(),
-					},
-				}
-			);
+			let page: SearchPage;
 
-			const json = (await response.json()) as {
-				next_cursor: string;
-				resources: {
-					public_id: string;
-				}[];
-			};
+			try {
+				const search = v2.search.expression(expression).fields('format').max_results(500);
 
-			if (response.status >= 400) {
-				const responseData = (await response.json()) as { error?: { message?: string } };
-				throw new Error(`Can't list for prefix "${prefix}": ${responseData?.error?.message ?? 'Unknown'}`);
+				if (nextCursor) search.next_cursor(nextCursor);
+
+				// The SDK's type for execute() leaves out the per-call options its implementation takes.
+				page = await (search as unknown as { execute(options: object): Promise<SearchPage> }).execute({
+					...this.locationOptions(),
+					agent: SEARCH_AGENT,
+					timeout: SEARCH_TIMEOUT,
+				});
+			} catch (error) {
+				throw this.failure('list', prefix, error);
 			}
 
-			nextCursor = json.next_cursor;
-
-			for (const file of json.resources) {
-				yield file.public_id;
+			for (const { public_id, resource_type, format } of page.resources) {
+				const name = public_id.slice(directory.length);
+				yield resource_type === 'raw' || !format ? name : `${name}.${format}`;
 			}
+
+			nextCursor = page.next_cursor;
 		} while (nextCursor);
 	}
 }

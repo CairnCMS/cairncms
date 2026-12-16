@@ -1,10 +1,10 @@
 import { v2 } from 'cloudinary';
 import type { ClientRequest, IncomingMessage, RequestOptions } from 'node:http';
 import https from 'node:https';
+import type { AddressInfo, Socket } from 'node:net';
+import { createServer } from 'node:net';
 import { PassThrough, Readable } from 'node:stream';
 import { ReadableStream } from 'node:stream/web';
-import type { Response } from 'undici';
-import { fetch } from 'undici';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DriverCloudinaryConfig } from './index.js';
 import { DriverCloudinary } from './index.js';
@@ -19,7 +19,9 @@ const inheritedEnvironment = vi.hoisted(() => {
 	return saved;
 });
 
-vi.mock('undici', async (importOriginal) => ({ ...(await importOriginal<typeof import('undici')>()), fetch: vi.fn() }));
+const fetch = vi.fn<typeof globalThis.fetch>();
+
+vi.stubGlobal('fetch', fetch);
 
 afterAll(() => {
 	for (const [name, value] of Object.entries(inheritedEnvironment)) {
@@ -99,6 +101,23 @@ describe('A conflicting CLOUDINARY_URL', () => {
 		expect(exchanges[0]!.body).toContain(location.apiKey);
 		expect(exchanges[0]!.body).not.toContain('999988887777666');
 		expect(exchanges[0]!.body).not.toContain('environment-cloud');
+	});
+
+	test('searches with this location credentials, cloud, and API host', async () => {
+		useEnvironment('cloudinary://999988887777666:environment-secret@environment-cloud?private_cdn=true');
+
+		reply = () => ({ status: 200, body: { resources: [] } });
+
+		const output: string[] = [];
+
+		for await (const path of new DriverCloudinary({ ...location, accessMode: 'public' }).list('a')) output.push(path);
+
+		expect(output).toStrictEqual([]);
+		expect(exchanges).toHaveLength(1);
+		expect(exchanges[0]!.options.hostname).toBe('api.cloudinary.com');
+		expect(exchanges[0]!.options.path).toBe('/v1_1/location-cloud/resources%2Fsearch');
+		expect(exchanges[0]!.options.auth).toBe(`${location.apiKey}:${location.apiSecret}`);
+		expect(JSON.stringify(exchanges[0]!.options)).not.toContain('environment-');
 	});
 
 	test('keeps two locations credentials apart', async () => {
@@ -349,6 +368,88 @@ describe('Files stored as raw under an uppercase extension, through the real SDK
 			'/v1_1/location-cloud/image/rename',
 		]);
 	});
+});
+
+describe('Listing through the real SDK', () => {
+	test('sends one search per page and yields paths relative to the root', async () => {
+		const pages = [
+			{
+				resources: [
+					{ public_id: 'my root/abc', resource_type: 'image', format: 'png', type: 'upload' },
+					{ public_id: 'my root/abc.txt', resource_type: 'raw', format: 'txt', type: 'upload' },
+				],
+				next_cursor: 'second-page',
+			},
+			{ resources: [{ public_id: 'my root/abc-1', resource_type: 'video', format: 'mov', type: 'upload' }] },
+		];
+
+		reply = () => ({ status: 200, body: pages.shift() });
+
+		const output: string[] = [];
+
+		for await (const path of new DriverCloudinary({ ...location, root: 'my root' }).list('abc')) output.push(path);
+
+		expect(output).toStrictEqual(['abc.png', 'abc.txt', 'abc-1.mov']);
+
+		expect(exchanges.map((exchange) => [exchange.options.method, JSON.parse(exchange.body)])).toStrictEqual([
+			['POST', { expression: 'public_id:my\\ root/abc*', fields: ['format'], max_results: 500 }],
+			[
+				'POST',
+				{ expression: 'public_id:my\\ root/abc*', fields: ['format'], max_results: 500, next_cursor: 'second-page' },
+			],
+		]);
+	});
+});
+
+describe('A search Cloudinary never answers', () => {
+	const realRequest = https.request;
+
+	test('rejects and closes its connection once the timeout passes', async () => {
+		useEnvironment('cloudinary://999988887777666:environment-secret@environment-cloud?timeout=0');
+
+		const connections: Socket[] = [];
+		const timeouts: number[] = [];
+		let closed!: () => void;
+		const connectionClosed = new Promise<void>((resolve) => (closed = resolve));
+
+		const server = createServer((socket) => {
+			connections.push(socket);
+			socket.resume();
+			socket.on('close', closed);
+		});
+
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+		const { port } = server.address() as AddressInfo;
+
+		vi.mocked(https.request).mockImplementation(((
+			options: RequestOptions,
+			callback: (res: IncomingMessage) => void
+		) => {
+			const request = realRequest({ ...options, hostname: '127.0.0.1', port }, callback);
+			const setTimeout = request.setTimeout.bind(request);
+
+			request.setTimeout = ((msecs: number, listener?: () => void) => {
+				timeouts.push(msecs);
+				return setTimeout(50, listener);
+			}) as typeof request.setTimeout;
+
+			return request;
+		}) as typeof https.request);
+
+		try {
+			const listing = new DriverCloudinary({ ...location, root: 'uploads' }).list('abc');
+			const error = await listing.next().catch((err: Error) => err);
+
+			expect((error as Error).message).toBe(`Can't list "abc" in Cloudinary: Cloudinary did not answer in time.`);
+			expect(timeouts).toStrictEqual([60_000]);
+
+			await connectionClosed;
+		} finally {
+			for (const connection of connections) connection.destroy();
+			server.close();
+		}
+	}, 5_000);
 });
 
 describe('A rejected request through the real SDK', () => {

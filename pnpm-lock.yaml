@@ -1143,9 +1143,6 @@ importers:
       cloudinary:
         specifier: 2.12.0
         version: 2.12.0
-      undici:
-        specifier: 6.29.1
-        version: 6.29.1
     devDependencies:
       '@ngneat/falso':
         specifier: 6.4.0

@@ -6,7 +6,6 @@ import {
 	randFilePath,
 	randFileType,
 	randGitBranch as randCloudName,
-	randGitCommitSha as randSha,
 	randGitShortSha as randUnique,
 	randNumber,
 	randPastDate,
@@ -14,12 +13,10 @@ import {
 	randWord,
 } from '@ngneat/falso';
 import { randomUUID } from 'node:crypto';
+import { Agent } from 'node:https';
 import { extname, join, parse } from 'node:path/posix';
 import { PassThrough, Readable } from 'node:stream';
 import { ReadableStream } from 'node:stream/web';
-import type { Response } from 'undici';
-import { fetch } from 'undici';
-import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from './constants.js';
 import type { DriverCloudinaryConfig } from './index.js';
@@ -29,12 +26,16 @@ vi.mock('@cairncms/utils/node');
 vi.mock('@cairncms/utils');
 vi.mock('node:path/posix');
 vi.mock('node:crypto');
-vi.mock('undici');
+
+const fetch = vi.fn<typeof globalThis.fetch>();
+
+vi.stubGlobal('fetch', fetch);
 
 const cloudinary = vi.hoisted(() => ({
 	config: vi.fn(),
 	url: vi.fn(),
 	uploader: { explicit: vi.fn(), rename: vi.fn(), destroy: vi.fn(), upload: vi.fn() },
+	search: { expression: vi.fn() },
 }));
 
 vi.mock('cloudinary', () => ({ v2: cloudinary }));
@@ -67,7 +68,6 @@ let sample: {
 		dest: string;
 	};
 	signedUrl: string;
-	basicAuth: string;
 };
 
 let driver: DriverCloudinary;
@@ -107,7 +107,6 @@ beforeEach(() => {
 			dest: randUnique() + randFilePath(),
 		},
 		signedUrl: `https://res.cloudinary.com/${randWord()}/${randUnique()}`,
-		basicAuth: `Basic ${randSha()}`,
 	};
 
 	driver = new DriverCloudinary({
@@ -134,7 +133,6 @@ beforeEach(() => {
 	});
 
 	driver['getResourceType'] = vi.fn().mockReturnValue(sample.resourceType);
-	driver['getBasicAuth'] = vi.fn().mockReturnValue(sample.basicAuth);
 
 	cloudinary.config.mockReturnValue({});
 });
@@ -779,12 +777,36 @@ describe('Files with uppercase extensions', () => {
 			expect(fetch).toHaveBeenCalledOnce();
 		});
 
-		test.each(['ok', 'error'])('Deletes once when the first destroy reports %s', async (result) => {
-			cloudinary.uploader.destroy.mockResolvedValue({ result });
+		test('Deletes once when the first destroy reports ok', async () => {
+			cloudinary.uploader.destroy.mockResolvedValue({ result: 'ok' });
 
 			await location.delete('A.JPG');
 
 			expect(cloudinary.uploader.destroy).toHaveBeenCalledOnce();
+		});
+
+		test('Rejects without trying raw when the first destroy reports another result', async () => {
+			cloudinary.uploader.destroy.mockResolvedValue({ result: 'error' });
+
+			await expect(location.delete('A.JPG')).rejects.toThrow(
+				`Can't delete "A.JPG" in Cloudinary: Unexpected result "error"`
+			);
+
+			expect(cloudinary.uploader.destroy).toHaveBeenCalledOnce();
+		});
+
+		test.each([
+			['not found', undefined],
+			['error', 'Unexpected result "error"'],
+		])('Checks the raw destroy result too, %s', async (result, message) => {
+			cloudinary.uploader.destroy.mockResolvedValueOnce({ result: 'not found' }).mockResolvedValueOnce({ result });
+
+			const deleting = location.delete('A.JPG');
+
+			if (message) await expect(deleting).rejects.toThrow(`Can't delete "A.JPG" in Cloudinary: ${message}`);
+			else await expect(deleting).resolves.toBeUndefined();
+
+			expect(cloudinary.uploader.destroy).toHaveBeenCalledTimes(2);
 		});
 
 		test.each(['a.jpg', 'A.TXT'])('Never tries raw for %s, whose type ignores case the same way', async (file) => {
@@ -804,39 +826,6 @@ describe('Files with uppercase extensions', () => {
 			expect(fetch).toHaveBeenCalledOnce();
 			expect(cloudinary.uploader.destroy).toHaveBeenCalledOnce();
 		});
-	});
-});
-
-describe('#getBasicAuth', () => {
-	let mockToString: Mock;
-
-	beforeEach(() => {
-		driver = new DriverCloudinary({
-			apiKey: sample.config.apiKey,
-			apiSecret: sample.config.apiSecret,
-			cloudName: sample.config.cloudName,
-			accessMode: sample.config.accessMode,
-		});
-
-		mockToString = vi.fn();
-
-		vi.spyOn(Buffer, 'from').mockReturnValue({ toString: mockToString } as unknown as Buffer);
-	});
-
-	test('Creates base64 hash of key:secret', () => {
-		driver['getBasicAuth']();
-
-		expect(Buffer.from).toHaveBeenCalledWith(`${sample.config.apiKey}:${sample.config.apiSecret}`);
-		expect(mockToString).toHaveBeenCalledWith('base64');
-	});
-
-	test(`Returns 'Basic <base64>'`, () => {
-		const mockBase64 = randSha();
-		mockToString.mockReturnValue(mockBase64);
-
-		const result = driver['getBasicAuth']();
-
-		expect(result).toBe(`Basic ${mockBase64}`);
 	});
 });
 
@@ -1364,135 +1353,188 @@ describe('#delete', () => {
 
 		expect((error as Error).cause).toBeUndefined();
 	});
+
+	test('Resolves when the file is already gone', async () => {
+		cloudinary.uploader.destroy.mockResolvedValue({ result: 'not found' });
+
+		await expect(driver.delete(sample.path.input)).resolves.toBeUndefined();
+	});
+
+	test.each([
+		['an unexpected result', { result: 'error' }, ': Unexpected result "error"'],
+		['no result', {}, ': Unexpected result "undefined"'],
+	])('Rejects on %s', async (_label, reply, message) => {
+		cloudinary.uploader.destroy.mockResolvedValue(reply);
+
+		await expect(driver.delete(sample.path.input)).rejects.toThrow(
+			`Can't delete "${sample.path.input}" in Cloudinary${message}`
+		);
+	});
+
+	test.each([
+		['a 420', { error: { message: 'Rate Limit Exceeded', http_code: 420 } }, ' (HTTP 420): Rate Limit Exceeded'],
+		['a network error', { error: new Error('socket hang up') }, ': socket hang up'],
+	])('Rejects on %s', async (_label, error, message) => {
+		cloudinary.uploader.destroy.mockRejectedValue(error);
+
+		await expect(driver.delete(sample.path.input)).rejects.toThrow(
+			`Can't delete "${sample.path.input}" in Cloudinary${message}`
+		);
+	});
 });
 
 describe('#list', () => {
-	let mockResponse: {
-		status: number;
-		json: Mock;
-	};
+	type Page = { resources: { public_id: string; resource_type: string; format?: string }[]; next_cursor?: string };
+	type Search = { expression: string; fields: unknown[]; maxResults: unknown[]; cursors: unknown[]; options?: unknown };
 
-	let mockFilePaths: string[];
+	let searches: Search[];
+	let pages: (Page | Error | object)[];
 
-	let mockResponseBody: {
-		resources: { public_id: string }[];
-		error?: {
-			message?: string;
-		};
-		next_cursor?: string;
-	};
+	beforeEach(async () => {
+		await useRealPathFunctions();
 
-	beforeEach(() => {
-		mockFilePaths = randFilePath({ length: randNumber({ min: 1, max: 10 }) });
+		searches = [];
+		pages = [];
 
-		mockResponseBody = {
-			resources: mockFilePaths.map((filepath) => ({
-				public_id: filepath,
-			})),
-		};
+		cloudinary.search.expression.mockImplementation((expression: string) => {
+			const search: Search = { expression, fields: [], maxResults: [], cursors: [] };
 
-		mockResponse = {
-			status: 200,
-			json: vi.fn().mockResolvedValue(mockResponseBody),
-		};
-
-		vi.mocked(fetch).mockResolvedValue(mockResponse as unknown as Response);
-	});
-
-	test('Gets full path for prefix', async () => {
-		await driver.list(sample.path.input).next();
-		expect(driver['fullPath']).toHaveBeenCalledWith(sample.path.input);
-	});
-
-	test('Gets public id for prefix', async () => {
-		await driver.list(sample.path.input).next();
-		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.inputFull);
-	});
-
-	test('Fetches search api results', async () => {
-		await driver.list(sample.path.input).next();
-
-		expect(fetch).toHaveBeenCalledWith(
-			`https://api.cloudinary.com/v1_1/${sample.config.cloudName}/resources/search?expression=${sample.publicId.input}*&next_cursor=`,
-			{
-				method: 'GET',
-				headers: {
-					Authorization: sample.basicAuth,
+			const builder = {
+				fields: (value: unknown) => (search.fields.push(value), builder),
+				max_results: (value: unknown) => (search.maxResults.push(value), builder),
+				next_cursor: (value: unknown) => (search.cursors.push(value), builder),
+				execute: async (options: unknown) => {
+					search.options = options;
+					const page = pages.shift();
+					if (page && !('resources' in page)) throw page;
+					return page ?? { resources: [] };
 				},
-			}
-		);
+			};
+
+			searches.push(search);
+			return builder;
+		});
 	});
 
-	test('Yields resource public IDs from response', async () => {
+	async function listed(location: DriverCloudinary, prefix?: string) {
 		const output: string[] = [];
+		for await (const path of location.list(prefix)) output.push(path);
+		return output;
+	}
 
-		for await (const path of driver.list(sample.path.input)) {
-			output.push(path);
-		}
+	test.each([
+		{ label: 'uploads', root: 'uploads', directory: 'uploads/' },
+		{ label: 'uploads/', root: 'uploads/', directory: 'uploads/' },
+		{ label: '/uploads/', root: '/uploads/', directory: 'uploads/' },
+		{ label: './uploads', root: './uploads', directory: 'uploads/' },
+		{ label: '/', root: '/', directory: '' },
+		{ label: '.', root: '.', directory: '' },
+		{ label: 'no root', root: undefined, directory: '' },
+	])('Lists by public ID prefix and yields paths relative to $label', async ({ root, directory }) => {
+		const location = rooted(root);
 
-		expect(output.length).toBe(mockResponseBody.resources.length);
-		expect(output).toStrictEqual(mockFilePaths);
-	});
-
-	test('Keeps calling fetch as long as a next_cursor is returned', async () => {
-		const mockNextCursor = randSha();
-
-		mockResponse.json.mockResolvedValueOnce({
-			...mockResponseBody,
-			next_cursor: mockNextCursor,
+		pages.push({
+			resources: [
+				{ public_id: `${directory}abc.txt`, resource_type: 'raw', format: 'txt' },
+				{ public_id: `${directory}abc`, resource_type: 'image', format: 'png' },
+				{ public_id: `${directory}abc-1`, resource_type: 'video', format: 'mp4' },
+				{ public_id: `${directory}ABC.JPG`, resource_type: 'raw' },
+			],
 		});
 
-		const output: string[] = [];
+		await expect(listed(location, 'abc')).resolves.toStrictEqual(['abc.txt', 'abc.png', 'abc-1.mp4', 'ABC.JPG']);
 
-		for await (const path of driver.list(sample.path.input)) {
-			output.push(path);
-		}
-
-		expect(fetch).toHaveBeenCalledTimes(2);
-
-		expect(fetch).toHaveBeenCalledWith(
-			`https://api.cloudinary.com/v1_1/${sample.config.cloudName}/resources/search?expression=${sample.publicId.input}*&next_cursor=${mockNextCursor}`,
+		expect(searches).toStrictEqual([
 			{
-				method: 'GET',
-				headers: {
-					Authorization: sample.basicAuth,
-				},
-			}
+				expression: `public_id:${directory}abc*`,
+				fields: ['format'],
+				maxResults: [500],
+				cursors: [],
+				options: { ...location['locationOptions'](), agent: expect.any(Agent), timeout: 60_000 },
+			},
+		]);
+	});
+
+	test('Lists the whole directory without a prefix', async () => {
+		await listed(rooted('uploads'));
+
+		expect(searches[0]!.expression).toBe('public_id:uploads/*');
+	});
+
+	test('Escapes every character Cloudinary search treats as syntax', async () => {
+		await listed(rooted('a!b(c)d{e}f[g]h*i^j~k?l:m=n&o>p<q"r s\tt'), 'u\\v');
+
+		expect(searches[0]!.expression).toBe(
+			'public_id:a\\!b\\(c\\)d\\{e\\}f\\[g\\]h\\*i\\^j\\~k\\?l\\:m\\=n\\&o\\>p\\<q\\"r\\ s\\\tt/u\\\\v*'
 		);
 	});
 
-	test('Throws error if search api fails', async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
+	test('Follows next_cursor across pages', async () => {
+		pages.push(
+			{ resources: [{ public_id: 'uploads/a-1.txt', resource_type: 'raw' }], next_cursor: 'second' },
+			{ resources: [{ public_id: 'uploads/a-2.txt', resource_type: 'raw' }], next_cursor: 'third' },
+			{ resources: [{ public_id: 'uploads/a-3.txt', resource_type: 'raw' }] }
+		);
 
-		try {
-			await driver.list(sample.path.input).next();
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`Can't list for prefix "${sample.path.input}": Unknown`);
-		}
+		await expect(listed(rooted('uploads'), 'a')).resolves.toStrictEqual(['a-1.txt', 'a-2.txt', 'a-3.txt']);
+
+		expect(searches.map((search) => search.cursors)).toStrictEqual([[], ['second'], ['third']]);
+		expect(new Set(searches.map((search) => search.expression))).toStrictEqual(new Set(['public_id:uploads/a*']));
 	});
 
-	test('Defaults to Unknown error if the error response does not contain a message', async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
-		mockResponseBody.error = {};
+	test('Yields the bare name of an image Cloudinary reports no format for', async () => {
+		pages.push({ resources: [{ public_id: 'uploads/abc', resource_type: 'image' }] });
 
-		try {
-			await driver.list(sample.path.input).next();
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`Can't list for prefix "${sample.path.input}": Unknown`);
-		}
+		await expect(listed(rooted('uploads'))).resolves.toStrictEqual(['abc']);
 	});
 
-	test('Provides Cloudinary error message', async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
-		mockResponseBody.error = { message: randText() };
+	test('Throws a translated error when the search fails', async () => {
+		pages.push({
+			request_options: { auth: `${sample.config.apiKey}:${sample.config.apiSecret}` },
+			error: { message: `Rate Limit Exceeded for ${sample.config.apiKey}`, http_code: 420 },
+		});
 
-		try {
-			await driver.list(sample.path.input).next();
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`Can't list for prefix "${sample.path.input}": ${mockResponseBody.error.message}`);
-		}
+		const error = await listed(rooted('uploads'), 'abc').catch((err: Error) => err);
+
+		expect((error as Error).message).toBe(
+			`Can't list "abc" in Cloudinary (HTTP 420): Rate Limit Exceeded for --redact--`
+		);
+
+		expect((error as Error).cause).toBeUndefined();
+	});
+
+	test('Routes listed paths back to their own type for deletes', async () => {
+		const location = rooted('uploads');
+
+		pages.push({
+			resources: [
+				{ public_id: 'uploads/abc', resource_type: 'image', format: 'png' },
+				{ public_id: 'uploads/abc-1', resource_type: 'video', format: 'mov' },
+				{ public_id: 'uploads/abc.txt', resource_type: 'raw', format: 'txt' },
+				{ public_id: 'uploads/ABC.JPG', resource_type: 'raw' },
+			],
+		});
+
+		cloudinary.uploader.destroy.mockImplementation(async (_publicId: string, options: { resource_type: string }) => ({
+			result: options.resource_type === 'image' && _publicId === 'uploads/ABC' ? 'not found' : 'ok',
+		}));
+
+		for (const path of await listed(location, 'abc')) await location.delete(path);
+
+		expect(cloudinary.uploader.destroy.mock.calls).toStrictEqual([
+			['uploads/abc', location['requestOptions']('image')],
+			['uploads/abc-1', location['requestOptions']('video')],
+			['uploads/abc.txt', location['requestOptions']('raw')],
+			['uploads/ABC', location['requestOptions']('image')],
+			['uploads/ABC.JPG', location['requestOptions']('raw')],
+		]);
+	});
+
+	test('Rejects without searching when the SDK environment is unusable', async () => {
+		cloudinary.config.mockReturnValue({ oauth_token: 'token' });
+
+		await expect(listed(rooted('uploads'))).rejects.toThrow('oauth_token');
+
+		expect(cloudinary.search.expression).not.toHaveBeenCalled();
 	});
 });
