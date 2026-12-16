@@ -14,8 +14,7 @@ import {
 	randWord,
 } from '@ngneat/falso';
 import { randomUUID } from 'node:crypto';
-import type { ParsedPath } from 'node:path';
-import { extname, join, parse } from 'node:path';
+import { extname, join, parse } from 'node:path/posix';
 import { PassThrough, Readable } from 'node:stream';
 import { ReadableStream } from 'node:stream/web';
 import type { Response } from 'undici';
@@ -28,7 +27,7 @@ import { DriverCloudinary } from './index.js';
 
 vi.mock('@cairncms/utils/node');
 vi.mock('@cairncms/utils');
-vi.mock('node:path');
+vi.mock('node:path/posix');
 vi.mock('node:crypto');
 vi.mock('undici');
 
@@ -399,7 +398,7 @@ describe('#getResourceType', () => {
 });
 
 describe('#getPublicId', () => {
-	let mockParsedPath: string;
+	let mockWithoutExtension: string;
 
 	beforeEach(() => {
 		driver = new DriverCloudinary({
@@ -411,8 +410,8 @@ describe('#getPublicId', () => {
 
 		driver['getResourceType'] = vi.fn().mockReturnValue(sample.resourceType);
 
-		mockParsedPath = randDirectoryPath();
-		vi.mocked(parse).mockReturnValue({ name: mockParsedPath } as ParsedPath);
+		mockWithoutExtension = randDirectoryPath();
+		driver['withoutExtension'] = vi.fn().mockReturnValue(mockWithoutExtension);
 	});
 
 	test('Gets resourceType for given filepath', () => {
@@ -426,10 +425,109 @@ describe('#getPublicId', () => {
 		expect(publicId).toBe(sample.path.input);
 	});
 
-	test('Parsed base path if other type', () => {
+	test('Returns the full path without its extension for images and videos', () => {
 		driver['getResourceType'] = vi.fn().mockReturnValue(rand(['image', 'video']));
 		const publicId = driver['getPublicId'](sample.path.input);
-		expect(publicId).toBe(mockParsedPath);
+		expect(driver['withoutExtension']).toHaveBeenCalledWith(sample.path.input);
+		expect(publicId).toBe(mockWithoutExtension);
+	});
+});
+
+describe('Public IDs with the real path functions', () => {
+	const roots = [
+		{ label: 'uploads', root: 'uploads', image: 'uploads/a', raw: 'uploads/a.txt' },
+		{ label: 'uploads/', root: 'uploads/', image: 'uploads/a', raw: 'uploads/a.txt' },
+		{ label: '/uploads/', root: '/uploads/', image: 'uploads/a', raw: 'uploads/a.txt' },
+		{ label: './uploads', root: './uploads', image: 'uploads/a', raw: 'uploads/a.txt' },
+		{ label: '/', root: '/', image: 'a', raw: 'a.txt' },
+		{ label: '.', root: '.', image: 'a', raw: 'a.txt' },
+		{ label: 'no root', root: undefined, image: 'a', raw: 'a.txt' },
+	];
+
+	beforeEach(async () => {
+		const actualPath = await vi.importActual<typeof import('node:path/posix')>('node:path/posix');
+		const actualUtils = await vi.importActual<typeof import('@cairncms/utils')>('@cairncms/utils');
+
+		vi.mocked(join).mockImplementation(actualPath.join);
+		vi.mocked(parse).mockImplementation(actualPath.parse);
+		vi.mocked(extname).mockImplementation(actualPath.extname);
+		vi.mocked(normalizePath).mockImplementation(actualUtils.normalizePath);
+	});
+
+	function rooted(root: string | undefined) {
+		return new DriverCloudinary({
+			cloudName: sample.config.cloudName,
+			apiKey: sample.config.apiKey,
+			apiSecret: sample.config.apiSecret,
+			...(root === undefined ? {} : { root }),
+		});
+	}
+
+	test.each(roots)('Keeps the root in public IDs for $label', ({ root, image, raw }) => {
+		const location = rooted(root);
+
+		expect(location['getPublicId'](location['fullPath']('a.png'))).toBe(image);
+		expect(location['getPublicId'](location['fullPath']('a.mp4'))).toBe(image);
+		expect(location['getPublicId'](location['fullPath']('a.txt'))).toBe(raw);
+	});
+
+	test('Keeps nested folders in public IDs', () => {
+		const location = rooted('uploads');
+
+		expect(location['getPublicId'](location['fullPath']('sub/a.png'))).toBe('uploads/sub/a');
+	});
+
+	test('Stats, deletes, reads, and moves under the root', async () => {
+		const location = rooted('uploads');
+
+		cloudinary.uploader.explicit.mockResolvedValue({ bytes: 1, created_at: new Date().toISOString() });
+		cloudinary.uploader.destroy.mockResolvedValue({ result: 'ok' });
+		cloudinary.uploader.rename.mockResolvedValue({});
+		cloudinary.url.mockReturnValue(sample.signedUrl);
+		vi.mocked(fetch).mockResolvedValue({ status: 200, body: new ReadableStream() } as Response);
+
+		await location.stat('a.png');
+		await location.delete('a.png');
+		await location.read('a.png');
+		await location.move('a.png', 'b.png');
+
+		expect(cloudinary.uploader.explicit).toHaveBeenCalledWith('uploads/a', location['requestOptions']('image'));
+		expect(cloudinary.uploader.destroy).toHaveBeenCalledWith('uploads/a', location['requestOptions']('image'));
+		expect(cloudinary.url).toHaveBeenCalledWith('uploads/a', location['deliveryOptions']('image'));
+
+		expect(cloudinary.uploader.rename).toHaveBeenCalledWith(
+			'uploads/a',
+			'uploads/b',
+			location['requestOptions']('image')
+		);
+	});
+
+	test('Reads a raw file under the root with its extension', async () => {
+		const location = rooted('uploads');
+
+		cloudinary.url.mockReturnValue(sample.signedUrl);
+		vi.mocked(fetch).mockResolvedValue({ status: 200, body: new ReadableStream() } as Response);
+
+		await location.read('a.txt');
+
+		expect(cloudinary.url).toHaveBeenCalledWith('uploads/a.txt', location['deliveryOptions']('raw'));
+	});
+
+	test.each([
+		{ file: 'a.png', publicId: 'uploads/a', resourceType: 'image' },
+		{ file: 'a.mp4', publicId: 'uploads/a', resourceType: 'video' },
+		{ file: 'a.txt', publicId: 'uploads/a.txt', resourceType: 'raw' },
+	])('Writes $file under the root', async ({ file, publicId, resourceType }) => {
+		const location = rooted('uploads');
+
+		cloudinary.uploader.upload.mockResolvedValue({});
+
+		await location.write(file, Readable.from(['small']));
+
+		expect(cloudinary.uploader.upload.mock.calls[0]![1]).toMatchObject({
+			public_id: publicId,
+			resource_type: resourceType,
+		});
 	});
 });
 
@@ -481,25 +579,13 @@ describe('#read', () => {
 		vi.mocked(fetch).mockResolvedValue(mockResponse as Response);
 		vi.spyOn(Readable, 'fromWeb').mockReturnValue(sample.stream);
 		cloudinary.url.mockReturnValue(sample.signedUrl);
-		driver['withoutExtension'] = vi.fn().mockReturnValue(sample.publicId.input);
 	});
 
-	test.each(['image', 'video'] as const)('Signs the %s URL without its extension', async (resourceType) => {
-		driver['getResourceType'] = vi.fn().mockReturnValue(resourceType);
-
+	test('Signs the URL of the public ID with the delivery options', async () => {
 		await driver.read(sample.path.input);
 
-		expect(driver['withoutExtension']).toHaveBeenCalledWith(sample.path.inputFull);
-
-		expect(cloudinary.url).toHaveBeenCalledWith(sample.publicId.input, driver['deliveryOptions'](resourceType));
-	});
-
-	test('Signs a raw URL with its extension', async () => {
-		driver['getResourceType'] = vi.fn().mockReturnValue('raw');
-
-		await driver.read(sample.path.input);
-
-		expect(cloudinary.url).toHaveBeenCalledWith(sample.path.inputFull, driver['deliveryOptions']('raw'));
+		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.inputFull);
+		expect(cloudinary.url).toHaveBeenCalledWith(sample.publicId.input, driver['deliveryOptions'](sample.resourceType));
 	});
 
 	test('Throws a translated error when the SDK fails to build the URL', async () => {

@@ -2,7 +2,7 @@ import type { Driver, Range } from '@cairncms/storage';
 import { normalizePath, safeLogFragment } from '@cairncms/utils';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
-import { extname, join, parse } from 'node:path';
+import { extname, join, parse } from 'node:path/posix';
 import { Readable } from 'node:stream';
 import type { RequestInit } from 'undici';
 import { fetch } from 'undici';
@@ -154,14 +154,10 @@ export class DriverCloudinary implements Driver {
 		return 'raw';
 	}
 
-	/**
-	 * For Cloudinary Admin APIs, the file extension needs to be omitted for images and videos. Raw
-	 * on the other hand requires the extension to be present.
-	 */
+	/** Cloudinary public IDs leave the extension off images and videos, and keep it on raw files. */
 	private getPublicId(filepath: string) {
-		const resourceType = this.getResourceType(filepath);
-		if (resourceType === 'raw') return filepath;
-		return parse(filepath).name;
+		if (this.getResourceType(filepath) === 'raw') return filepath;
+		return this.withoutExtension(filepath);
 	}
 
 	/**
@@ -179,8 +175,8 @@ export class DriverCloudinary implements Driver {
 		const resourceType = this.getResourceType(fullPath);
 
 		// A delivery URL's extension selects Cloudinary's output format, so images and videos are
-		// requested without one to receive the original bytes.
-		const source = resourceType === 'raw' ? fullPath : this.withoutExtension(fullPath);
+		// requested by their extensionless public ID to receive the original bytes.
+		const source = this.getPublicId(fullPath);
 
 		let url: string;
 
