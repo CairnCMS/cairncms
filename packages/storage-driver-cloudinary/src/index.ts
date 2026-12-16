@@ -1,17 +1,19 @@
 import type { Driver, Range } from '@cairncms/storage';
 import { normalizePath, safeLogFragment } from '@cairncms/utils';
-import { Blob, Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
 import { extname, join, parse } from 'node:path';
 import { Readable } from 'node:stream';
-import PQueue from 'p-queue';
 import type { RequestInit } from 'undici';
-import { fetch, FormData } from 'undici';
+import { fetch } from 'undici';
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from './constants.js';
 
 type Cloudinary = typeof import('cloudinary').v2;
 
 const API_HOST = 'https://api.cloudinary.com';
+
+/** Cloudinary requires every chunk of an upload but the last to be at least 5 MB. */
+const PART_SIZE = 5_500_000;
 
 const NON_OVERRIDABLE_SETTINGS = ['oauth_token', 'api_proxy', 'cname', 'secure_distribution'] as const;
 
@@ -20,7 +22,7 @@ export type DriverCloudinaryConfig = {
 	cloudName: string;
 	apiKey: string;
 	apiSecret: string;
-	accessMode: 'public' | 'authenticated';
+	accessMode?: 'public' | 'authenticated';
 };
 
 export class DriverCloudinary implements Driver {
@@ -28,7 +30,7 @@ export class DriverCloudinary implements Driver {
 	private apiKey: string;
 	private apiSecret: string;
 	private cloudName: string;
-	private accessMode: 'public' | 'authenticated';
+	private accessMode: 'public' | 'authenticated' | undefined;
 	private sdk: Promise<Cloudinary> | undefined;
 
 	constructor(config: DriverCloudinaryConfig) {
@@ -140,37 +142,6 @@ export class DriverCloudinary implements Driver {
 	private withoutExtension(filepath: string) {
 		const { dir, name } = parse(filepath);
 		return dir ? `${dir}/${name}` : name;
-	}
-
-	private toFormUrlEncoded(obj: Record<string, string>, options?: { sort: boolean }) {
-		let entries = Object.entries(obj);
-
-		if (options?.sort) {
-			entries = entries.sort(([keyA], [keyB]) => keyA.localeCompare(keyB));
-		}
-
-		return new URLSearchParams(entries).toString();
-	}
-
-	/**
-	 * Generate the Cloudinary sha256 signature for the given payload.
-	 */
-	private getFullSignature(payload: Record<string, string>) {
-		const denylist = ['file', 'cloud_name', 'resource_type', 'api_key'];
-
-		const signaturePayload = Object.fromEntries(
-			Object.entries(payload).filter(([key]) => denylist.includes(key) === false)
-		);
-
-		const signaturePayloadString = this.toFormUrlEncoded(signaturePayload, { sort: true });
-
-		return createHash('sha256')
-			.update(signaturePayloadString + this.apiSecret)
-			.digest('hex');
-	}
-
-	private getTimestamp() {
-		return String(new Date().getTime());
 	}
 
 	/**
@@ -289,121 +260,83 @@ export class DriverCloudinary implements Driver {
 	}
 
 	async write(filepath: string, content: Readable) {
-		const fullPath = this.fullPath(filepath);
-		const resourceType = this.getResourceType(fullPath);
+		try {
+			const v2 = await this.cloudinary();
+			const fullPath = this.fullPath(filepath);
 
-		const uploadParameters = {
-			timestamp: this.getTimestamp(),
-			api_key: this.apiKey,
-			type: 'upload',
-			access_mode: this.accessMode,
-			public_id: this.getPublicId(fullPath),
-		};
+			const options = {
+				...this.requestOptions(this.getResourceType(fullPath)),
+				public_id: this.getPublicId(fullPath),
+				...(this.accessMode ? { access_mode: this.accessMode } : {}),
+			};
 
-		const signature = this.getFullSignature(uploadParameters);
+			const uploadId = randomUUID();
+			const parts: Buffer[] = [];
+			let buffered = 0;
+			let offset = 0;
 
-		let currentChunkSize = 0;
-		let totalSize = 0;
-		let uploaded = 0;
-		let error: Error | null = null;
+			const takePart = () => {
+				const pieces: Buffer[] = [];
+				let needed = PART_SIZE;
 
-		const queue = new PQueue({ concurrency: 10 });
+				while (needed > 0) {
+					const head = parts[0]!;
 
-		const chunks: Buffer[] = [];
+					if (head.length <= needed) {
+						pieces.push(head);
+						parts.shift();
+						needed -= head.length;
+					} else {
+						pieces.push(head.subarray(0, needed));
+						parts[0] = head.subarray(needed);
+						needed = 0;
+					}
+				}
 
-		for await (const chunk of content) {
-			chunks.push(chunk);
-			currentChunkSize += chunk.length;
+				buffered -= PART_SIZE;
+				return pieces.length === 1 ? pieces[0]! : Buffer.concat(pieces, PART_SIZE);
+			};
 
-			// Cloudinary requires each chunk to be at least 5MB. We'll submit the chunk as soon as we
-			// reach 5.5MB to be safe
-			if (currentChunkSize >= 5.5e6) {
-				const uploadChunkParams: Parameters<typeof this.uploadChunk>[0] = {
-					resourceType,
-					blob: new Blob(chunks),
-					bytesOffset: uploaded,
-					bytesTotal: -1,
-					parameters: {
-						signature,
-						...uploadParameters,
-					},
-				};
+			const send = async (part: Buffer, last: boolean) => {
+				// A chunk can hold several parts, so the source isn't read again between them.
+				if (content.readableAborted) {
+					throw content.errored ?? new Error('The upload source closed before it ended.');
+				}
 
-				queue
-					.add(() => this.uploadChunk(uploadChunkParams))
-					.catch((err) => {
-						error = err;
-					});
+				if (offset === 0 && last) {
+					await v2.uploader.upload(part, options);
+					return;
+				}
 
-				uploaded += currentChunkSize;
-				currentChunkSize = 0;
-				chunks.length = 0; // empty the array of chunks
+				await v2.uploader.upload(part, {
+					...options,
+					x_unique_upload_id: uploadId,
+					content_range: `bytes ${offset}-${offset + part.length - 1}/${last ? offset + part.length : -1}`,
+				});
+
+				offset += part.length;
+			};
+
+			for await (const chunk of content) {
+				const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+
+				parts.push(data);
+				buffered += data.length;
+
+				// A full part is sent only once more bytes follow it, so the last part is never empty.
+				while (buffered > PART_SIZE) {
+					await send(takePart(), false);
+				}
 			}
 
-			totalSize += chunk.length;
-		}
+			const lastPart = parts.length === 1 ? parts[0]! : Buffer.concat(parts, buffered);
 
-		queue
-			.add(() =>
-				this.uploadChunk({
-					resourceType,
-					blob: new Blob(chunks),
-					bytesOffset: uploaded,
-					bytesTotal: totalSize,
-					parameters: {
-						signature,
-						...uploadParameters,
-					},
-				})
-			)
-			.catch((err) => {
-				error = err;
-			});
+			parts.length = 0;
 
-		await queue.onIdle();
-
-		if (error) {
-			throw new Error(`Can't upload file "${filepath}": ${(error as Error).message}`, { cause: error });
-		}
-	}
-
-	private async uploadChunk({
-		resourceType,
-		blob,
-		bytesOffset,
-		bytesTotal,
-		parameters,
-	}: {
-		resourceType: string;
-		blob: Blob;
-		bytesOffset: number;
-		bytesTotal: number;
-		parameters: {
-			timestamp: string;
-			[key: string]: string;
-		};
-	}) {
-		const formData = new FormData();
-
-		formData.set('file', blob);
-
-		for (const [key, value] of Object.entries(parameters)) {
-			formData.set(key, value);
-		}
-
-		const response = await fetch(`https://api.cloudinary.com/v1_1/${this.cloudName}/${resourceType}/upload`, {
-			method: 'POST',
-			body: formData,
-			headers: {
-				// X-Unique-Upload-Id and Content-Range are required by Cloudinary's chunked upload protocol.
-				'X-Unique-Upload-Id': parameters.timestamp,
-				'Content-Range': `bytes ${bytesOffset}-${bytesOffset + blob.size - 1}/${bytesTotal}`,
-			},
-		});
-
-		if (response.status >= 400) {
-			const responseData = (await response.json()) as { error?: { message?: string } };
-			throw new Error(responseData?.error?.message ?? 'Unknown');
+			await send(lastPart, true);
+		} catch (error) {
+			content.destroy();
+			throw this.failure('upload', filepath, error);
 		}
 	}
 

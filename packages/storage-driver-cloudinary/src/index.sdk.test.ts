@@ -1,7 +1,7 @@
 import { v2 } from 'cloudinary';
 import type { ClientRequest, IncomingMessage, RequestOptions } from 'node:http';
 import https from 'node:https';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { ReadableStream } from 'node:stream/web';
 import type { Response } from 'undici';
 import { fetch } from 'undici';
@@ -32,7 +32,9 @@ type Exchange = { options: RequestOptions; body: string };
 const location = { cloudName: 'location-cloud', apiKey: '111122223333444', apiSecret: 'location-secret-value' };
 
 let exchanges: Exchange[];
-let reply: (exchange: Exchange) => { status: number; body: unknown };
+type Reply = { status: number; body: unknown };
+
+let reply: (exchange: Exchange) => Reply | Promise<Reply>;
 
 function installTransport() {
 	vi.spyOn(https, 'request').mockImplementation(((
@@ -50,12 +52,13 @@ function installTransport() {
 			const exchange = { options, body: Buffer.concat(chunks).toString('latin1') };
 			exchanges.push(exchange);
 
-			const { status, body } = reply(exchange);
-			const response = new PassThrough() as PassThrough & { statusCode: number; headers: Record<string, string> };
-			response.statusCode = status;
-			response.headers = {};
-			callback(response as unknown as IncomingMessage);
-			response.end(JSON.stringify(body));
+			void Promise.resolve(reply(exchange)).then(({ status, body }) => {
+				const response = new PassThrough() as PassThrough & { statusCode: number; headers: Record<string, string> };
+				response.statusCode = status;
+				response.headers = {};
+				callback(response as unknown as IncomingMessage);
+				response.end(JSON.stringify(body));
+			});
 		});
 
 		return request as unknown as ClientRequest;
@@ -184,6 +187,90 @@ describe('Global delivery settings in CLOUDINARY_URL', () => {
 
 		expect(await readUrl()).toBe(baseline);
 		expect(baseline).toMatch(/^https:\/\/res\.cloudinary\.com\/location-cloud\/image\/upload\/s--[\w-]{8}--\/photo$/);
+	});
+});
+
+describe('Uploads through the real SDK', () => {
+	const megabytes = (count: number) => Array.from({ length: count }, () => Buffer.alloc(1_000_000, 0x61));
+
+	test('send each part with one upload ID, its byte range, a filename, and a content type', async () => {
+		await new DriverCloudinary({ ...location, accessMode: 'public' }).write('a.txt', Readable.from(megabytes(11)));
+
+		expect(exchanges).toHaveLength(2);
+
+		const headers = exchanges.map((exchange) => exchange.options.headers as Record<string, string>);
+
+		expect(headers[0]!['X-Unique-Upload-Id']).toMatch(/^[0-9a-f-]{36}$/);
+		expect(headers[1]!['X-Unique-Upload-Id']).toBe(headers[0]!['X-Unique-Upload-Id']);
+
+		expect(headers.map((header) => header['Content-Range'])).toStrictEqual([
+			'bytes 0-5499999/-1',
+			'bytes 5500000-10999999/11000000',
+		]);
+
+		for (const exchange of exchanges) {
+			expect(exchange.options.path).toBe('/v1_1/location-cloud/raw/upload');
+			expect(exchange.body).toContain('filename="file"');
+			expect(exchange.body).toContain('Content-Type: application/octet-stream');
+			expect(exchange.body).not.toContain('undefined');
+			expect(Object.values(exchange.options.headers as Record<string, unknown>)).not.toContain('undefined');
+		}
+	});
+
+	test('send access_mode only when it is configured', async () => {
+		await new DriverCloudinary({ ...location }).write('a.txt', Readable.from(['small']));
+		await new DriverCloudinary({ ...location, accessMode: 'authenticated' }).write('b.txt', Readable.from(['small']));
+
+		expect(exchanges[0]!.body).not.toContain('name="access_mode"');
+		expect(exchanges[1]!.body).toMatch(/name="access_mode"\r\n\r\nauthenticated/);
+	});
+
+	test('send no further part of one large chunk after the source is destroyed', async () => {
+		let release!: () => void;
+
+		reply = () =>
+			new Promise((resolve) => {
+				release = () => resolve({ status: 200, body: { done: false } });
+			});
+
+		const content = new PassThrough();
+
+		const writing = new DriverCloudinary({ ...location, accessMode: 'public' })
+			.write('a.txt', content)
+			.catch((err: Error) => err);
+
+		content.write(Buffer.alloc(12_600_000, 0x61));
+
+		await vi.waitFor(() => expect(exchanges).toHaveLength(1));
+
+		content.destroy();
+		release();
+
+		expect(await writing).toBeInstanceOf(Error);
+		expect(exchanges).toHaveLength(1);
+	});
+
+	test('send nothing more after the source is destroyed with a part pending', async () => {
+		let release!: () => void;
+
+		reply = () =>
+			new Promise((resolve) => {
+				release = () => resolve({ status: 200, body: { done: false } });
+			});
+
+		const content = Readable.from(megabytes(20), { highWaterMark: 1 });
+
+		const writing = new DriverCloudinary({ ...location, accessMode: 'public' })
+			.write('a.txt', content)
+			.catch((err: Error) => err);
+
+		await vi.waitFor(() => expect(exchanges).toHaveLength(1));
+
+		content.destroy();
+		release();
+
+		expect(await writing).toBeInstanceOf(Error);
+		expect(exchanges).toHaveLength(1);
 	});
 });
 

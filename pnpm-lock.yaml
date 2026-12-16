@@ -1143,9 +1143,6 @@ importers:
       cloudinary:
         specifier: 2.12.0
         version: 2.12.0
-      p-queue:
-        specifier: 7.3.4
-        version: 7.3.4
       undici:
         specifier: 6.29.1
         version: 6.29.1

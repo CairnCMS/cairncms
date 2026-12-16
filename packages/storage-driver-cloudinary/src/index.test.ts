@@ -13,15 +13,13 @@ import {
 	randText,
 	randWord,
 } from '@ngneat/falso';
-import { Blob } from 'node:buffer';
-import type { Hash } from 'node:crypto';
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { ParsedPath } from 'node:path';
 import { extname, join, parse } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { ReadableStream } from 'node:stream/web';
 import type { Response } from 'undici';
-import { fetch, FormData } from 'undici';
+import { fetch } from 'undici';
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from './constants.js';
@@ -37,7 +35,7 @@ vi.mock('undici');
 const cloudinary = vi.hoisted(() => ({
 	config: vi.fn(),
 	url: vi.fn(),
-	uploader: { explicit: vi.fn(), rename: vi.fn(), destroy: vi.fn() },
+	uploader: { explicit: vi.fn(), rename: vi.fn(), destroy: vi.fn(), upload: vi.fn() },
 }));
 
 vi.mock('cloudinary', () => ({ v2: cloudinary }));
@@ -70,10 +68,7 @@ let sample: {
 		dest: string;
 	};
 	signedUrl: string;
-	fullSignature: string;
 	basicAuth: string;
-	timestamp: string;
-	formUrlEncoded: string;
 };
 
 let driver: DriverCloudinary;
@@ -113,10 +108,7 @@ beforeEach(() => {
 			dest: randUnique() + randFilePath(),
 		},
 		signedUrl: `https://res.cloudinary.com/${randWord()}/${randUnique()}`,
-		fullSignature: randSha(),
 		basicAuth: `Basic ${randSha()}`,
-		timestamp: String(randPastDate().getTime()),
-		formUrlEncoded: randAlphaNumeric({ length: 30 }).join(''),
 	};
 
 	driver = new DriverCloudinary({
@@ -144,9 +136,6 @@ beforeEach(() => {
 
 	driver['getResourceType'] = vi.fn().mockReturnValue(sample.resourceType);
 	driver['getBasicAuth'] = vi.fn().mockReturnValue(sample.basicAuth);
-	driver['getFullSignature'] = vi.fn().mockReturnValue(sample.fullSignature);
-	driver['getTimestamp'] = vi.fn().mockReturnValue(sample.timestamp);
-	driver['toFormUrlEncoded'] = vi.fn().mockReturnValue(sample.formUrlEncoded);
 
 	cloudinary.config.mockReturnValue({});
 });
@@ -215,137 +204,6 @@ describe('#fullPath', () => {
 		expect(join).toHaveBeenCalledWith(sample.config.root, sample.path.input);
 		expect(normalizePath).toHaveBeenCalledWith(sample.path.inputFull, { removeLeading: true });
 		expect(result).toBe(sample.path.inputFull);
-	});
-});
-
-describe('#toFormUrlEncoded', () => {
-	let mockProps: [string, string, string];
-	let mockValues: [string, string, string];
-
-	beforeEach(() => {
-		driver = new DriverCloudinary({
-			apiKey: sample.config.apiKey,
-			apiSecret: sample.config.apiSecret,
-			cloudName: sample.config.cloudName,
-			accessMode: sample.config.accessMode,
-		});
-
-		mockProps = Array.from(Array(3), () => randAlphaNumeric({ length: randNumber({ min: 2, max: 15 }) }).join('')) as [
-			string,
-			string,
-			string
-		];
-
-		mockValues = randWord({ length: 3 }) as [string, string, string];
-	});
-
-	test('Parses plain object of strings', () => {
-		const result = driver['toFormUrlEncoded']({
-			[mockProps[0]]: mockValues[0],
-			[mockProps[1]]: mockValues[1],
-			[mockProps[2]]: mockValues[2],
-		});
-
-		// The order isn't guaranteed
-		expect(result).toContain(`${mockProps[0]}=${mockValues[0]}`);
-		expect(result).toContain(`${mockProps[1]}=${mockValues[1]}`);
-		expect(result).toContain(`${mockProps[2]}=${mockValues[2]}`);
-	});
-
-	test('Optionally sorts the properties alphabetically', () => {
-		// Expected order should be 2-0-1
-		mockProps[0] = `b_${mockProps[0]}`;
-		mockProps[1] = `c_${mockProps[1]}`;
-		mockProps[2] = `a_${mockProps[2]}`;
-
-		expect(
-			driver['toFormUrlEncoded'](
-				{
-					[mockProps[0]]: mockValues[0],
-					[mockProps[1]]: mockValues[1],
-					[mockProps[2]]: mockValues[2],
-				},
-				{ sort: true }
-			)
-		).toBe(`${mockProps[2]}=${mockValues[2]}&${mockProps[0]}=${mockValues[0]}&${mockProps[1]}=${mockValues[1]}`);
-	});
-});
-
-describe('#getFullSignature', () => {
-	let mockPayload: Record<string, string>;
-
-	let mockCreateHash: {
-		update: Mock;
-		digest: Mock;
-	};
-
-	beforeEach(() => {
-		driver = new DriverCloudinary({
-			apiKey: sample.config.apiKey,
-			apiSecret: sample.config.apiSecret,
-			cloudName: sample.config.cloudName,
-			accessMode: sample.config.accessMode,
-		});
-
-		mockCreateHash = {
-			update: vi.fn().mockReturnThis(),
-			digest: vi.fn().mockReturnThis(),
-		};
-
-		vi.mocked(createHash).mockReturnValue(mockCreateHash as unknown as Hash);
-
-		driver['toFormUrlEncoded'] = vi.fn();
-
-		const randLength = randNumber({ min: 1, max: 10 });
-
-		const props = randWord({ length: randLength });
-		const values = randWord({ length: randLength });
-
-		mockPayload = Object.fromEntries(props.map((key, index) => [key, values[index]!]));
-	});
-
-	test('Ignores Cloudinary denylist of keys', () => {
-		const payload = {
-			...mockPayload,
-
-			// Ignored properties:
-			file: randText(),
-			cloud_name: randCloudName(),
-			resource_type: randWord(),
-			api_key: randAlphaNumeric({ length: 15 }).join(''),
-		};
-
-		driver['getFullSignature'](payload);
-
-		expect(driver['toFormUrlEncoded']).toHaveBeenCalledWith(mockPayload, { sort: true });
-	});
-
-	test('Creates sha256 hash', () => {
-		driver['getFullSignature'](mockPayload);
-		expect(createHash).toHaveBeenCalledWith('sha256');
-	});
-
-	test('Updates sha256 hash with signature payload + api secret', () => {
-		const mockFormUrlEncoded = randWord();
-		vi.mocked(driver['toFormUrlEncoded']).mockReturnValue(mockFormUrlEncoded);
-
-		driver['getFullSignature'](mockPayload);
-
-		expect(mockCreateHash.update).toHaveBeenCalledWith(mockFormUrlEncoded + sample.config.apiSecret);
-	});
-
-	test('Digests hash as hex', () => {
-		driver['getFullSignature'](mockPayload);
-		expect(mockCreateHash.digest).toHaveBeenCalledWith('hex');
-	});
-
-	test('Returns digested hash', () => {
-		const mockHash = randSha();
-		mockCreateHash.digest.mockReturnValue(mockHash);
-
-		const hash = driver['getFullSignature'](mockPayload);
-
-		expect(hash).toBe(mockHash);
 	});
 });
 
@@ -504,27 +362,6 @@ describe('#failure', () => {
 		const reason = error.message.split(': ').slice(1).join(': ');
 
 		expect(reason).toBe(`${'x'.repeat(1024)}...`);
-	});
-});
-
-describe('#getTimestamp', () => {
-	let mockDate: Date;
-
-	beforeEach(() => {
-		driver = new DriverCloudinary({
-			apiKey: sample.config.apiKey,
-			apiSecret: sample.config.apiSecret,
-			cloudName: sample.config.cloudName,
-			accessMode: sample.config.accessMode,
-		});
-
-		mockDate = randPastDate();
-		vi.useFakeTimers();
-		vi.setSystemTime(mockDate);
-	});
-
-	test('Returns unix timestamp for current time', () => {
-		expect(driver['getTimestamp']()).toBe(String(mockDate.getTime()));
 	});
 });
 
@@ -857,274 +694,279 @@ describe('#copy', () => {
 });
 
 describe('#write', () => {
-	let stream: Readable;
-	let chunks: string[];
+	const pattern = (size: number, seed: number) => Buffer.alloc(size, seed % 256);
 
-	beforeEach(async () => {
-		chunks = randUnique({ length: randNumber({ min: 1, max: 10 }) });
+	const uploadedBytes = () => Buffer.concat(cloudinary.uploader.upload.mock.calls.map(([part]) => part as Buffer));
 
-		async function* generate() {
-			for (const chunk of chunks) {
+	function megabytes(count: number) {
+		return Array.from({ length: count }, (_value, index) => pattern(1_000_000, index));
+	}
+
+	beforeEach(() => {
+		vi.mocked(randomUUID).mockReturnValue('upload-one-0000-0000-000000000000');
+		cloudinary.uploader.upload.mockResolvedValue({});
+	});
+
+	test('Uploads a file that fits in one part as a single plain request', async () => {
+		await driver.write(sample.path.input, Readable.from([Buffer.from('small file')]));
+
+		expect(cloudinary.uploader.upload).toHaveBeenCalledOnce();
+
+		expect(cloudinary.uploader.upload).toHaveBeenCalledWith(Buffer.from('small file'), {
+			...driver['requestOptions'](sample.resourceType),
+			public_id: sample.publicId.input,
+			access_mode: sample.config.accessMode,
+		});
+	});
+
+	test('Uploads string chunks as their bytes', async () => {
+		await driver.write(sample.path.input, Readable.from(['check', ' probe']));
+
+		expect(cloudinary.uploader.upload.mock.calls[0]![0]).toStrictEqual(Buffer.from('check probe'));
+	});
+
+	test('Leaves access_mode out when none is configured', async () => {
+		driver['accessMode'] = undefined;
+
+		await driver.write(sample.path.input, Readable.from([Buffer.from('small file')]));
+
+		expect(cloudinary.uploader.upload.mock.calls[0]![1]).not.toHaveProperty('access_mode');
+	});
+
+	test('Sends an exact multiple of the part size as full parts, with no empty part', async () => {
+		const chunks = [pattern(3_000_000, 1), pattern(3_000_000, 2), pattern(3_000_000, 3), pattern(2_000_000, 4)];
+
+		await driver.write(sample.path.input, Readable.from(chunks));
+
+		const calls = cloudinary.uploader.upload.mock.calls;
+
+		expect(calls).toHaveLength(2);
+
+		expect(calls[0]![1]).toMatchObject({
+			x_unique_upload_id: 'upload-one-0000-0000-000000000000',
+			content_range: 'bytes 0-5499999/-1',
+		});
+
+		expect(calls[1]![1]).toMatchObject({
+			x_unique_upload_id: 'upload-one-0000-0000-000000000000',
+			content_range: 'bytes 5500000-10999999/11000000',
+		});
+
+		expect(uploadedBytes().equals(Buffer.concat(chunks))).toBe(true);
+	});
+
+	test('Sends 12 MB in three parts, in order', async () => {
+		const chunks = megabytes(12);
+
+		await driver.write(sample.path.input, Readable.from(chunks));
+
+		const ranges = cloudinary.uploader.upload.mock.calls.map(([, options]) => options.content_range);
+
+		expect(ranges).toStrictEqual([
+			'bytes 0-5499999/-1',
+			'bytes 5500000-10999999/-1',
+			'bytes 11000000-11999999/12000000',
+		]);
+
+		expect(uploadedBytes().equals(Buffer.concat(chunks))).toBe(true);
+	});
+
+	test('Gives each upload its own upload ID', async () => {
+		vi.mocked(randomUUID)
+			.mockReturnValueOnce('upload-one-0000-0000-000000000000')
+			.mockReturnValueOnce('upload-two-0000-0000-000000000000');
+
+		await driver.write(sample.path.input, Readable.from(megabytes(6)));
+		await driver.write(sample.path.input, Readable.from(megabytes(6)));
+
+		const ids = cloudinary.uploader.upload.mock.calls.map(([, options]) => options.x_unique_upload_id);
+
+		expect(ids).toStrictEqual([
+			'upload-one-0000-0000-000000000000',
+			'upload-one-0000-0000-000000000000',
+			'upload-two-0000-0000-000000000000',
+			'upload-two-0000-0000-000000000000',
+		]);
+	});
+
+	test('Stops reading the source while a part is pending', async () => {
+		let reads = 0;
+
+		async function* source() {
+			for (const chunk of megabytes(20)) {
+				reads++;
 				yield chunk;
 			}
 		}
 
-		stream = Readable.from(generate());
+		let release!: () => void;
 
-		driver['uploadChunk'] = vi.fn();
-	});
-
-	test('Gets full path for input', async () => {
-		await driver.write(sample.path.input, stream);
-
-		expect(driver['fullPath']).toHaveBeenCalledWith(sample.path.input);
-	});
-
-	test('Gets resource type for full path', async () => {
-		await driver.write(sample.path.input, stream);
-
-		expect(driver['getResourceType']).toHaveBeenCalledWith(sample.path.inputFull);
-	});
-
-	test('Constructs signature from correct upload parameters', async () => {
-		await driver.write(sample.path.input, stream);
-
-		expect(driver['getFullSignature']).toHaveBeenCalledWith({
-			timestamp: sample.timestamp,
-			api_key: sample.config.apiKey,
-			type: 'upload',
-			access_mode: sample.config.accessMode,
-			public_id: sample.publicId.input,
-		});
-	});
-
-	test('Queues upload once stream has buffered', async () => {
-		await driver.write(sample.path.input, stream);
-
-		expect(driver['uploadChunk']).toHaveBeenCalledOnce();
-
-		expect(driver['uploadChunk']).toHaveBeenCalledWith({
-			resourceType: sample.resourceType,
-			blob: new Blob(chunks),
-			bytesOffset: 0,
-			bytesTotal: new Blob(chunks).size,
-			parameters: {
-				timestamp: sample.timestamp,
-				access_mode: sample.config.accessMode,
-				api_key: sample.config.apiKey,
-				public_id: sample.publicId.input,
-				signature: sample.fullSignature,
-				type: 'upload',
-			},
-		});
-	});
-
-	test('Queues chunk upload each time chunks add up to at least 5.5MB of data', async () => {
-		const chunk1 = Buffer.alloc(3e6).toString(); // nothing happens yet
-		const chunk2 = Buffer.alloc(3e6).toString(); // adds up to 6MB together with chunk1, so sent as chunk
-		const chunk3 = Buffer.alloc(1e6).toString(); // sent as separate final request
-
-		chunks = [chunk1, chunk2, chunk3];
-
-		await driver.write(sample.path.input, stream);
-
-		expect(driver['uploadChunk']).toHaveBeenCalledTimes(2);
-
-		expect(driver['uploadChunk']).toHaveBeenCalledWith({
-			resourceType: sample.resourceType,
-			blob: new Blob([chunk1, chunk2]),
-			bytesOffset: 0,
-			bytesTotal: -1,
-			parameters: {
-				timestamp: sample.timestamp,
-				access_mode: sample.config.accessMode,
-				api_key: sample.config.apiKey,
-				public_id: sample.publicId.input,
-				signature: sample.fullSignature,
-				type: 'upload',
-			},
-		});
-	});
-
-	test('Sends final chunk with total size information', async () => {
-		const chunk1 = Buffer.alloc(3e6).toString(); // nothing happens yet
-		const chunk2 = Buffer.alloc(3e6).toString(); // adds up to 6MB together with chunk1, so sent as chunk
-		const chunk3 = Buffer.alloc(1e6).toString(); // sent as separate final request
-
-		chunks = [chunk1, chunk2, chunk3];
-
-		await driver.write(sample.path.input, stream);
-
-		expect(driver['uploadChunk']).toHaveBeenCalledTimes(2);
-
-		expect(driver['uploadChunk']).toHaveBeenCalledWith({
-			resourceType: sample.resourceType,
-			blob: new Blob([chunk3]),
-			bytesOffset: 6e6,
-			bytesTotal: 7e6,
-			parameters: {
-				timestamp: sample.timestamp,
-				access_mode: sample.config.accessMode,
-				api_key: sample.config.apiKey,
-				public_id: sample.publicId.input,
-				signature: sample.fullSignature,
-				type: 'upload',
-			},
-		});
-	});
-
-	test('Throws error if one of the chunks failed to upload', async () => {
-		const chunk1 = Buffer.alloc(3e6).toString(); // nothing happens yet
-		const chunk2 = Buffer.alloc(3e6).toString(); // adds up to 6MB together with chunk1, so sent as chunk
-		const chunk3 = Buffer.alloc(1e6).toString(); // sent as separate final request
-
-		chunks = [chunk1, chunk2, chunk3];
-
-		const mockErrorMessage = randText();
-		vi.mocked(driver['uploadChunk']).mockRejectedValueOnce(new Error(mockErrorMessage));
-		vi.mocked(driver['uploadChunk']).mockResolvedValueOnce();
-
-		try {
-			await driver.write(sample.path.input, stream);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`Can't upload file "${sample.path.input}": ${mockErrorMessage}`);
-		}
-	});
-
-	test('Throws error if last chunk failed to upload', async () => {
-		const chunk1 = Buffer.alloc(3e6).toString(); // nothing happens yet
-		const chunk2 = Buffer.alloc(3e6).toString(); // adds up to 6MB together with chunk1, so sent as chunk
-		const chunk3 = Buffer.alloc(1e6).toString(); // sent as separate final request
-
-		chunks = [chunk1, chunk2, chunk3];
-
-		const mockErrorMessage = randText();
-		vi.mocked(driver['uploadChunk']).mockResolvedValueOnce();
-		vi.mocked(driver['uploadChunk']).mockRejectedValueOnce(new Error(mockErrorMessage));
-
-		try {
-			await driver.write(sample.path.input, stream);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`Can't upload file "${sample.path.input}": ${mockErrorMessage}`);
-		}
-	});
-});
-
-describe('#uploadChunk', () => {
-	let mockResponse: { json: Mock; status: number };
-
-	let mockResponseBody: {
-		error?: { message?: string };
-	};
-
-	let mockFormData: {
-		set: Mock;
-	};
-
-	let input: Parameters<(typeof driver)['uploadChunk']>[0];
-
-	beforeEach(() => {
-		mockResponseBody = {};
-
-		mockResponse = {
-			json: vi.fn().mockResolvedValue(mockResponseBody),
-			status: 200,
-		};
-
-		mockFormData = {
-			set: vi.fn(),
-		};
-
-		input = {
-			resourceType: sample.resourceType,
-			blob: { size: randNumber({ min: 0, max: 1500 }) } as Blob,
-			bytesOffset: randNumber({ min: 0, max: 500 }),
-			bytesTotal: randNumber(),
-			parameters: {
-				timestamp: sample.timestamp,
-			},
-		};
-
-		vi.mocked(fetch).mockResolvedValue(mockResponse as unknown as Response);
-
-		vi.mocked(FormData).mockImplementation(function () {
-			return mockFormData as unknown as FormData;
-		});
-	});
-
-	test('Creates FormData object', async () => {
-		await driver['uploadChunk'](input);
-
-		expect(FormData).toHaveBeenCalledOnce();
-		expect(FormData).toHaveBeenCalledWith();
-	});
-
-	test('Saves all passed parameters to form data', async () => {
-		const keys = randUnique({ length: randNumber({ min: 1, max: 10 }) });
-		const values = randUnique({ length: randNumber({ min: 1, max: 10 }) });
-
-		keys.forEach((key, index) => {
-			input.parameters[key] = values[index]!;
-		});
-
-		await driver['uploadChunk'](input);
-
-		keys.forEach((key, index) => {
-			expect(mockFormData.set).toHaveBeenCalledWith(key, values[index]!);
-		});
-	});
-
-	test('Calls fetch with formData an range header', async () => {
-		await driver['uploadChunk'](input);
-
-		expect(fetch).toHaveBeenCalledWith(
-			`https://api.cloudinary.com/v1_1/${sample.config.cloudName}/${sample.resourceType}/upload`,
-			{
-				method: 'POST',
-				body: mockFormData,
-				headers: {
-					'X-Unique-Upload-Id': sample.timestamp,
-					'Content-Range': `bytes ${input.bytesOffset}-${input.bytesOffset + input.blob.size - 1}/${input.bytesTotal}`,
-				},
-			}
+		cloudinary.uploader.upload.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () => resolve({});
+				})
 		);
+
+		const writing = driver.write(sample.path.input, Readable.from(source(), { highWaterMark: 1 }));
+
+		await vi.waitFor(() => expect(cloudinary.uploader.upload).toHaveBeenCalledOnce());
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(reads).toBeLessThanOrEqual(8);
+
+		release();
+		await writing;
+
+		expect(reads).toBe(20);
 	});
 
-	test('Throws an error when the response statusCode is >=400', async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
+	test('Settles only after the last reply', async () => {
+		let release!: () => void;
+		let settled = false;
 
-		try {
-			await driver['uploadChunk'](input);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe('Unknown');
-		}
+		cloudinary.uploader.upload.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () => resolve({});
+				})
+		);
+
+		const writing = driver.write(sample.path.input, Readable.from([Buffer.from('small file')])).then(() => {
+			settled = true;
+		});
+
+		await vi.waitFor(() => expect(cloudinary.uploader.upload).toHaveBeenCalledOnce());
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(settled).toBe(false);
+
+		release();
+		await writing;
+
+		expect(settled).toBe(true);
 	});
 
-	test('Defaults to Unknown if Cloudinary API response error message is not known', async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
-		mockResponseBody.error = {};
+	test('Stops at a rejected first part and destroys the source', async () => {
+		cloudinary.uploader.upload.mockRejectedValueOnce({ message: 'Invalid Signature', http_code: 401 });
 
-		try {
-			await driver['uploadChunk'](input);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe('Unknown');
-		}
+		const content = Readable.from(megabytes(12), { highWaterMark: 1 });
+		const error = await driver.write(sample.path.input, content).catch((err: Error) => err);
+
+		expect((error as Error).message).toBe(
+			`Can't upload "${sample.path.input}" in Cloudinary (HTTP 401): Invalid Signature`
+		);
+
+		expect(cloudinary.uploader.upload).toHaveBeenCalledOnce();
+		expect(content.destroyed).toBe(true);
 	});
 
-	test('Sets error message to Cloudinary return message', async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
-		mockResponseBody.error = { message: randWord() };
+	test('Rejects when the last part is rejected', async () => {
+		cloudinary.uploader.upload
+			.mockResolvedValueOnce({})
+			.mockRejectedValueOnce({ message: 'Rate limited', http_code: 420 });
 
-		try {
-			await driver['uploadChunk'](input);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(mockResponseBody.error.message);
+		const error = await driver.write(sample.path.input, Readable.from(megabytes(11))).catch((err: Error) => err);
+
+		expect((error as Error).message).toBe(`Can't upload "${sample.path.input}" in Cloudinary (HTTP 420): Rate limited`);
+		expect(cloudinary.uploader.upload).toHaveBeenCalledTimes(2);
+	});
+
+	test('Rejects on a source error without another request', async () => {
+		async function* source() {
+			yield pattern(6_000_000, 1);
+			throw new Error('source broke');
 		}
+
+		const error = await driver.write(sample.path.input, Readable.from(source())).catch((err: Error) => err);
+
+		expect((error as Error).message).toBe(`Can't upload "${sample.path.input}" in Cloudinary: source broke`);
+		expect(cloudinary.uploader.upload.mock.calls.length).toBeLessThanOrEqual(1);
+	});
+
+	test('Slices one large chunk into parts without copying it', async () => {
+		const source = Buffer.alloc(12_600_000);
+
+		for (let index = 0; index < source.length; index++) source[index] = index % 251;
+
+		await driver.write(sample.path.input, Readable.from([source]));
+
+		const parts = cloudinary.uploader.upload.mock.calls.map(([part]) => part as Buffer);
+
+		expect(parts.map((part) => part.length)).toStrictEqual([5_500_000, 5_500_000, 1_600_000]);
+		expect(parts.every((part) => part.buffer === source.buffer)).toBe(true);
+		expect(uploadedBytes().equals(source)).toBe(true);
+	});
+
+	test('Copies only the bytes of a part that spans chunks', async () => {
+		const chunks = [pattern(4_000_000, 1), pattern(4_000_000, 2), pattern(4_000_000, 3)];
+
+		await driver.write(sample.path.input, Readable.from(chunks));
+
+		const parts = cloudinary.uploader.upload.mock.calls.map(([part]) => part as Buffer);
+
+		expect(parts.map((part) => part.length)).toStrictEqual([5_500_000, 5_500_000, 1_000_000]);
+		expect(parts.map((part) => part.buffer.byteLength)).toStrictEqual([5_500_000, 5_500_000, 4_000_000]);
+		expect(uploadedBytes().equals(Buffer.concat(chunks))).toBe(true);
+	});
+
+	test.each([
+		['destroyed', undefined, 'The upload source closed before it ended.'],
+		['errored', new Error('source broke'), 'source broke'],
+	])('Sends no further part of a large chunk once the source is %s', async (_state, cause, message) => {
+		let release!: () => void;
+
+		cloudinary.uploader.upload.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () => resolve({});
+				})
+		);
+
+		const content = new PassThrough();
+		const writing = driver.write(sample.path.input, content).catch((err: Error) => err);
+
+		content.write(Buffer.alloc(12_600_000, 1));
+
+		await vi.waitFor(() => expect(cloudinary.uploader.upload).toHaveBeenCalledOnce());
+
+		content.destroy(cause);
+		release();
+
+		expect(((await writing) as Error).message).toBe(`Can't upload "${sample.path.input}" in Cloudinary: ${message}`);
+		expect(cloudinary.uploader.upload).toHaveBeenCalledOnce();
+	});
+
+	test('Sends nothing more after the source is destroyed with a part pending', async () => {
+		let release!: () => void;
+
+		cloudinary.uploader.upload.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () => resolve({});
+				})
+		);
+
+		const content = Readable.from(megabytes(20), { highWaterMark: 1 });
+		const writing = driver.write(sample.path.input, content).catch((err: Error) => err);
+
+		await vi.waitFor(() => expect(cloudinary.uploader.upload).toHaveBeenCalledOnce());
+
+		content.destroy();
+		release();
+
+		expect(await writing).toBeInstanceOf(Error);
+		expect(cloudinary.uploader.upload).toHaveBeenCalledOnce();
+	});
+
+	test('Rejects without reading the source when the SDK environment is unusable', async () => {
+		cloudinary.config.mockReturnValue({ oauth_token: 'token-from-the-environment' });
+
+		const content = Readable.from([Buffer.from('small file')]);
+
+		await expect(driver.write(sample.path.input, content)).rejects.toThrow('"oauth_token"');
+		expect(cloudinary.uploader.upload).not.toHaveBeenCalled();
+		expect(content.destroyed).toBe(true);
 	});
 });
 
