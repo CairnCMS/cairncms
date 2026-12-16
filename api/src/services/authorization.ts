@@ -645,6 +645,7 @@ export class AuthorizationService {
 			)
 		);
 
+		// eslint-disable-next-line @typescript-eslint/only-throw-error -- The error handler reports each error in the array.
 		if (validationErrors.length > 0) throw validationErrors;
 
 		return payloadWithPresets;
