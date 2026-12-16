@@ -38,6 +38,9 @@ export async function translateDatabaseError(error: SQLError, action?: 'delete')
 		case 'mssql':
 			defaultError = await mssql(error);
 			break;
+		case 'redshift':
+			defaultError = error;
+			break;
 	}
 
 	const hookError = await emitter.emitFilter(
