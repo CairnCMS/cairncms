@@ -1,4 +1,4 @@
-import { normalizePath } from '@cairncms/utils';
+import { normalizePath, safeLogFragment } from '@cairncms/utils';
 import {
 	rand,
 	randAlphaNumeric,
@@ -34,6 +34,14 @@ vi.mock('node:path');
 vi.mock('node:crypto');
 vi.mock('undici');
 
+const cloudinary = vi.hoisted(() => ({
+	config: vi.fn(),
+	url: vi.fn(),
+	uploader: { explicit: vi.fn(), rename: vi.fn(), destroy: vi.fn() },
+}));
+
+vi.mock('cloudinary', () => ({ v2: cloudinary }));
+
 let sample: {
 	config: Required<DriverCloudinaryConfig>;
 	path: {
@@ -61,7 +69,7 @@ let sample: {
 		src: string;
 		dest: string;
 	};
-	parameterSignature: string;
+	signedUrl: string;
 	fullSignature: string;
 	basicAuth: string;
 	timestamp: string;
@@ -104,7 +112,7 @@ beforeEach(() => {
 			src: randUnique() + randFilePath(),
 			dest: randUnique() + randFilePath(),
 		},
-		parameterSignature: `s--${randAlphaNumeric({ length: 8 }).join('')}--`,
+		signedUrl: `https://res.cloudinary.com/${randWord()}/${randUnique()}`,
 		fullSignature: randSha(),
 		basicAuth: `Basic ${randSha()}`,
 		timestamp: String(randPastDate().getTime()),
@@ -135,11 +143,17 @@ beforeEach(() => {
 	});
 
 	driver['getResourceType'] = vi.fn().mockReturnValue(sample.resourceType);
-	driver['getParameterSignature'] = vi.fn().mockReturnValue(sample.parameterSignature);
 	driver['getBasicAuth'] = vi.fn().mockReturnValue(sample.basicAuth);
 	driver['getFullSignature'] = vi.fn().mockReturnValue(sample.fullSignature);
 	driver['getTimestamp'] = vi.fn().mockReturnValue(sample.timestamp);
 	driver['toFormUrlEncoded'] = vi.fn().mockReturnValue(sample.formUrlEncoded);
+
+	cloudinary.config.mockReturnValue({});
+});
+
+beforeEach(async () => {
+	const actualUtils = await vi.importActual<typeof import('@cairncms/utils')>('@cairncms/utils');
+	vi.mocked(safeLogFragment).mockImplementation(actualUtils.safeLogFragment);
 });
 
 afterEach(() => {
@@ -335,49 +349,161 @@ describe('#getFullSignature', () => {
 	});
 });
 
-describe('#getParameterSignature', () => {
-	let mockHash: string;
-	let result: string;
+describe('#cloudinary', () => {
+	test.each(['oauth_token', 'api_proxy', 'cname', 'secure_distribution'])(
+		'Rejects when the SDK holds a global %s, naming the setting but not its value',
+		async (setting) => {
+			cloudinary.config.mockReturnValue({ [setting]: 'value-from-the-environment' });
 
-	let mockCreateHash: {
-		update: Mock;
-		digest: Mock;
-	};
+			const error = await driver['cloudinary']().catch((err: Error) => err);
 
-	beforeEach(() => {
-		driver = new DriverCloudinary({
-			apiKey: sample.config.apiKey,
-			apiSecret: sample.config.apiSecret,
-			cloudName: sample.config.cloudName,
-			accessMode: sample.config.accessMode,
+			expect(error).toBeInstanceOf(Error);
+			expect((error as Error).message).toContain(`"${setting}"`);
+			expect((error as Error).message).not.toContain('value-from-the-environment');
+		}
+	);
+
+	test('Rejects when the SDK holds another upload_prefix', async () => {
+		cloudinary.config.mockReturnValue({ upload_prefix: 'http://elsewhere.example' });
+
+		await expect(driver['cloudinary']()).rejects.toThrow('"upload_prefix"');
+	});
+
+	test('Accepts settings each call overrides', async () => {
+		cloudinary.config.mockReturnValue({
+			upload_prefix: 'https://api.cloudinary.com',
+			private_cdn: true,
+			cloud_name: 'another-cloud',
+			api_key: 'another-key',
 		});
 
-		mockHash = randSha();
-
-		mockCreateHash = {
-			update: vi.fn().mockReturnThis(),
-			digest: vi.fn().mockReturnValue(mockHash),
-		};
-
-		vi.mocked(createHash).mockReturnValue(mockCreateHash as unknown as Hash);
-
-		result = driver['getParameterSignature'](sample.path.input);
+		await expect(driver['cloudinary']()).resolves.toBe(cloudinary);
 	});
 
-	test('Creates sha256 hash', () => {
-		expect(createHash).toHaveBeenCalledWith('sha256');
+	test.each([
+		['cloudName', 'cloud name'],
+		['apiKey', 'API key'],
+		['apiSecret', 'API secret'],
+	] as const)('Rejects before loading the SDK when the %s is missing', async (setting, name) => {
+		const incomplete = new DriverCloudinary({ ...sample.config, root: '', [setting]: '' });
+
+		await expect(incomplete['cloudinary']()).rejects.toThrow(`Cloudinary storage is missing its ${name}.`);
+		expect(cloudinary.config).not.toHaveBeenCalled();
 	});
 
-	test('Updates hash with passed filepath + apiSecret', () => {
-		expect(mockCreateHash.update).toHaveBeenCalledWith(sample.path.input + sample.config.apiSecret);
+	test('Names every missing credential', async () => {
+		const incomplete = new DriverCloudinary({ ...sample.config, apiKey: '', apiSecret: '' });
+
+		await expect(incomplete['cloudinary']()).rejects.toThrow('Cloudinary storage is missing its API key, API secret.');
 	});
 
-	test('Digests hash to base64url', () => {
-		expect(mockCreateHash.digest).toHaveBeenCalledWith('base64url');
+	test('Rejects with a plain message when the SDK fails to load', async () => {
+		driver['sdk'] = Promise.reject(
+			new Error(`Invalid CLOUDINARY_URL protocol for ${sample.config.apiSecret}. URL should begin with 'cloudinary://'`)
+		);
+
+		await expect(driver['cloudinary']()).rejects.toThrow(
+			`Can't load the Cloudinary SDK: Invalid CLOUDINARY_URL protocol for --redact--. URL should begin with 'cloudinary://'`
+		);
 	});
 
-	test('Returns first 8 characters of base64 sha hash wrapped in Cloudinary prefix/suffix', () => {
-		expect(result).toBe(`s--${mockHash.substring(0, 8)}--`);
+	test('Reads the SDK configuration without setting it', async () => {
+		await driver['cloudinary']();
+
+		expect(cloudinary.config).toHaveBeenCalledWith();
+	});
+});
+
+describe('#requestOptions', () => {
+	test('Carries the location credentials, SHA-256, the API host, and no CDN settings', () => {
+		expect(driver['requestOptions']('image')).toStrictEqual({
+			cloud_name: sample.config.cloudName,
+			api_key: sample.config.apiKey,
+			api_secret: sample.config.apiSecret,
+			signature_algorithm: 'sha256',
+			secure: true,
+			upload_prefix: 'https://api.cloudinary.com',
+			private_cdn: false,
+			cdn_subdomain: false,
+			secure_cdn_subdomain: false,
+			shorten: false,
+			use_root_path: false,
+			resource_type: 'image',
+			type: 'upload',
+		});
+	});
+});
+
+describe('#deliveryOptions', () => {
+	test('Sets every URL setting the SDK would otherwise read from its global configuration', () => {
+		expect(driver['deliveryOptions']('video')).toStrictEqual({
+			...driver['requestOptions']('video'),
+			sign_url: true,
+			force_version: false,
+			urlAnalytics: false,
+			auth_token: false,
+			long_url_signature: false,
+			dpr: '',
+			responsive_width: false,
+		});
+	});
+});
+
+describe('#failure', () => {
+	test('Keeps the operation, path, status, and Cloudinary message of a nested SDK error', () => {
+		const error = driver['failure']('delete', 'a.png', {
+			request_options: { auth: `${sample.config.apiKey}:${sample.config.apiSecret}` },
+			error: { message: 'Resource not found - a', http_code: 404 },
+		});
+
+		expect(error.message).toBe(`Can't delete "a.png" in Cloudinary (HTTP 404): Resource not found - a`);
+	});
+
+	test('Reads a flat SDK error', () => {
+		const error = driver['failure']('stat', 'a.png', { message: 'Invalid Signature', http_code: 401 });
+
+		expect(error.message).toBe(`Can't stat "a.png" in Cloudinary (HTTP 401): Invalid Signature`);
+	});
+
+	test('Leaves the status out when there is none', () => {
+		const error = driver['failure']('read', 'a.png', new Error('connection reset'));
+
+		expect(error.message).toBe(`Can't read "a.png" in Cloudinary: connection reset`);
+	});
+
+	test('Drops the request options and keeps no cause', () => {
+		const error = driver['failure']('delete', 'a.png', {
+			request_options: { auth: `${sample.config.apiKey}:${sample.config.apiSecret}` },
+			error: { message: 'Rate limited', http_code: 420 },
+		});
+
+		expect(error.cause).toBeUndefined();
+		expect(JSON.stringify({ ...error, message: error.message })).not.toContain(sample.config.apiSecret);
+		expect(JSON.stringify({ ...error, message: error.message })).not.toContain(sample.config.apiKey);
+	});
+
+	test('Replaces a key or secret that Cloudinary echoes in its message', () => {
+		const error = driver['failure']('read', 'a.png', {
+			error: { message: `Unknown api_key ${sample.config.apiKey} for ${sample.config.apiSecret}`, http_code: 401 },
+		});
+
+		expect(error.message).not.toContain(sample.config.apiKey);
+		expect(error.message).not.toContain(sample.config.apiSecret);
+		expect(error.message).toContain('Unknown api_key --redact-- for --redact--');
+	});
+
+	test('Keeps the message on one line', () => {
+		const error = driver['failure']('read', 'a.png', { error: { message: 'first\nsecond', http_code: 400 } });
+
+		expect(error.message).not.toContain('\n');
+		expect(error.message).toContain('first?second');
+	});
+
+	test('Caps the message at 1,024 characters plus the truncation mark', () => {
+		const error = driver['failure']('read', 'a.png', { error: { message: 'x'.repeat(5000), http_code: 400 } });
+		const reason = error.message.split(': ').slice(1).join(': ');
+
+		expect(reason).toBe(`${'x'.repeat(1024)}...`);
 	});
 });
 
@@ -517,76 +643,103 @@ describe('#read', () => {
 
 		vi.mocked(fetch).mockResolvedValue(mockResponse as Response);
 		vi.spyOn(Readable, 'fromWeb').mockReturnValue(sample.stream);
+		cloudinary.url.mockReturnValue(sample.signedUrl);
+		driver['withoutExtension'] = vi.fn().mockReturnValue(sample.publicId.input);
 	});
 
-	test('Gets resource type for extension of given filepath', async () => {
+	test.each(['image', 'video'] as const)('Signs the %s URL without its extension', async (resourceType) => {
+		driver['getResourceType'] = vi.fn().mockReturnValue(resourceType);
+
 		await driver.read(sample.path.input);
-		expect(driver['getResourceType']).toHaveBeenCalledWith(sample.path.input);
+
+		expect(driver['withoutExtension']).toHaveBeenCalledWith(sample.path.inputFull);
+
+		expect(cloudinary.url).toHaveBeenCalledWith(sample.publicId.input, driver['deliveryOptions'](resourceType));
 	});
 
-	test('Creates signature for full filepath', async () => {
+	test('Signs a raw URL with its extension', async () => {
+		driver['getResourceType'] = vi.fn().mockReturnValue('raw');
+
 		await driver.read(sample.path.input);
 
-		expect(driver['fullPath']).toHaveBeenCalledWith(sample.path.input);
-		expect(driver['getParameterSignature']).toHaveBeenCalledWith(sample.path.inputFull);
+		expect(cloudinary.url).toHaveBeenCalledWith(sample.path.inputFull, driver['deliveryOptions']('raw'));
 	});
 
-	test('Calls fetch with generated URL', async () => {
-		await driver.read(sample.path.input);
+	test('Throws a translated error when the SDK fails to build the URL', async () => {
+		cloudinary.url.mockImplementation(() => {
+			throw new RangeError('Maximum call stack size exceeded');
+		});
 
-		expect(fetch).toHaveBeenCalledWith(
-			`https://res.cloudinary.com/${sample.config.cloudName}/${sample.resourceType}/upload/${sample.parameterSignature}/${sample.path.inputFull}`,
-			{ method: 'GET' }
+		await expect(driver.read(sample.path.input)).rejects.toThrow(
+			`Can't read "${sample.path.input}" in Cloudinary: Maximum call stack size exceeded`
 		);
+
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	test('Fetches the signed URL without following redirects', async () => {
+		await driver.read(sample.path.input);
+
+		expect(fetch).toHaveBeenCalledWith(sample.signedUrl, { method: 'GET', redirect: 'error' });
 	});
 
 	test('Adds optional Range header for start', async () => {
 		await driver.read(sample.path.input, { start: sample.range.start, end: undefined });
 
-		expect(fetch).toHaveBeenCalledWith(
-			`https://res.cloudinary.com/${sample.config.cloudName}/${sample.resourceType}/upload/${sample.parameterSignature}/${sample.path.inputFull}`,
-			{ method: 'GET', headers: { Range: `bytes=${sample.range.start}-` } }
-		);
+		expect(fetch).toHaveBeenCalledWith(sample.signedUrl, {
+			method: 'GET',
+			redirect: 'error',
+			headers: { Range: `bytes=${sample.range.start}-` },
+		});
 	});
 
 	test('Adds optional Range header for end', async () => {
 		await driver.read(sample.path.input, { start: undefined, end: sample.range.end });
 
-		expect(fetch).toHaveBeenCalledWith(
-			`https://res.cloudinary.com/${sample.config.cloudName}/${sample.resourceType}/upload/${sample.parameterSignature}/${sample.path.inputFull}`,
-			{ method: 'GET', headers: { Range: `bytes=-${sample.range.end}` } }
-		);
+		expect(fetch).toHaveBeenCalledWith(sample.signedUrl, {
+			method: 'GET',
+			redirect: 'error',
+			headers: { Range: `bytes=-${sample.range.end}` },
+		});
 	});
 
 	test('Adds optional Range header for start and end', async () => {
 		await driver.read(sample.path.input, sample.range);
 
-		expect(fetch).toHaveBeenCalledWith(
-			`https://res.cloudinary.com/${sample.config.cloudName}/${sample.resourceType}/upload/${sample.parameterSignature}/${sample.path.inputFull}`,
-			{ method: 'GET', headers: { Range: `bytes=${sample.range.start}-${sample.range.end}` } }
-		);
+		expect(fetch).toHaveBeenCalledWith(sample.signedUrl, {
+			method: 'GET',
+			redirect: 'error',
+			headers: { Range: `bytes=${sample.range.start}-${sample.range.end}` },
+		});
 	});
 
 	test('Throws error when response has status >= 400', async () => {
 		mockResponse.status = randNumber({ min: 400, max: 599 });
 
-		try {
-			await driver.read(sample.path.input);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`No stream returned for file "${sample.path.input}"`);
-		}
+		await expect(driver.read(sample.path.input)).rejects.toThrow(
+			`Can't read "${sample.path.input}" in Cloudinary (HTTP ${mockResponse.status})`
+		);
 	});
 
 	test('Throws error when response has no readable body', async () => {
 		mockResponse.body = null;
 
-		try {
-			await driver.read(sample.path.input);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`No stream returned for file "${sample.path.input}"`);
-		}
+		await expect(driver.read(sample.path.input)).rejects.toThrow(`Can't read "${sample.path.input}" in Cloudinary`);
+	});
+
+	test('Throws a translated error when the request fails', async () => {
+		vi.mocked(fetch).mockRejectedValue(new Error('connection reset'));
+
+		await expect(driver.read(sample.path.input)).rejects.toThrow(
+			`Can't read "${sample.path.input}" in Cloudinary: connection reset`
+		);
+	});
+
+	test('Rejects without a request when the SDK environment is unusable', async () => {
+		cloudinary.config.mockReturnValue({ oauth_token: 'token-from-the-environment' });
+
+		await expect(driver.read(sample.path.input)).rejects.toThrow('"oauth_token"');
+		expect(fetch).not.toHaveBeenCalled();
 	});
 
 	test('Returns readable stream from web stream', async () => {
@@ -597,89 +750,35 @@ describe('#read', () => {
 });
 
 describe('#stat', () => {
-	let mockResponse: { json: Mock; status: number };
-
-	let mockResponseBody: {
-		bytes: number;
-		created_at: string;
-	};
-
 	beforeEach(() => {
-		mockResponseBody = {
+		cloudinary.uploader.explicit.mockResolvedValue({
 			bytes: sample.file.size,
 			created_at: sample.file.modified.toISOString(),
-		};
-
-		mockResponse = {
-			json: vi.fn().mockResolvedValue(mockResponseBody),
-			status: 200,
-		};
-
-		vi.mocked(fetch).mockResolvedValue(mockResponse as unknown as Response);
+		});
 	});
 
-	test('Gets full path for given filepath', async () => {
+	test('Asks for the public ID with the location options', async () => {
 		await driver.stat(sample.path.input);
-		expect(driver['fullPath']).toHaveBeenCalledWith(sample.path.input);
-	});
 
-	test('Gets resource type for given filepath', async () => {
-		await driver.stat(sample.path.input);
-		expect(driver['getResourceType']).toHaveBeenCalledWith(sample.path.inputFull);
-	});
-
-	test('Gets publicId for given filepath', async () => {
-		await driver.stat(sample.path.input);
 		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.inputFull);
-	});
 
-	test('Creates signature for body parameters', async () => {
-		await driver.stat(sample.path.input);
-
-		expect(driver['getFullSignature']).toHaveBeenCalledWith({
-			type: 'upload',
-			public_id: sample.publicId.input,
-			api_key: sample.config.apiKey,
-			timestamp: sample.timestamp,
-		});
-	});
-
-	test('Creates form url encoded body ', async () => {
-		await driver.stat(sample.path.input);
-
-		expect(driver['toFormUrlEncoded']).toHaveBeenCalledWith({
-			type: 'upload',
-			public_id: sample.publicId.input,
-			api_key: sample.config.apiKey,
-			timestamp: sample.timestamp,
-			signature: sample.fullSignature,
-		});
-	});
-
-	test('Fetches URL with url encoded body', async () => {
-		await driver.stat(sample.path.input);
-
-		expect(fetch).toHaveBeenCalledWith(
-			`https://api.cloudinary.com/v1_1/${sample.config.cloudName}/${sample.resourceType}/explicit`,
-			{
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-				},
-				body: sample.formUrlEncoded,
-			}
+		expect(cloudinary.uploader.explicit).toHaveBeenCalledWith(
+			sample.publicId.input,
+			driver['requestOptions'](sample.resourceType)
 		);
 	});
 
-	test('Throws error when status is >400', async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
+	test('Throws a translated error when Cloudinary rejects', async () => {
+		cloudinary.uploader.explicit.mockRejectedValue({
+			request_options: { auth: `${sample.config.apiKey}:${sample.config.apiSecret}` },
+			error: { message: 'Resource not found - a', http_code: 404 },
+		});
 
-		try {
-			await driver.stat(sample.path.input);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`No stat returned for file "${sample.path.input}"`);
-		}
+		const error = await driver.stat(sample.path.input).catch((err: Error) => err);
+
+		expect((error as Error).message).toBe(
+			`Can't stat "${sample.path.input}" in Cloudinary (HTTP 404): Resource not found - a`
+		);
 	});
 
 	test('Returns size/modified from bytes/created_at from Cloudinary', async () => {
@@ -715,109 +814,28 @@ describe('#exists', () => {
 });
 
 describe('#move', () => {
-	let mockResponse: { json: Mock; status: number };
-
-	let mockResponseBody: {
-		error?: { message?: string };
-	};
-
 	beforeEach(() => {
-		mockResponseBody = {};
-
-		mockResponse = {
-			json: vi.fn().mockResolvedValue(mockResponseBody),
-			status: 200,
-		};
-
-		vi.mocked(fetch).mockResolvedValue(mockResponse as unknown as Response);
+		cloudinary.uploader.rename.mockResolvedValue({});
 	});
 
-	test('Gets full path for src', async () => {
+	test('Renames the source public ID to the destination public ID with the source type', async () => {
 		await driver.move(sample.path.src, sample.path.dest);
-		expect(driver['fullPath']).toHaveBeenCalledWith(sample.path.src);
-	});
 
-	test('Gets full path for dest', async () => {
-		await driver.move(sample.path.src, sample.path.dest);
-		expect(driver['fullPath']).toHaveBeenCalledWith(sample.path.dest);
-	});
-
-	test('Gets resource type for src', async () => {
-		await driver.move(sample.path.src, sample.path.dest);
 		expect(driver['getResourceType']).toHaveBeenCalledWith(sample.path.srcFull);
-	});
 
-	test('Creates signature for body parameters', async () => {
-		await driver.move(sample.path.src, sample.path.dest);
-
-		expect(driver['getFullSignature']).toHaveBeenCalledWith({
-			from_public_id: sample.publicId.src,
-			to_public_id: sample.publicId.dest,
-			api_key: sample.config.apiKey,
-			timestamp: sample.timestamp,
-		});
-	});
-
-	test('Creates form url encoded body ', async () => {
-		await driver.move(sample.path.src, sample.path.dest);
-
-		expect(driver['toFormUrlEncoded']).toHaveBeenCalledWith({
-			from_public_id: sample.publicId.src,
-			to_public_id: sample.publicId.dest,
-			api_key: sample.config.apiKey,
-			timestamp: sample.timestamp,
-			signature: sample.fullSignature,
-		});
-	});
-
-	test('Fetches URL with url encoded body', async () => {
-		await driver.move(sample.path.src, sample.path.dest);
-
-		expect(fetch).toHaveBeenCalledWith(
-			`https://api.cloudinary.com/v1_1/${sample.config.cloudName}/${sample.resourceType}/rename`,
-			{
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-				},
-				body: sample.formUrlEncoded,
-			}
+		expect(cloudinary.uploader.rename).toHaveBeenCalledWith(
+			sample.publicId.src,
+			sample.publicId.dest,
+			driver['requestOptions'](sample.resourceType)
 		);
 	});
 
-	test('Throws error if status is >400', async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
+	test('Throws a translated error when Cloudinary rejects', async () => {
+		cloudinary.uploader.rename.mockRejectedValue({ error: { message: 'Resource not found - a', http_code: 404 } });
 
-		try {
-			await driver.move(sample.path.src, sample.path.dest);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`Can't move file "${sample.path.src}": Unknown`);
-		}
-	});
-
-	test(`Defaults to Unknown if error object doesn't contain message`, async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
-		mockResponseBody.error = {};
-
-		try {
-			await driver.move(sample.path.src, sample.path.dest);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`Can't move file "${sample.path.src}": Unknown`);
-		}
-	});
-
-	test(`Renders message if returned by Cloudinary`, async () => {
-		mockResponse.status = randNumber({ min: 400, max: 599 });
-		mockResponseBody.error = { message: randText() };
-
-		try {
-			await driver.move(sample.path.src, sample.path.dest);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`Can't move file "${sample.path.src}": ${mockResponseBody.error.message}`);
-		}
+		await expect(driver.move(sample.path.src, sample.path.dest)).rejects.toThrow(
+			`Can't move "${sample.path.src}" in Cloudinary (HTTP 404): Resource not found - a`
+		);
 	});
 });
 
@@ -1111,50 +1129,34 @@ describe('#uploadChunk', () => {
 });
 
 describe('#delete', () => {
-	beforeEach(async () => {
+	beforeEach(() => {
+		cloudinary.uploader.destroy.mockResolvedValue({ result: 'ok' });
+	});
+
+	test('Destroys the public ID with the location options', async () => {
 		await driver.delete(sample.path.input);
-	});
 
-	test('Gets full path', () => {
-		expect(driver['fullPath']).toHaveBeenCalledWith(sample.path.input);
-	});
-
-	test('Gets resource type for full path', () => {
 		expect(driver['getResourceType']).toHaveBeenCalledWith(sample.path.inputFull);
-	});
 
-	test('Gets publicId for full path', () => {
-		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.inputFull);
-	});
-
-	test('Generates signature for delete parameters', () => {
-		expect(driver['getFullSignature']).toHaveBeenCalledWith({
-			timestamp: sample.timestamp,
-			api_key: sample.config.apiKey,
-			resource_type: sample.resourceType,
-			public_id: sample.publicId.input,
-		});
-	});
-
-	test('Calls fetch with correct parameters', () => {
-		expect(driver['toFormUrlEncoded']).toHaveBeenCalledWith({
-			timestamp: sample.timestamp,
-			api_key: sample.config.apiKey,
-			resource_type: sample.resourceType,
-			public_id: sample.publicId.input,
-			signature: sample.fullSignature,
-		});
-
-		expect(fetch).toHaveBeenCalledWith(
-			`https://api.cloudinary.com/v1_1/${sample.config.cloudName}/${sample.resourceType}/destroy`,
-			{
-				method: 'POST',
-				body: sample.formUrlEncoded,
-				headers: {
-					'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-				},
-			}
+		expect(cloudinary.uploader.destroy).toHaveBeenCalledWith(
+			sample.publicId.input,
+			driver['requestOptions'](sample.resourceType)
 		);
+	});
+
+	test('Throws a translated error when Cloudinary rejects', async () => {
+		cloudinary.uploader.destroy.mockRejectedValue({
+			request_options: { auth: `${sample.config.apiKey}:${sample.config.apiSecret}` },
+			error: { message: 'Invalid Signature', http_code: 401 },
+		});
+
+		const error = await driver.delete(sample.path.input).catch((err: Error) => err);
+
+		expect((error as Error).message).toBe(
+			`Can't delete "${sample.path.input}" in Cloudinary (HTTP 401): Invalid Signature`
+		);
+
+		expect((error as Error).cause).toBeUndefined();
 	});
 });
 
