@@ -125,7 +125,8 @@ export class DriverCloudinary implements Driver {
 
 	private describeFailure(error: unknown) {
 		const detail = (error as { error?: unknown } | null)?.error ?? error;
-		const { message, http_code } = (detail ?? {}) as { message?: unknown; http_code?: unknown };
+		const { message } = (detail ?? {}) as { message?: unknown };
+		const httpStatus = this.httpStatus(error);
 
 		let reason = String(message ?? detail ?? 'Unknown error');
 
@@ -135,8 +136,14 @@ export class DriverCloudinary implements Driver {
 
 		return {
 			reason: safeLogFragment(reason, 1024),
-			status: typeof http_code === 'number' ? ` (HTTP ${http_code})` : '',
+			status: httpStatus === undefined ? '' : ` (HTTP ${httpStatus})`,
 		};
+	}
+
+	private httpStatus(error: unknown) {
+		const detail = (error as { error?: unknown } | null)?.error ?? error;
+		const { http_code } = (detail ?? {}) as { http_code?: unknown };
+		return typeof http_code === 'number' ? http_code : undefined;
 	}
 
 	private withoutExtension(filepath: string) {
@@ -144,20 +151,37 @@ export class DriverCloudinary implements Driver {
 		return dir ? `${dir}/${name}` : name;
 	}
 
-	/**
-	 * Used to guess what resource type is appropriate for a given filepath.
-	 */
 	private getResourceType(filepath: string) {
-		const fileExtension = extname(filepath);
-		if (IMAGE_EXTENSIONS.includes(fileExtension)) return 'image';
-		if (VIDEO_EXTENSIONS.includes(fileExtension)) return 'video';
+		return this.typeOfExtension(extname(filepath).toLowerCase());
+	}
+
+	/** Files whose image or video extension isn't lowercase can be stored as raw, with the extension in their public ID. */
+	private mayBeStoredAsRaw(filepath: string) {
+		return this.typeOfExtension(extname(filepath)) !== this.getResourceType(filepath);
+	}
+
+	private typeOfExtension(extension: string) {
+		if (IMAGE_EXTENSIONS.includes(extension)) return 'image';
+		if (VIDEO_EXTENSIONS.includes(extension)) return 'video';
 		return 'raw';
 	}
 
 	/** Cloudinary public IDs leave the extension off images and videos, and keep it on raw files. */
-	private getPublicId(filepath: string) {
-		if (this.getResourceType(filepath) === 'raw') return filepath;
+	private getPublicId(filepath: string, resourceType = this.getResourceType(filepath)) {
+		if (resourceType === 'raw') return filepath;
 		return this.withoutExtension(filepath);
+	}
+
+	private async withRawFallback<T>(
+		fullPath: string,
+		request: (resourceType: 'image' | 'video' | 'raw') => Promise<T>
+	): Promise<T> {
+		try {
+			return await request(this.getResourceType(fullPath));
+		} catch (error) {
+			if (this.httpStatus(error) !== 404 || !this.mayBeStoredAsRaw(fullPath)) throw error;
+			return await request('raw');
+		}
 	}
 
 	/**
@@ -172,20 +196,6 @@ export class DriverCloudinary implements Driver {
 	async read(filepath: string, range?: Range) {
 		const v2 = await this.cloudinary();
 		const fullPath = this.fullPath(filepath);
-		const resourceType = this.getResourceType(fullPath);
-
-		// A delivery URL's extension selects Cloudinary's output format, so images and videos are
-		// requested by their extensionless public ID to receive the original bytes.
-		const source = this.getPublicId(fullPath);
-
-		let url: string;
-
-		try {
-			url = v2.url(source, this.deliveryOptions(resourceType));
-		} catch (error) {
-			throw this.failure('read', filepath, error);
-		}
-
 		const requestInit: RequestInit = { method: 'GET', redirect: 'error' };
 
 		if (range) {
@@ -194,12 +204,23 @@ export class DriverCloudinary implements Driver {
 			};
 		}
 
-		let response;
+		const fetchAs = async (resourceType: 'image' | 'video' | 'raw') => {
+			try {
+				// A delivery URL's extension selects Cloudinary's output format, so images and videos are
+				// requested by their extensionless public ID to receive the original bytes.
+				const url = v2.url(this.getPublicId(fullPath, resourceType), this.deliveryOptions(resourceType));
 
-		try {
-			response = await fetch(url, requestInit);
-		} catch (error) {
-			throw this.failure('read', filepath, error);
+				return await fetch(url, requestInit);
+			} catch (error) {
+				throw this.failure('read', filepath, error);
+			}
+		};
+
+		let response = await fetchAs(this.getResourceType(fullPath));
+
+		if (response.status === 404 && this.mayBeStoredAsRaw(fullPath)) {
+			await response.body?.cancel();
+			response = await fetchAs('raw');
 		}
 
 		if (response.status >= 400 || !response.body) {
@@ -214,9 +235,8 @@ export class DriverCloudinary implements Driver {
 		const fullPath = this.fullPath(filepath);
 
 		try {
-			const { bytes, created_at } = await v2.uploader.explicit(
-				this.getPublicId(fullPath),
-				this.requestOptions(this.getResourceType(fullPath))
+			const { bytes, created_at } = await this.withRawFallback(fullPath, (resourceType) =>
+				v2.uploader.explicit(this.getPublicId(fullPath, resourceType), this.requestOptions(resourceType))
 			);
 
 			return { size: bytes as number, modified: new Date(created_at) };
@@ -240,10 +260,12 @@ export class DriverCloudinary implements Driver {
 		const fullDest = this.fullPath(dest);
 
 		try {
-			await v2.uploader.rename(
-				this.getPublicId(fullSrc),
-				this.getPublicId(fullDest),
-				this.requestOptions(this.getResourceType(fullSrc))
+			await this.withRawFallback(fullSrc, (resourceType) =>
+				v2.uploader.rename(
+					this.getPublicId(fullSrc, resourceType),
+					this.getPublicId(fullDest, resourceType),
+					this.requestOptions(resourceType)
+				)
 			);
 		} catch (error) {
 			throw this.failure('move', src, error);
@@ -340,8 +362,13 @@ export class DriverCloudinary implements Driver {
 		const v2 = await this.cloudinary();
 		const fullPath = this.fullPath(filepath);
 
+		const destroy = (resourceType: 'image' | 'video' | 'raw') =>
+			v2.uploader.destroy(this.getPublicId(fullPath, resourceType), this.requestOptions(resourceType));
+
 		try {
-			await v2.uploader.destroy(this.getPublicId(fullPath), this.requestOptions(this.getResourceType(fullPath)));
+			const { result } = await destroy(this.getResourceType(fullPath));
+
+			if (result === 'not found' && this.mayBeStoredAsRaw(fullPath)) await destroy('raw');
 		} catch (error) {
 			throw this.failure('delete', filepath, error);
 		}

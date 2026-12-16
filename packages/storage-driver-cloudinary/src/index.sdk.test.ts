@@ -52,13 +52,16 @@ function installTransport() {
 			const exchange = { options, body: Buffer.concat(chunks).toString('latin1') };
 			exchanges.push(exchange);
 
-			void Promise.resolve(reply(exchange)).then(({ status, body }) => {
-				const response = new PassThrough() as PassThrough & { statusCode: number; headers: Record<string, string> };
-				response.statusCode = status;
-				response.headers = {};
-				callback(response as unknown as IncomingMessage);
-				response.end(JSON.stringify(body));
-			});
+			void Promise.resolve(reply(exchange)).then(
+				({ status, body }) => {
+					const response = new PassThrough() as PassThrough & { statusCode: number; headers: Record<string, string> };
+					response.statusCode = status;
+					response.headers = {};
+					callback(response as unknown as IncomingMessage);
+					response.end(JSON.stringify(body));
+				},
+				(error: Error) => request.emit('error', error)
+			);
 		});
 
 		return request as unknown as ClientRequest;
@@ -271,6 +274,80 @@ describe('Uploads through the real SDK', () => {
 
 		expect(await writing).toBeInstanceOf(Error);
 		expect(exchanges).toHaveLength(1);
+	});
+});
+
+describe('Files stored as raw under an uppercase extension, through the real SDK', () => {
+	const driver = () => new DriverCloudinary({ ...location, accessMode: 'public' });
+	const missing = { status: 404, body: { error: { message: 'Resource not found - A' } } };
+
+	function field(exchange: Exchange, name: string) {
+		return exchange.body.match(new RegExp(`name="${name}"\r\n\r\n([^\r]*)`))?.[1];
+	}
+
+	test('stat falls back to raw after a 404 as a video', async () => {
+		reply = ({ options }) =>
+			options.path === '/v1_1/location-cloud/video/explicit'
+				? missing
+				: { status: 200, body: { bytes: 5, created_at: '2026-01-01T00:00:00Z' } };
+
+		await expect(driver().stat('A.MOV')).resolves.toStrictEqual({
+			size: 5,
+			modified: new Date('2026-01-01T00:00:00Z'),
+		});
+
+		expect(exchanges.map((exchange) => [exchange.options.path, field(exchange, 'public_id')])).toStrictEqual([
+			['/v1_1/location-cloud/video/explicit', 'A'],
+			['/v1_1/location-cloud/raw/explicit', 'A.MOV'],
+		]);
+	});
+
+	test('move falls back to raw after a 404 as an image', async () => {
+		reply = ({ options }) =>
+			options.path === '/v1_1/location-cloud/image/rename' ? missing : { status: 200, body: {} };
+
+		await driver().move('A.JPG', 'B.JPG');
+
+		expect(
+			exchanges.map((exchange) => [
+				exchange.options.path,
+				field(exchange, 'from_public_id'),
+				field(exchange, 'to_public_id'),
+			])
+		).toStrictEqual([
+			['/v1_1/location-cloud/image/rename', 'A', 'B'],
+			['/v1_1/location-cloud/raw/rename', 'A.JPG', 'B.JPG'],
+		]);
+	});
+
+	test('delete falls back to raw when the image destroy finds nothing', async () => {
+		reply = ({ options }) => ({
+			status: 200,
+			body: { result: options.path === '/v1_1/location-cloud/image/destroy' ? 'not found' : 'ok' },
+		});
+
+		await driver().delete('A.JPG');
+
+		expect(exchanges.map((exchange) => [exchange.options.path, field(exchange, 'public_id')])).toStrictEqual([
+			['/v1_1/location-cloud/image/destroy', 'A'],
+			['/v1_1/location-cloud/raw/destroy', 'A.JPG'],
+		]);
+	});
+
+	test.each([
+		['a 401', () => ({ status: 401, body: { error: { message: 'Invalid Signature' } } })],
+		['a 500', () => ({ status: 500, body: { error: { message: 'General Error' } } })],
+		['a network error', () => Promise.reject(new Error('socket hang up'))],
+	])('stat and move send one request on %s', async (_label, failure) => {
+		reply = failure;
+
+		await expect(driver().stat('A.MOV')).rejects.toThrow(`Can't stat "A.MOV" in Cloudinary`);
+		await expect(driver().move('A.JPG', 'B.JPG')).rejects.toThrow(`Can't move "A.JPG" in Cloudinary`);
+
+		expect(exchanges.map((exchange) => exchange.options.path)).toStrictEqual([
+			'/v1_1/location-cloud/video/explicit',
+			'/v1_1/location-cloud/image/rename',
+		]);
 	});
 });
 

@@ -393,7 +393,43 @@ describe('#getResourceType', () => {
 	});
 
 	test('Returns "raw" for unknown / other extensions', () => {
-		randWord({ length: 5 }).forEach((filepath) => expect(driver['getResourceType'](filepath)).toBe('raw'));
+		['.txt', '.csv', '.zip', '.TXT', ''].forEach((ext) => {
+			vi.mocked(extname).mockReturnValue(ext);
+			expect(driver['getResourceType'](sample.path.inputFull)).toBe('raw');
+		});
+	});
+
+	test.each([
+		['.JPG', 'image'],
+		['.Png', 'image'],
+		['.MOV', 'video'],
+		['.Mp4', 'video'],
+	])('Classifies %s regardless of case', (ext, resourceType) => {
+		vi.mocked(extname).mockReturnValue(ext);
+		expect(driver['getResourceType'](sample.path.inputFull)).toBe(resourceType);
+	});
+});
+
+describe('#mayBeStoredAsRaw', () => {
+	beforeEach(() => {
+		driver = new DriverCloudinary({
+			apiKey: sample.config.apiKey,
+			apiSecret: sample.config.apiSecret,
+			cloudName: sample.config.cloudName,
+		});
+	});
+
+	test.each([
+		['.JPG', true],
+		['.Jpg', true],
+		['.MOV', true],
+		['.jpg', false],
+		['.mov', false],
+		['.TXT', false],
+		['.txt', false],
+	])('Returns %s as %s', (ext, expected) => {
+		vi.mocked(extname).mockReturnValue(ext);
+		expect(driver['mayBeStoredAsRaw'](sample.path.inputFull)).toBe(expected);
 	});
 });
 
@@ -433,6 +469,25 @@ describe('#getPublicId', () => {
 	});
 });
 
+async function useRealPathFunctions() {
+	const actualPath = await vi.importActual<typeof import('node:path/posix')>('node:path/posix');
+	const actualUtils = await vi.importActual<typeof import('@cairncms/utils')>('@cairncms/utils');
+
+	vi.mocked(join).mockImplementation(actualPath.join);
+	vi.mocked(parse).mockImplementation(actualPath.parse);
+	vi.mocked(extname).mockImplementation(actualPath.extname);
+	vi.mocked(normalizePath).mockImplementation(actualUtils.normalizePath);
+}
+
+function rooted(root: string | undefined) {
+	return new DriverCloudinary({
+		cloudName: sample.config.cloudName,
+		apiKey: sample.config.apiKey,
+		apiSecret: sample.config.apiSecret,
+		...(root === undefined ? {} : { root }),
+	});
+}
+
 describe('Public IDs with the real path functions', () => {
 	const roots = [
 		{ label: 'uploads', root: 'uploads', image: 'uploads/a', raw: 'uploads/a.txt' },
@@ -444,24 +499,7 @@ describe('Public IDs with the real path functions', () => {
 		{ label: 'no root', root: undefined, image: 'a', raw: 'a.txt' },
 	];
 
-	beforeEach(async () => {
-		const actualPath = await vi.importActual<typeof import('node:path/posix')>('node:path/posix');
-		const actualUtils = await vi.importActual<typeof import('@cairncms/utils')>('@cairncms/utils');
-
-		vi.mocked(join).mockImplementation(actualPath.join);
-		vi.mocked(parse).mockImplementation(actualPath.parse);
-		vi.mocked(extname).mockImplementation(actualPath.extname);
-		vi.mocked(normalizePath).mockImplementation(actualUtils.normalizePath);
-	});
-
-	function rooted(root: string | undefined) {
-		return new DriverCloudinary({
-			cloudName: sample.config.cloudName,
-			apiKey: sample.config.apiKey,
-			apiSecret: sample.config.apiSecret,
-			...(root === undefined ? {} : { root }),
-		});
-	}
+	beforeEach(useRealPathFunctions);
 
 	test.each(roots)('Keeps the root in public IDs for $label', ({ root, image, raw }) => {
 		const location = rooted(root);
@@ -531,6 +569,244 @@ describe('Public IDs with the real path functions', () => {
 	});
 });
 
+describe('Files with uppercase extensions', () => {
+	const missing = { message: 'Resource not found - uploads/A', http_code: 404 };
+	let location: DriverCloudinary;
+
+	beforeEach(async () => {
+		await useRealPathFunctions();
+		location = rooted('uploads');
+	});
+
+	function delivered(status: number) {
+		const body = new ReadableStream();
+		vi.spyOn(body, 'cancel');
+		return { status, body } as unknown as Response;
+	}
+
+	test.each([
+		['A.JPG', 'uploads/A', 'image'],
+		['A.MOV', 'uploads/A', 'video'],
+		['a.Png', 'uploads/a', 'image'],
+		['A.TXT', 'uploads/A.TXT', 'raw'],
+	])('Uploads %s as %s with the %s type', async (file, publicId, resourceType) => {
+		cloudinary.uploader.upload.mockResolvedValue({});
+
+		await location.write(file, Readable.from([Buffer.from('small')]));
+
+		expect(cloudinary.uploader.upload.mock.calls[0]![1]).toMatchObject({
+			public_id: publicId,
+			resource_type: resourceType,
+		});
+	});
+
+	test('Never retries a rejected upload as raw', async () => {
+		cloudinary.uploader.upload.mockRejectedValue({ message: 'Invalid image file', http_code: 400 });
+
+		await expect(location.write('A.JPG', Readable.from([Buffer.from('small')]))).rejects.toThrow(
+			`Can't upload "A.JPG" in Cloudinary (HTTP 400): Invalid image file`
+		);
+
+		expect(cloudinary.uploader.upload).toHaveBeenCalledOnce();
+	});
+
+	describe('Stored as raw before', () => {
+		const created = new Date().toISOString();
+		const isRaw = (options: { resource_type?: string }) => options.resource_type === 'raw';
+		let responses: Response[];
+
+		beforeEach(() => {
+			responses = [];
+
+			cloudinary.url.mockImplementation(
+				(publicId: string, options: { resource_type: string }) =>
+					`https://res.cloudinary.com/${options.resource_type}/${publicId}`
+			);
+
+			vi.mocked(fetch).mockImplementation(async (url) => {
+				const response = delivered(String(url).includes('/raw/') ? 206 : 404);
+				responses.push(response);
+				return response;
+			});
+
+			vi.spyOn(Readable, 'fromWeb').mockReturnValue(sample.stream);
+
+			cloudinary.uploader.explicit.mockImplementation(async (_publicId: string, options: { resource_type: string }) => {
+				if (!isRaw(options)) throw missing;
+				return { bytes: 5, created_at: created };
+			});
+
+			cloudinary.uploader.rename.mockImplementation(
+				async (_from: string, _to: string, options: { resource_type: string }) => {
+					if (!isRaw(options)) throw missing;
+					return {};
+				}
+			);
+
+			cloudinary.uploader.destroy.mockImplementation(async (_publicId: string, options: { resource_type: string }) => ({
+				result: isRaw(options) ? 'ok' : 'not found',
+			}));
+		});
+
+		test('Reads as raw, with the same range', async () => {
+			await expect(location.read('A.MOV', { start: 100, end: 1099 })).resolves.toBe(sample.stream);
+
+			expect(cloudinary.url).toHaveBeenLastCalledWith('uploads/A.MOV', location['deliveryOptions']('raw'));
+
+			expect(fetch).toHaveBeenLastCalledWith('https://res.cloudinary.com/raw/uploads/A.MOV', {
+				method: 'GET',
+				redirect: 'error',
+				headers: { Range: 'bytes=100-1099' },
+			});
+
+			expect(Readable.fromWeb).toHaveBeenCalledWith(responses.at(-1)!.body);
+		});
+
+		test('Stats as raw', async () => {
+			await expect(location.stat('A.JPG')).resolves.toStrictEqual({ size: 5, modified: new Date(created) });
+
+			expect(cloudinary.uploader.explicit).toHaveBeenLastCalledWith('uploads/A.JPG', location['requestOptions']('raw'));
+		});
+
+		test('Exists as raw', async () => {
+			await expect(location.exists('A.JPG')).resolves.toBe(true);
+		});
+
+		test('Deletes as raw', async () => {
+			await location.delete('A.JPG');
+
+			expect(cloudinary.uploader.destroy).toHaveBeenLastCalledWith('uploads/A.JPG', location['requestOptions']('raw'));
+		});
+
+		test('Moves as raw, keeping both extensions', async () => {
+			await location.move('A.JPG', 'B.JPG');
+
+			expect(cloudinary.uploader.rename).toHaveBeenLastCalledWith(
+				'uploads/A.JPG',
+				'uploads/B.JPG',
+				location['requestOptions']('raw')
+			);
+		});
+
+		test('Tries the type of the extension first, then raw once', async () => {
+			await location.read('A.MOV');
+			await location.stat('A.JPG');
+			await location.delete('A.JPG');
+			await location.move('A.JPG', 'B.JPG');
+
+			expect(cloudinary.url.mock.calls).toStrictEqual([
+				['uploads/A', location['deliveryOptions']('video')],
+				['uploads/A.MOV', location['deliveryOptions']('raw')],
+			]);
+
+			expect(cloudinary.uploader.explicit.mock.calls).toStrictEqual([
+				['uploads/A', location['requestOptions']('image')],
+				['uploads/A.JPG', location['requestOptions']('raw')],
+			]);
+
+			expect(cloudinary.uploader.destroy.mock.calls).toStrictEqual([
+				['uploads/A', location['requestOptions']('image')],
+				['uploads/A.JPG', location['requestOptions']('raw')],
+			]);
+
+			expect(cloudinary.uploader.rename.mock.calls).toStrictEqual([
+				['uploads/A', 'uploads/B', location['requestOptions']('image')],
+				['uploads/A.JPG', 'uploads/B.JPG', location['requestOptions']('raw')],
+			]);
+		});
+
+		test('Releases the first delivery response before reading as raw', async () => {
+			await location.read('A.MOV');
+
+			const cancel = vi.mocked(responses[0]!.body!.cancel);
+
+			expect(responses.map((response) => response.status)).toStrictEqual([404, 206]);
+			expect(cancel).toHaveBeenCalledOnce();
+			expect(cancel.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(fetch).mock.invocationCallOrder[1]!);
+			expect(responses[1]!.body!.cancel).not.toHaveBeenCalled();
+		});
+
+		test('Reports the raw miss when the file is missing as both types', async () => {
+			cloudinary.uploader.explicit.mockImplementation(async (publicId: string) => {
+				throw { message: `Resource not found - ${publicId}`, http_code: 404 };
+			});
+
+			const error = await location.stat('A.JPG').catch((err: Error) => err);
+
+			expect((error as Error).message).toBe(
+				`Can't stat "A.JPG" in Cloudinary (HTTP 404): Resource not found - uploads/A.JPG`
+			);
+
+			expect(cloudinary.uploader.explicit).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('Without a confirmed miss', () => {
+		test.each([
+			['a 401', { message: 'Invalid Signature', http_code: 401 }, ' (HTTP 401): Invalid Signature'],
+			['a 420', { message: 'Rate Limit Exceeded', http_code: 420 }, ' (HTTP 420): Rate Limit Exceeded'],
+			['a 500', { message: 'General Error', http_code: 500 }, ' (HTTP 500): General Error'],
+			['a timeout', { error: { message: 'Request Timeout', http_code: 499 } }, ' (HTTP 499): Request Timeout'],
+			['a network error', { error: new Error('socket hang up') }, ': socket hang up'],
+		])('Stats and moves throw on %s without trying raw', async (_label, error, message) => {
+			cloudinary.uploader.explicit.mockRejectedValue(error);
+			cloudinary.uploader.rename.mockRejectedValue(error);
+
+			await expect(location.stat('A.JPG')).rejects.toThrow(`Can't stat "A.JPG" in Cloudinary${message}`);
+
+			await expect(location.move('A.JPG', 'B.JPG')).rejects.toThrow(`Can't move "A.JPG" in Cloudinary`);
+			await expect(location.exists('A.JPG')).resolves.toBe(false);
+
+			expect(cloudinary.uploader.explicit).toHaveBeenCalledTimes(2);
+			expect(cloudinary.uploader.rename).toHaveBeenCalledOnce();
+		});
+
+		test.each([401, 500])('Reads throw on a delivery %i without trying raw', async (status) => {
+			cloudinary.url.mockReturnValue(sample.signedUrl);
+			vi.mocked(fetch).mockResolvedValue(delivered(status));
+
+			await expect(location.read('A.JPG')).rejects.toThrow(`Can't read "A.JPG" in Cloudinary (HTTP ${status})`);
+
+			expect(fetch).toHaveBeenCalledOnce();
+		});
+
+		test('Reads throw on a network error without trying raw', async () => {
+			cloudinary.url.mockReturnValue(sample.signedUrl);
+			vi.mocked(fetch).mockRejectedValue(new Error('fetch failed'));
+
+			await expect(location.read('A.JPG')).rejects.toThrow(`Can't read "A.JPG" in Cloudinary: fetch failed`);
+
+			expect(fetch).toHaveBeenCalledOnce();
+		});
+
+		test.each(['ok', 'error'])('Deletes once when the first destroy reports %s', async (result) => {
+			cloudinary.uploader.destroy.mockResolvedValue({ result });
+
+			await location.delete('A.JPG');
+
+			expect(cloudinary.uploader.destroy).toHaveBeenCalledOnce();
+		});
+
+		test.each(['a.jpg', 'A.TXT'])('Never tries raw for %s, whose type ignores case the same way', async (file) => {
+			cloudinary.uploader.explicit.mockRejectedValue(missing);
+			cloudinary.uploader.rename.mockRejectedValue(missing);
+			cloudinary.uploader.destroy.mockResolvedValue({ result: 'not found' });
+			cloudinary.url.mockReturnValue(sample.signedUrl);
+			vi.mocked(fetch).mockResolvedValue(delivered(404));
+
+			await expect(location.stat(file)).rejects.toThrow('(HTTP 404)');
+			await expect(location.move(file, 'b.jpg')).rejects.toThrow('(HTTP 404)');
+			await expect(location.read(file)).rejects.toThrow('(HTTP 404)');
+			await location.delete(file);
+
+			expect(cloudinary.uploader.explicit).toHaveBeenCalledOnce();
+			expect(cloudinary.uploader.rename).toHaveBeenCalledOnce();
+			expect(fetch).toHaveBeenCalledOnce();
+			expect(cloudinary.uploader.destroy).toHaveBeenCalledOnce();
+		});
+	});
+});
+
 describe('#getBasicAuth', () => {
 	let mockToString: Mock;
 
@@ -584,7 +860,7 @@ describe('#read', () => {
 	test('Signs the URL of the public ID with the delivery options', async () => {
 		await driver.read(sample.path.input);
 
-		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.inputFull);
+		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.inputFull, sample.resourceType);
 		expect(cloudinary.url).toHaveBeenCalledWith(sample.publicId.input, driver['deliveryOptions'](sample.resourceType));
 	});
 
@@ -683,7 +959,7 @@ describe('#stat', () => {
 	test('Asks for the public ID with the location options', async () => {
 		await driver.stat(sample.path.input);
 
-		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.inputFull);
+		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.inputFull, sample.resourceType);
 
 		expect(cloudinary.uploader.explicit).toHaveBeenCalledWith(
 			sample.publicId.input,
@@ -745,6 +1021,8 @@ describe('#move', () => {
 		await driver.move(sample.path.src, sample.path.dest);
 
 		expect(driver['getResourceType']).toHaveBeenCalledWith(sample.path.srcFull);
+		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.srcFull, sample.resourceType);
+		expect(driver['getPublicId']).toHaveBeenCalledWith(sample.path.destFull, sample.resourceType);
 
 		expect(cloudinary.uploader.rename).toHaveBeenCalledWith(
 			sample.publicId.src,
