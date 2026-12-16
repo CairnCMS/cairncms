@@ -162,6 +162,7 @@ router.post(
 					}),
 				});
 
+				// eslint-disable-next-line @typescript-eslint/only-throw-error -- The error handler reports each error in the array.
 				if (failures.length > 0) throw failures.map(toConfigException);
 
 				const config = normalizeToInternal(manifest, document);

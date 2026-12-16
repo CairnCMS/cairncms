@@ -216,6 +216,9 @@ module.exports = defineConfig([
 			'@typescript-eslint/await-thenable': 'error',
 			'@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: false }],
 			'@typescript-eslint/no-misused-promises': 'error',
+			'@typescript-eslint/only-throw-error': 'error',
+			'@typescript-eslint/prefer-promise-reject-errors': ['error', { allowThrowingUnknown: true }],
+			'@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
 		},
 	},
 	{
@@ -224,13 +227,34 @@ module.exports = defineConfig([
 		rules: { '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: true }] },
 	},
 	{
+		// Tests throw values that aren't errors on purpose.
+		// The rules guard request handlers, where such a value can pass as success.
+		files: ['{api,packages,sdk}/**/*.test.{ts,cts,mts}', 'sdk/tests/**/*.{ts,cts,mts}', 'tests/**/*.{ts,cts,mts}'],
+		rules: {
+			'@typescript-eslint/only-throw-error': 'off',
+			'@typescript-eslint/prefer-promise-reject-errors': 'off',
+		},
+	},
+	{
 		// Flow execution in this file is being reworked separately.
 		files: ['api/src/flows.ts'],
 		rules: {
 			'@typescript-eslint/await-thenable': 'off',
 			'@typescript-eslint/no-floating-promises': 'off',
 			'@typescript-eslint/no-misused-promises': 'off',
+			'@typescript-eslint/switch-exhaustiveness-check': 'off',
 		},
+	},
+	{
+		// A flow operation's thrown value becomes the data on its reject path.
+		files: ['api/src/operations/condition/index.ts', 'api/src/operations/request/index.ts'],
+		rules: { '@typescript-eslint/only-throw-error': 'off' },
+	},
+	{
+		// Where a cause could reach a log that skips redaction, catch without a parameter instead.
+		files: ['{api,packages,sdk,tests}/**/*.{js,cjs,mjs,ts,cts,mts}'],
+		ignores: ['packages/extensions-sdk/templates/**'],
+		rules: { 'preserve-caught-error': 'error' },
 	},
 	{ files: ['**/*.{cjs,cts}'], languageOptions: { sourceType: 'commonjs' } },
 	{
