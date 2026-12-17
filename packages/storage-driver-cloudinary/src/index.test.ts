@@ -599,6 +599,52 @@ describe('Files with uppercase extensions', () => {
 		});
 	});
 
+	describe('Failed reads', () => {
+		beforeEach(() => {
+			cloudinary.url.mockReturnValue(sample.signedUrl);
+		});
+
+		test.each([401, 500])('Releases the body of a %i before throwing', async (status) => {
+			const response = delivered(status);
+			vi.mocked(fetch).mockResolvedValue(response);
+
+			await expect(location.read('a.txt')).rejects.toThrow(`Can't read "a.txt" in Cloudinary (HTTP ${status})`);
+
+			expect(response.body!.cancel).toHaveBeenCalledOnce();
+		});
+
+		test('Releases both bodies when the raw retry also misses, even if the first release fails', async () => {
+			const first = delivered(404);
+			const second = delivered(404);
+			vi.mocked(first.body!.cancel).mockRejectedValue(new Error('cancel failed'));
+			vi.mocked(fetch).mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+
+			await expect(location.read('A.JPG')).rejects.toThrow(`Can't read "A.JPG" in Cloudinary (HTTP 404)`);
+
+			expect(first.body!.cancel).toHaveBeenCalledOnce();
+			expect(second.body!.cancel).toHaveBeenCalledOnce();
+		});
+
+		test('Keeps the HTTP status when releasing the body fails', async () => {
+			const response = delivered(401);
+			vi.mocked(response.body!.cancel).mockRejectedValue(new Error('cancel failed'));
+			vi.mocked(fetch).mockResolvedValue(response);
+
+			await expect(location.read('a.txt')).rejects.toThrow(`Can't read "a.txt" in Cloudinary (HTTP 401)`);
+		});
+
+		test('Leaves a successful body unread', async () => {
+			const response = delivered(200);
+			vi.mocked(fetch).mockResolvedValue(response);
+			vi.spyOn(Readable, 'fromWeb').mockReturnValue(sample.stream);
+
+			await expect(location.read('a.txt')).resolves.toBe(sample.stream);
+
+			expect(response.body!.cancel).not.toHaveBeenCalled();
+			expect(Readable.fromWeb).toHaveBeenCalledWith(response.body);
+		});
+	});
+
 	test('Never retries a rejected upload as raw', async () => {
 		cloudinary.uploader.upload.mockRejectedValue({ message: 'Invalid image file', http_code: 400 });
 

@@ -549,6 +549,52 @@ describe('A search Cloudinary never answers', () => {
 			server.close();
 		}
 	}, 5_000);
+
+	test('rejects and closes its socket when connecting outlasts the connection limit', async () => {
+		const sockets: Socket[] = [];
+		const requests: ClientRequest[] = [];
+		let agent: (https.Agent & { options: { timeout?: number } }) | undefined;
+		let connectLimit: number | undefined;
+		let lookups = 0;
+		let closed!: () => void;
+		const requestClosed = new Promise<void>((resolve) => (closed = resolve));
+
+		vi.mocked(https.request).mockImplementation(((
+			options: RequestOptions,
+			callback: (res: IncomingMessage) => void
+		) => {
+			agent = options.agent as https.Agent & { options: { timeout?: number } };
+			connectLimit = agent.options.timeout;
+			agent.options.timeout = 50;
+
+			const request = realRequest({ ...options, lookup: () => void lookups++ }, callback);
+
+			request.on('socket', (socket) => sockets.push(socket as Socket));
+			request.on('close', closed);
+			requests.push(request);
+			return request;
+		}) as typeof https.request);
+
+		try {
+			const error = await new DriverCloudinary({ ...location })
+				.list('abc')
+				.next()
+				.catch((err: Error) => err);
+
+			await requestClosed;
+
+			expect(connectLimit).toBe(10_000);
+			expect(lookups).toBe(1);
+			expect((error as Error).message).toBe(`Can't list "abc" in Cloudinary: Cloudinary did not answer in time.`);
+			expect(sockets).toHaveLength(1);
+			expect(sockets[0]!.destroyed).toBe(true);
+			expect(Object.keys(agent!.sockets)).toHaveLength(0);
+			expect(Object.keys(agent!.requests)).toHaveLength(0);
+		} finally {
+			if (agent && connectLimit !== undefined) agent.options.timeout = connectLimit;
+			for (const request of requests) request.destroy();
+		}
+	}, 5_000);
 });
 
 describe('A rejected request through the real SDK', () => {

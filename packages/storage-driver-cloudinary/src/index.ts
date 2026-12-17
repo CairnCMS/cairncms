@@ -20,6 +20,8 @@ const SEARCH_SYNTAX = /[!(){}[\]*^~?:\\=&><"\s]/g;
 
 const SEARCH_TIMEOUT = 60_000;
 
+const SEARCH_CONNECT_TIMEOUT = 10_000;
+
 /** The SDK sets a timeout on search requests but never closes a request that reaches it. */
 class SearchAgent extends Agent {
 	override createConnection(
@@ -34,7 +36,7 @@ class SearchAgent extends Agent {
 	}
 }
 
-const SEARCH_AGENT = new SearchAgent();
+const SEARCH_AGENT = new SearchAgent({ timeout: SEARCH_CONNECT_TIMEOUT });
 
 const API_HOST = 'https://api.cloudinary.com';
 
@@ -249,11 +251,12 @@ export class DriverCloudinary implements Driver {
 		let response = await fetchAs(this.getResourceType(fullPath));
 
 		if (response.status === 404 && this.mayBeStoredAsRaw(fullPath)) {
-			await response.body?.cancel();
+			await response.body?.cancel().catch(() => undefined);
 			response = await fetchAs('raw');
 		}
 
 		if (response.status >= 400 || !response.body) {
+			await response.body?.cancel().catch(() => undefined);
 			throw new Error(`Can't read "${filepath}" in Cloudinary (HTTP ${response.status})`);
 		}
 
