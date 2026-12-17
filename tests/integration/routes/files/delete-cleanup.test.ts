@@ -124,6 +124,43 @@ describe('DELETE /files in an S3 location', () => {
 		expect(await fileRows(api, other.id)).toHaveLength(1);
 	});
 
+	test("a batch delete that includes another user's file is refused and changes nothing", async ({ api, storage }) => {
+		const token = await createDeleter(api, 'batch-deleter');
+		const own = await upload(api, token);
+		const other = await upload(api, api.adminToken);
+
+		await createThumbnail(api, own.id);
+		await createThumbnail(api, other.id);
+
+		const ownKeys = await storedKeys(storage, own.id);
+		const otherKeys = await storedKeys(storage, other.id);
+		const ownRows = await fileRows(api, own.id);
+		const otherRows = await fileRows(api, other.id);
+
+		expect(ownKeys).toHaveLength(2);
+		expect(otherKeys).toHaveLength(2);
+		expect(ownRows).toEqual([{ id: own.id, filename_disk: expect.stringMatching(new RegExp(`^${own.id}`)) }]);
+		expect(otherRows).toEqual([{ id: other.id, filename_disk: expect.stringMatching(new RegExp(`^${other.id}`)) }]);
+
+		for (const id of [own.id, other.id]) {
+			const readable = await request(api.url).get(`/files/${id}`).set('Authorization', `Bearer ${token}`);
+
+			expect(readable.statusCode).toBe(200);
+			expect(readable.body.data).toEqual({ id, storage: 's3' });
+		}
+
+		const refused = await request(api.url)
+			.delete('/files')
+			.set('Authorization', `Bearer ${token}`)
+			.send([own.id, other.id]);
+
+		expect(refused.statusCode).toBe(403);
+		expect(await fileRows(api, own.id)).toEqual(ownRows);
+		expect(await fileRows(api, other.id)).toEqual(otherRows);
+		expect(await storedKeys(storage, own.id)).toEqual(ownKeys);
+		expect(await storedKeys(storage, other.id)).toEqual(otherKeys);
+	});
+
 	test('deleting a record whose object was removed out of band succeeds', async ({ api, storage }) => {
 		const file = await upload(api, api.adminToken);
 		const [row] = await fileRows(api, file.id);
