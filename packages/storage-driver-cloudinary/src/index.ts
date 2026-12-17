@@ -408,7 +408,7 @@ export class DriverCloudinary implements Driver {
 	async *list(prefix = '') {
 		const v2 = await this.cloudinary();
 		const directory = this.listDirectory();
-		const expression = `public_id:${`${directory}${prefix}`.replace(SEARCH_SYNTAX, '\\$&')}*`;
+		const start = `${directory}${prefix}`;
 
 		let nextCursor: string | undefined;
 
@@ -416,8 +416,9 @@ export class DriverCloudinary implements Driver {
 			let page: SearchPage;
 
 			try {
-				const search = v2.search.expression(expression).fields('format').max_results(500);
+				const search = v2.search.instance().fields('format').max_results(500);
 
+				if (start) search.expression(`public_id:${start.replace(SEARCH_SYNTAX, '\\$&')}*`);
 				if (nextCursor) search.next_cursor(nextCursor);
 
 				// The SDK's type for execute() leaves out the per-call options its implementation takes.

@@ -371,6 +371,26 @@ describe('Files stored as raw under an uppercase extension, through the real SDK
 });
 
 describe('Listing through the real SDK', () => {
+	test('lists every asset without an expression when there is no root or prefix', async () => {
+		const pages = [
+			{ resources: [{ public_id: 'a.txt', resource_type: 'raw', format: 'txt' }], next_cursor: 'second-page' },
+			{ resources: [{ public_id: 'b', resource_type: 'image', format: 'png' }] },
+		];
+
+		reply = () => ({ status: 200, body: pages.shift() });
+
+		const output: string[] = [];
+
+		for await (const path of new DriverCloudinary({ ...location }).list()) output.push(path);
+
+		expect(output).toStrictEqual(['a.txt', 'b.png']);
+
+		expect(exchanges.map((exchange) => JSON.parse(exchange.body))).toStrictEqual([
+			{ fields: ['format'], max_results: 500 },
+			{ fields: ['format'], max_results: 500, next_cursor: 'second-page' },
+		]);
+	});
+
 	test('sends one search per page and yields paths relative to the root', async () => {
 		const pages = [
 			{

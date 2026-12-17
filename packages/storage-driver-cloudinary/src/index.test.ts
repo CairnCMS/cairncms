@@ -35,7 +35,7 @@ const cloudinary = vi.hoisted(() => ({
 	config: vi.fn(),
 	url: vi.fn(),
 	uploader: { explicit: vi.fn(), rename: vi.fn(), destroy: vi.fn(), upload: vi.fn() },
-	search: { expression: vi.fn() },
+	search: { instance: vi.fn() },
 }));
 
 vi.mock('cloudinary', () => ({ v2: cloudinary }));
@@ -1385,7 +1385,13 @@ describe('#delete', () => {
 
 describe('#list', () => {
 	type Page = { resources: { public_id: string; resource_type: string; format?: string }[]; next_cursor?: string };
-	type Search = { expression: string; fields: unknown[]; maxResults: unknown[]; cursors: unknown[]; options?: unknown };
+	type Search = {
+		expression?: string;
+		fields: unknown[];
+		maxResults: unknown[];
+		cursors: unknown[];
+		options?: unknown;
+	};
 
 	let searches: Search[];
 	let pages: (Page | Error | object)[];
@@ -1396,10 +1402,11 @@ describe('#list', () => {
 		searches = [];
 		pages = [];
 
-		cloudinary.search.expression.mockImplementation((expression: string) => {
-			const search: Search = { expression, fields: [], maxResults: [], cursors: [] };
+		cloudinary.search.instance.mockImplementation(() => {
+			const search: Search = { fields: [], maxResults: [], cursors: [] };
 
 			const builder = {
+				expression: (value: string) => ((search.expression = value), builder),
 				fields: (value: unknown) => (search.fields.push(value), builder),
 				max_results: (value: unknown) => (search.maxResults.push(value), builder),
 				next_cursor: (value: unknown) => (search.cursors.push(value), builder),
@@ -1459,6 +1466,25 @@ describe('#list', () => {
 		await listed(rooted('uploads'));
 
 		expect(searches[0]!.expression).toBe('public_id:uploads/*');
+	});
+
+	test.each([
+		{ label: 'no root', root: undefined },
+		{ label: '/', root: '/' },
+		{ label: '.', root: '.' },
+	])('Lists every asset without an expression for $label and no prefix', async ({ root }) => {
+		pages.push({
+			resources: [
+				{ public_id: 'a.txt', resource_type: 'raw' },
+				{ public_id: 'folder/b', resource_type: 'image', format: 'png' },
+			],
+		});
+
+		await expect(listed(rooted(root))).resolves.toStrictEqual(['a.txt', 'folder/b.png']);
+
+		expect(searches).toHaveLength(1);
+		expect(searches[0]).not.toHaveProperty('expression');
+		expect(searches[0]).toMatchObject({ fields: ['format'], maxResults: [500] });
 	});
 
 	test('Escapes every character Cloudinary search treats as syntax', async () => {
@@ -1535,6 +1561,6 @@ describe('#list', () => {
 
 		await expect(listed(rooted('uploads'))).rejects.toThrow('oauth_token');
 
-		expect(cloudinary.search.expression).not.toHaveBeenCalled();
+		expect(cloudinary.search.instance).not.toHaveBeenCalled();
 	});
 });
