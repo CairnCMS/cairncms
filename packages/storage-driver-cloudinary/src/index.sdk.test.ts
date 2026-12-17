@@ -89,6 +89,85 @@ afterEach(() => {
 	useEnvironment(undefined);
 });
 
+async function formFields(exchange: Exchange) {
+	const contentType = (exchange.options.headers as Record<string, string>)['Content-Type']!;
+
+	const form = await new Response(Buffer.from(exchange.body, 'latin1'), {
+		headers: { 'Content-Type': contentType },
+	}).formData();
+
+	return Object.fromEntries([...form.entries()].filter(([, value]) => typeof value === 'string'));
+}
+
+describe('Global SDK settings in CLOUDINARY_URL', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	async function requests(root: string | undefined) {
+		exchanges = [];
+
+		reply = ({ options }) =>
+			options.path?.endsWith('/explicit')
+				? { status: 200, body: { bytes: 1, created_at: '2026-01-01T00:00:00Z' } }
+				: { status: 200, body: {} };
+
+		const driver = new DriverCloudinary({ ...location, ...(root === undefined ? {} : { root }) });
+
+		await driver.write('a.png', Readable.from([Buffer.from('x')]));
+		await driver.stat('a.png');
+
+		return Promise.all(
+			exchanges.map(async (exchange) => ({ path: exchange.options.path, fields: await formFields(exchange) }))
+		);
+	}
+
+	test.each([
+		['dpr', 'dpr=2.0', undefined],
+		['responsive_width', 'responsive_width=true', undefined],
+		['signature_version', 'signature_version=1', 'a&b'],
+	])('a global %s setting leaves uploads and explicit requests unchanged', async (_setting, query, root) => {
+		useEnvironment(undefined);
+		const clean = await requests(root);
+
+		useEnvironment(`cloudinary://999988887777666:environment-secret@environment-cloud?${query}`);
+		const inherited = await requests(root);
+
+		expect(clean).toHaveLength(2);
+
+		for (const request of clean) {
+			expect(request.fields).toHaveProperty('signature');
+			expect(request.fields).toHaveProperty('timestamp');
+			expect(request.fields).toHaveProperty('public_id', root === undefined ? 'a' : `${root}/a`);
+		}
+
+		expect(inherited).toStrictEqual(clean);
+		expect(inherited.some((request) => 'transformation' in request.fields)).toBe(false);
+	});
+
+	test('rejects an empty global oauth_token setting by name before any request', async () => {
+		useEnvironment('cloudinary://999988887777666:environment-secret@environment-cloud?oauth_token=');
+
+		await expect(new DriverCloudinary({ ...location }).delete('a.txt')).rejects.toThrow('"oauth_token"');
+
+		expect(exchanges).toHaveLength(0);
+	});
+
+	test('rejects an empty global secure_distribution setting by name before any read', async () => {
+		useEnvironment('cloudinary://999988887777666:environment-secret@environment-cloud?secure_distribution=');
+
+		await expect(new DriverCloudinary({ ...location }).read('a.png')).rejects.toThrow('"secure_distribution"');
+
+		expect(fetch).not.toHaveBeenCalled();
+		expect(exchanges).toHaveLength(0);
+	});
+});
+
 describe('A conflicting CLOUDINARY_URL', () => {
 	test('leaves this location credentials, cloud, and API host in every request', async () => {
 		useEnvironment('cloudinary://999988887777666:environment-secret@environment-cloud?private_cdn=true');

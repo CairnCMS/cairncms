@@ -270,12 +270,13 @@ describe('#cloudinary', () => {
 });
 
 describe('#requestOptions', () => {
-	test('Carries the location credentials, SHA-256, the API host, and no CDN settings', () => {
+	test('Carries the location credentials, SHA-256 signing, the API host, no CDN settings, and no transformation', () => {
 		expect(driver['requestOptions']('image')).toStrictEqual({
 			cloud_name: sample.config.cloudName,
 			api_key: sample.config.apiKey,
 			api_secret: sample.config.apiSecret,
 			signature_algorithm: 'sha256',
+			signature_version: 2,
 			secure: true,
 			upload_prefix: 'https://api.cloudinary.com',
 			private_cdn: false,
@@ -283,6 +284,8 @@ describe('#requestOptions', () => {
 			secure_cdn_subdomain: false,
 			shorten: false,
 			use_root_path: false,
+			dpr: '',
+			responsive_width: false,
 			resource_type: 'image',
 			type: 'upload',
 		});
@@ -298,8 +301,6 @@ describe('#deliveryOptions', () => {
 			urlAnalytics: false,
 			auth_token: false,
 			long_url_signature: false,
-			dpr: '',
-			responsive_width: false,
 		});
 	});
 });
@@ -785,6 +786,24 @@ describe('Files with uppercase extensions', () => {
 			expect(cloudinary.uploader.destroy).toHaveBeenCalledOnce();
 		});
 
+		test.each([
+			['401', { message: 'Invalid Signature', http_code: 401 }],
+			['500', { message: 'General Error', http_code: 500 }],
+		])('Rejects without trying raw when the first destroy fails with a %s', async (status, error) => {
+			cloudinary.uploader.destroy.mockImplementation(async (_publicId: string, options: { resource_type: string }) => {
+				if (options.resource_type === 'raw') return { result: 'not found' };
+				throw error;
+			});
+
+			await expect(location.delete('A.JPG')).rejects.toThrow(
+				`Can't delete "A.JPG" in Cloudinary (HTTP ${status}): ${error.message}`
+			);
+
+			expect(cloudinary.uploader.destroy.mock.calls).toStrictEqual([
+				['uploads/A', location['requestOptions']('image')],
+			]);
+		});
+
 		test('Rejects without trying raw when the first destroy reports another result', async () => {
 			cloudinary.uploader.destroy.mockResolvedValue({ result: 'error' });
 
@@ -1070,6 +1089,22 @@ describe('#write', () => {
 			public_id: sample.publicId.input,
 			access_mode: sample.config.accessMode,
 		});
+	});
+
+	test('Uploads an empty source as one plain request of no bytes', async () => {
+		await driver.write(sample.path.input, Readable.from([]));
+
+		expect(cloudinary.uploader.upload).toHaveBeenCalledOnce();
+		expect(cloudinary.uploader.upload.mock.calls[0]![0]).toStrictEqual(Buffer.alloc(0));
+		expect(cloudinary.uploader.upload.mock.calls[0]![1]).not.toHaveProperty('content_range');
+	});
+
+	test('Rejects with the translated response when Cloudinary refuses an empty source', async () => {
+		cloudinary.uploader.upload.mockRejectedValue({ message: 'Empty file', http_code: 400 });
+
+		await expect(driver.write(sample.path.input, Readable.from([]))).rejects.toThrow(
+			`Can't upload "${sample.path.input}" in Cloudinary (HTTP 400): Empty file`
+		);
 	});
 
 	test('Uploads string chunks as their bytes', async () => {

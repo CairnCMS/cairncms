@@ -106,7 +106,7 @@ export class DriverCloudinary implements Driver {
 		const settings = v2.config() as Record<string, unknown>;
 
 		const conflicting =
-			NON_OVERRIDABLE_SETTINGS.find((setting) => settings[setting]) ??
+			NON_OVERRIDABLE_SETTINGS.find((setting) => settings[setting] != null) ??
 			(settings['upload_prefix'] && settings['upload_prefix'] !== API_HOST ? 'upload_prefix' : undefined);
 
 		if (conflicting) {
@@ -124,6 +124,7 @@ export class DriverCloudinary implements Driver {
 			api_key: this.apiKey,
 			api_secret: this.apiSecret,
 			signature_algorithm: 'sha256' as const,
+			signature_version: 2,
 			secure: true,
 			upload_prefix: API_HOST,
 			private_cdn: false,
@@ -131,6 +132,8 @@ export class DriverCloudinary implements Driver {
 			secure_cdn_subdomain: false,
 			shorten: false,
 			use_root_path: false,
+			dpr: '',
+			responsive_width: false,
 		};
 	}
 
@@ -150,8 +153,6 @@ export class DriverCloudinary implements Driver {
 			urlAnalytics: false,
 			auth_token: false,
 			long_url_signature: false,
-			dpr: '',
-			responsive_width: false,
 		};
 	}
 
@@ -370,7 +371,7 @@ export class DriverCloudinary implements Driver {
 				parts.push(data);
 				buffered += data.length;
 
-				// A full part is sent only once more bytes follow it, so the last part is never empty.
+				// A full part is sent only once more bytes follow it, so a multipart upload never ends with an empty part.
 				while (buffered > PART_SIZE) {
 					await send(takePart(), false);
 				}
