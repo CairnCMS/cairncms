@@ -231,6 +231,33 @@ describe('ServerService.health storage check', () => {
 		expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
 	});
 
+	it('reports the time to write and read the probe, not the time to remove it', async () => {
+		let clock = 1_000;
+		const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+
+		hoisted.storage.write.mockImplementation(async () => {
+			clock += 10;
+		});
+
+		hoisted.storage.read.mockImplementation(async () => {
+			clock += 20;
+			return Readable.from(['check']);
+		});
+
+		hoisted.storage.delete.mockImplementation(async () => {
+			clock += 5_000;
+		});
+
+		try {
+			const data = await healthFor(admin);
+
+			expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'ok', observedValue: 30 });
+			expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
+		} finally {
+			now.mockRestore();
+		}
+	});
+
 	it('reports an error without an unhandled rejection when removing the probe fails', async () => {
 		const unhandled = vi.fn();
 		process.on('unhandledRejection', unhandled);
