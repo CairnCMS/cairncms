@@ -33,6 +33,7 @@ const storageList = vi.fn<Driver['list']>(() => ({
 
 const storageDelete = vi.fn<(key: string) => Promise<void>>(async () => undefined);
 const storageDeleteIn = vi.fn<(location: string, key: string) => void>();
+const storageListIn = vi.fn<(location: string, prefix: string | undefined) => void>();
 const storageRead = vi.fn();
 
 vi.mock('../storage/index.js', () => ({
@@ -40,7 +41,10 @@ vi.mock('../storage/index.js', () => ({
 		location: (name: string) => ({
 			write: storageWrite,
 			stat: storageStat,
-			list: storageList,
+			list: (prefix?: string) => {
+				storageListIn(name, prefix);
+				return storageList(prefix);
+			},
 			delete: (key: string) => {
 				storageDeleteIn(name, key);
 				return storageDelete(key);
@@ -574,6 +578,73 @@ describe('Integration Tests', () => {
 					.response({ folder: null, filename_download: 'old.bin', storage, filename_disk, id });
 			}
 
+			const downloadNames = [
+				['report.v1\\final', 'application/octet-stream', '.bin'],
+				['photo.JPG', 'image/jpeg', '.JPG'],
+				['folder\\photo.png', 'image/png', '.png'],
+				['folder/photo.png', 'image/png', '.png'],
+				['notes', 'text/plain', '.txt'],
+			] as const;
+
+			function skipImageMetadata() {
+				vi.spyOn(FilesService.prototype, 'getMetadata').mockResolvedValue({});
+				storageRead.mockResolvedValue(Readable.from([]));
+			}
+
+			const savedDownloadName = () =>
+				vi.mocked(ItemsService.prototype.updateOne).mock.calls.at(-1)![1]['filename_download'];
+
+			it.each(downloadNames)('names a new upload of %s (%s) with a flat key ending %s', async (name, type, ext) => {
+				const created = 'aaaaaaaa-1111-2222-3333-eeeeeeeeeeee';
+				vi.spyOn(ItemsService.prototype, 'createOne').mockResolvedValue(created);
+				skipImageMetadata();
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data, filename_download: name, type }, undefined, {
+					emitEvents: false,
+				});
+
+				expect(storageWrite.mock.calls[0]![0]).toBe(`${created}${ext}`);
+				expect(savedDownloadName()).toBe(name);
+			});
+
+			it.each(downloadNames)('names a replacement of %s (%s) with a flat key ending %s', async (name, type, ext) => {
+				mockExisting();
+				skipImageMetadata();
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data, filename_download: name, type }, primaryKey, {
+					emitEvents: false,
+				});
+
+				const key = storageWrite.mock.calls[0]![0];
+
+				expect(savedDownloadName()).toBe(name);
+				expect(key.startsWith(`${primaryKey}-`)).toBe(true);
+				expect(key.slice(primaryKey.length + 1)).toHaveLength(10 + ext.length);
+				expect(key.endsWith(ext)).toBe(true);
+				expect(key).not.toMatch(/[\\/]/);
+			});
+
+			it('keeps a replacement named from a download name with a backslash, as a driver lists it', async () => {
+				mockExistingStored(`${primaryKey}.bin`);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						const fresh = storageWrite.mock.calls[0]![0];
+						yield `${primaryKey}.bin`;
+						yield fresh.replaceAll('\\', '/');
+					},
+				});
+
+				await uploadService().uploadOne(
+					Readable.from(['x']),
+					{ ...data, filename_download: 'report.v1\\final' },
+					primaryKey,
+					{ emitEvents: false }
+				);
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}.bin`]]);
+			});
+
 			it('deletes the previous object even when the listing returns nothing', async () => {
 				mockExistingStored(`${primaryKey}-previousAb.bin`);
 
@@ -628,6 +699,7 @@ describe('Integration Tests', () => {
 				const finalPayload = vi.mocked(ItemsService.prototype.updateOne).mock.calls.at(-1)![1];
 
 				expect(validated).not.toHaveProperty('filename_disk');
+				expect(validated).not.toHaveProperty('id');
 				expect(finalPayload).toMatchObject({ filename_disk: fresh });
 			});
 
@@ -640,6 +712,7 @@ describe('Integration Tests', () => {
 				['a short suffix', `${primaryKey}-short.bin`],
 				['a suffix outside the nanoid alphabet', `${primaryKey}-AbCdEf!hIj.bin`],
 				['another separator before the suffix', `${primaryKey}_AbCdEfGhIj.bin`],
+				['an eleven-character suffix', `${primaryKey}-AbCdEfGhIjK.bin`],
 			])('never deletes a previous name that points at %s, and still lists', async (_label, filename_disk) => {
 				mockExistingStored(filename_disk);
 
@@ -670,17 +743,20 @@ describe('Integration Tests', () => {
 
 				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
 
+				expect(storageListIn.mock.calls).toStrictEqual([['archive', primaryKey]]);
 				expect(storageDeleteIn.mock.calls).toStrictEqual([['archive', `${primaryKey}.bin`]]);
 			});
 
-			it('judges stored and listed names against the stored ID, not the spelling of the request', async () => {
+			it('judges stored and listed names against the stored ID on a listing that ignores case', async () => {
 				mockExistingStored(`${primaryKey}.bin`);
 
-				storageList.mockReturnValue({
+				storageList.mockImplementation((prefix = '') => ({
 					async *[Symbol.asyncIterator]() {
-						yield `${primaryKey}__thumbnail.bin`;
+						for (const name of [`${primaryKey}__thumbnail.bin`, 'bbbbbbbb-1111-2222-3333-cccccccccccc.bin']) {
+							if (name.toLowerCase().startsWith(prefix.toLowerCase())) yield name;
+						}
 					},
-				});
+				}));
 
 				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey.toUpperCase(), {
 					emitEvents: false,

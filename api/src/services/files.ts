@@ -180,16 +180,16 @@ export class FilesService extends ItemsService {
 			Object.assign(payload, authorizationService.validatePayload('update', 'directus_files', payload));
 		}
 
+		// path.win32 treats both separators as boundaries, so a download name can't put one in the storage key.
 		const fileExtension =
-			path.extname(payload.filename_download!) || (payload.type && '.' + extension(payload.type)) || '';
+			path.win32.extname(payload.filename_download!) || (payload.type && '.' + extension(payload.type)) || '';
 
 		if (primaryKey === undefined) {
 			primaryKey = await this.createOne(payload, { emitEvents: false });
 			payload.filename_disk = primaryKey + (fileExtension || '');
 		} else {
 			// Write the replacement to a fresh, primary-key-prefixed object so the existing file stays
-			// intact until the write succeeds. A flat key (no path separator) keeps drivers whose public
-			// id strips directories on the primary-key prefix that deletion relies on.
+			// intact until the write succeeds.
 			payload.filename_disk = `${primaryKey}-${nanoid(REPLACEMENT_SUFFIX_LENGTH)}${fileExtension || ''}`;
 		}
 
