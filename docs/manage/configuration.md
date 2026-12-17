@@ -222,7 +222,7 @@ STORAGE_AZURE_ACCOUNT_NAME="..."
 STORAGE_AZURE_ACCOUNT_KEY="..."
 ```
 
-For Cloudinary:
+Cloudinary supports both public and restricted delivery. Direct Cloudinary URLs are public by default.
 
 ```bash
 STORAGE_LOCATIONS="cloudinary"
@@ -231,6 +231,10 @@ STORAGE_CLOUDINARY_CLOUD_NAME="..."
 STORAGE_CLOUDINARY_API_KEY="..."
 STORAGE_CLOUDINARY_API_SECRET="..."
 ```
+
+[CairnCMS file permissions](/docs/api/files/#permission-semantics) control access through `/assets/<id>`. To restrict direct URLs as well, configure [access controls in Cloudinary](https://cloudinary.com/documentation/control_access_to_media).
+
+Set `STORAGE_CLOUDINARY_ROOT="cairncms"` if you want Cloudinary public IDs for this location to start with `cairncms/`. In [dynamic folder mode](https://cloudinary.com/documentation/folder_modes), you organize Media Library folders separately.
 
 Any `STORAGE_<LOCATION>_*` key beyond the named ones above passes through to the driver. ACL settings, server-side encryption options, health-check thresholds, and other driver-specific knobs are all set this way.
 

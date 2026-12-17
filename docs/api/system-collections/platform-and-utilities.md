@@ -71,6 +71,8 @@ Returns a health-check payload following the `application/health+json` conventio
 
 The endpoint is unauthenticated for the overall status and gated behind admin access for the per-subsystem detail. Use this as a load balancer health probe and as the entry point for operator monitoring.
 
+If `storage:<location>:responseTime` reports `error`, check that CairnCMS can write, read, and delete files in that location. The reported time covers only the write and read.
+
 ### `GET /server/specs/oas`
 
 Generates an OpenAPI 3 document for the running deployment. The spec includes every collection (user-defined and system) that the requesting role can read, with collection-tagged paths filtered by per-collection permissions. Tags that do not represent a collection (Server, Utilities, Extensions, Schema, Auth, and so on) are included unconditionally. So `/utils/cache/clear` shows up in the spec for every caller, even though only admins can successfully invoke it. Use the per-route descriptions and the underlying permission model to understand which calls will succeed; do not infer reachable surface from spec inclusion alone.

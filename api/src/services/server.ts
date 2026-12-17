@@ -3,6 +3,7 @@ import { toArray } from '@cairncms/utils';
 import type { Knex } from 'knex';
 import { merge } from 'lodash-es';
 import { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
 import { performance } from 'perf_hooks';
 import { getCache } from '../cache.js';
 import getDatabase, { hasDatabaseConnection } from '../database/index.js';
@@ -381,20 +382,22 @@ export class ServerService {
 				];
 
 				const startTime = performance.now();
+				let endTime: number | undefined;
 
 				try {
 					await disk.write(`health-${checkID}`, Readable.from(['check']));
-					const fileStream = await disk.read(`health-${checkID}`);
 
-					fileStream.on('data', async () => {
-						fileStream.destroy();
+					try {
+						await buffer(await disk.read(`health-${checkID}`));
+					} finally {
+						endTime = performance.now();
 						await disk.delete(`health-${checkID}`);
-					});
+					}
 				} catch (err: any) {
 					checks[`storage:${location}:responseTime`]![0]!.status = 'error';
 					checks[`storage:${location}:responseTime`]![0]!.output = err;
 				} finally {
-					const endTime = performance.now();
+					endTime ??= performance.now();
 					checks[`storage:${location}:responseTime`]![0]!.observedValue = +(endTime - startTime).toFixed(3);
 
 					if (

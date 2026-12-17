@@ -56,7 +56,7 @@ export class DriverGCS implements Driver {
 	}
 
 	async delete(filepath: string) {
-		await this.file(this.fullPath(filepath)).delete();
+		await this.file(this.fullPath(filepath)).delete({ ignoreNotFound: true });
 	}
 
 	async stat(filepath: string) {

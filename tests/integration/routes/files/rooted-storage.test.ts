@@ -119,6 +119,42 @@ describe('/files in an S3 location with a root', () => {
 		expect(Buffer.compare(asset.body, replacementBytes)).toBe(0);
 	});
 
+	test('replacing a file whose download name holds a backslash keeps the replacement readable', async ({
+		api,
+		storage,
+	}) => {
+		const replacementBytes = readFileSync(replacementPath);
+		const file = await upload(api, api.adminToken);
+
+		await setupRequest(api.url)
+			.patch(`/files/${file.id}`)
+			.set('Authorization', `Bearer ${api.adminToken}`)
+			.send({ filename_download: 'report.v1\\final' });
+
+		const renamed = await setupRequest(api.url)
+			.get(`/files/${file.id}`)
+			.query({ fields: 'filename_download' })
+			.set('Authorization', `Bearer ${api.adminToken}`);
+
+		expect(renamed.body.data.filename_download).toBe('report.v1\\final');
+
+		const replaced = await replace(api, api.adminToken, file.id);
+
+		expect(replaced.statusCode).toBe(200);
+
+		const filenameDisk = replaced.body.data.filename_disk;
+
+		expect(replaced.body.data.filename_download).toBe('report.v1\\final');
+		expect(filenameDisk).toMatch(new RegExp(`^${file.id}-[A-Za-z0-9_-]{10}\\.png$`));
+		expect(await storedKeys(storage, file.id)).toEqual([`uploads/${filenameDisk}`]);
+		expect(Buffer.compare(await storedBytes(storage, `uploads/${filenameDisk}`), replacementBytes)).toBe(0);
+
+		const asset = await request(api.url).get(`/assets/${file.id}`).set('Authorization', `Bearer ${api.adminToken}`);
+
+		expect(asset.statusCode).toBe(200);
+		expect(Buffer.compare(asset.body, replacementBytes)).toBe(0);
+	});
+
 	test('deleting a file removes its object and thumbnail', async ({ api, storage }) => {
 		const file = await upload(api, api.adminToken);
 
