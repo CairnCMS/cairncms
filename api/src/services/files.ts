@@ -46,6 +46,10 @@ function sanitizeFilePayload<T extends Partial<File>>(payload: T): T {
 	return sanitized as T;
 }
 
+function withoutExtension(filepath: string) {
+	return filepath.slice(0, filepath.length - path.extname(filepath).length);
+}
+
 export class FilesService extends ItemsService {
 	constructor(options: AbstractServiceOptions) {
 		super('directus_files', options);
@@ -183,10 +187,12 @@ export class FilesService extends ItemsService {
 			// is logged, not thrown.
 			const oldLocation = (existingFile as { storage?: string }).storage ?? payload.storage;
 			const disk = storage.location(oldLocation);
+			const liveName = withoutExtension(payload.filename_disk);
 
 			try {
 				for await (const filepath of disk.list(String(primaryKey))) {
-					if (oldLocation === payload.storage && filepath === payload.filename_disk) continue;
+					// A driver can list the live file under the extension of its detected format.
+					if (withoutExtension(filepath) === liveName) continue;
 					await disk.delete(filepath);
 				}
 			} catch (err: any) {

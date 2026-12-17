@@ -9,6 +9,7 @@ import type { Accountability, SchemaOverview } from '@cairncms/types';
 import type { Knex } from 'knex';
 import knex from 'knex';
 import { createTracker, MockClient, Tracker } from 'knex-mock-client';
+import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { MockedFunction, MockInstance } from 'vitest';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -488,6 +489,76 @@ describe('Integration Tests', () => {
 				const freshKey = (storageWrite.mock.calls[0] as unknown[])[0];
 				expect(storageDelete).toHaveBeenCalledWith(`${primaryKey}.bin`);
 				expect(storageDelete).not.toHaveBeenCalledWith(freshKey);
+			});
+
+			it.each([
+				['photo.png', '.jpg'],
+				['photo.png', '.jpeg'],
+				['photo.PNG', '.png'],
+				['photo.jpeg', '.jpg'],
+			])(
+				'keeps a %s replacement that the storage lists with %s, and deletes the previous objects',
+				async (filename_download, listedExtension) => {
+					mockExisting();
+
+					const fresh = () => (storageWrite.mock.calls[0] as unknown[])[0] as string;
+
+					const listedFresh = () =>
+						`${fresh().slice(0, fresh().length - path.extname(fresh()).length)}${listedExtension}`;
+
+					storageList.mockReturnValue({
+						async *[Symbol.asyncIterator]() {
+							yield `${primaryKey}.png`;
+							yield listedFresh();
+							yield `${primaryKey}__thumbnail.png`;
+						},
+					});
+
+					await uploadService().uploadOne(Readable.from(['x']), { ...data, filename_download }, primaryKey, {
+						emitEvents: false,
+					});
+
+					expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}.png`], [`${primaryKey}__thumbnail.png`]]);
+				}
+			);
+
+			it('deletes the previous objects that share the primary key but not the live name', async () => {
+				mockExisting();
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						const fresh = (storageWrite.mock.calls[0] as unknown[])[0] as string;
+						yield `${primaryKey}-earlierAbCd.bin`;
+						yield `${fresh.slice(0, -'.bin'.length)}__thumbnail.bin`;
+						yield fresh;
+					},
+				});
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				const fresh = (storageWrite.mock.calls[0] as unknown[])[0] as string;
+
+				expect(storageDelete.mock.calls).toStrictEqual([
+					[`${primaryKey}-earlierAbCd.bin`],
+					[`${fresh.slice(0, -'.bin'.length)}__thumbnail.bin`],
+				]);
+			});
+
+			it('keeps the replacement when the previous location name shares its storage', async () => {
+				tracker.on
+					.select(/select "folder", "filename_download"/)
+					.response({ folder: null, filename_download: 'old.bin', storage: 'archive' });
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}.bin`;
+						yield (storageWrite.mock.calls[0] as unknown[])[0] as string;
+					},
+				});
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}.bin`]]);
 			});
 
 			function mockExistingWithMetadata() {
