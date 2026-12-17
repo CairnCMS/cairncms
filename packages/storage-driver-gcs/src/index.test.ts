@@ -282,11 +282,52 @@ describe('#delete', () => {
 		expect(driver['file']).toHaveBeenCalledWith(sample.path.inputFull);
 	});
 
-	test('Calls delete on file', async () => {
+	test('Calls delete on file, treating a missing object as deleted', async () => {
 		await driver.delete(sample.path.input);
 
 		expect(mockFile.delete).toHaveBeenCalledOnce();
-		expect(mockFile.delete).toHaveBeenCalledWith();
+		expect(mockFile.delete).toHaveBeenCalledWith({ ignoreNotFound: true });
+	});
+});
+
+describe('#delete with the real client', () => {
+	let request: Mock;
+
+	beforeEach(async () => {
+		const actual = await vi.importActual<typeof import('@google-cloud/storage')>('@google-cloud/storage');
+		const bucket = new actual.Storage({ projectId: 'project' }).bucket('bucket');
+
+		request = vi.fn();
+		bucket.request = request as unknown as Bucket['request'];
+
+		driver['bucket'] = bucket;
+	});
+
+	function answer(error: Error | null) {
+		request.mockImplementation((_reqOpts: unknown, callback: (err: Error | null, body?: unknown) => void) =>
+			callback(error, {})
+		);
+	}
+
+	test('Sends one DELETE for the object', async () => {
+		answer(null);
+
+		await driver.delete(sample.path.input);
+
+		expect(request).toHaveBeenCalledOnce();
+		expect(request.mock.calls[0]![0]).toMatchObject({ method: 'DELETE' });
+	});
+
+	test('Resolves when the object is already gone', async () => {
+		answer(Object.assign(new Error('No such object'), { code: 404 }));
+
+		await expect(driver.delete(sample.path.input)).resolves.toBeUndefined();
+	});
+
+	test.each([403, 500])('Rejects on a %i', async (code) => {
+		answer(Object.assign(new Error(`Failed with ${code}`), { code }));
+
+		await expect(driver.delete(sample.path.input)).rejects.toMatchObject({ code });
 	});
 });
 
