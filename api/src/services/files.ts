@@ -651,18 +651,27 @@ export class FilesService extends ItemsService {
 
 		await super.deleteMany(keys);
 
+		// The rows are already gone, so every file's storage is attempted before the first failure is reported.
+		let firstFailure: { error: unknown } | undefined;
+
 		for (const file of files) {
-			const disk = storage.location(file['storage']);
-			const filename = filenames.get(String(file['id'])) ?? null;
+			try {
+				const disk = storage.location(file['storage']);
+				const filename = filenames.get(String(file['id'])) ?? null;
 
-			if (filename) await disk.delete(filename);
+				if (filename) await disk.delete(filename);
 
-			for await (const filepath of disk.list(file['id'])) {
-				if (filepath === filename) continue;
-				if (await this.belongsToAnotherFile(filepath, file['id'])) continue;
-				await disk.delete(filepath);
+				for await (const filepath of disk.list(file['id'])) {
+					if (filepath === filename) continue;
+					if (await this.belongsToAnotherFile(filepath, file['id'])) continue;
+					await disk.delete(filepath);
+				}
+			} catch (error) {
+				firstFailure ??= { error };
 			}
 		}
+
+		if (firstFailure) throw firstFailure.error;
 
 		return keys;
 	}

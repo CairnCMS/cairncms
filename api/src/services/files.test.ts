@@ -38,21 +38,28 @@ const storageRead = vi.fn();
 
 vi.mock('../storage/index.js', () => ({
 	getStorage: vi.fn(async () => ({
-		location: (name: string) => ({
-			write: storageWrite,
-			stat: storageStat,
-			list: (prefix?: string) => {
-				storageListIn(name, prefix);
-				return storageList(prefix);
-			},
-			delete: (key: string) => {
-				storageDeleteIn(name, key);
-				return storageDelete(key);
-			},
-			read: storageRead,
-		}),
+		location: (name: string) => {
+			if (name === 'removed') throw new Error(`Location "${name}" doesn't exist.`);
+			return storageLocation(name);
+		},
 	})),
 }));
+
+function storageLocation(name: string) {
+	return {
+		write: storageWrite,
+		stat: storageStat,
+		list: (prefix?: string) => {
+			storageListIn(name, prefix);
+			return storageList(prefix);
+		},
+		delete: (key: string) => {
+			storageDeleteIn(name, key);
+			return storageDelete(key);
+		},
+		read: storageRead,
+	};
+}
 
 vi.mock('../emitter.js', () => ({
 	default: {
@@ -925,7 +932,7 @@ describe('Integration Tests', () => {
 			});
 		});
 
-		describe('deleteMany — stored object cleanup', () => {
+		describe('deleteMany: stored object cleanup', () => {
 			const primaryKey = 'aaaaaaaa-1111-2222-3333-dddddddddddd';
 			let readMany: MockInstance<ItemsService['readMany']>;
 
@@ -1066,6 +1073,92 @@ describe('Integration Tests', () => {
 					['local', `${primaryKey}.png`],
 					['archive', `${second}-AbCdEfGhIj.jpg`],
 				]);
+			});
+
+			describe('when one file storage fails', () => {
+				const second = 'bbbbbbbb-1111-2222-3333-dddddddddddd';
+				const firstFailure = new Error('first storage failed');
+				const secondFailure = new Error('second storage failed');
+
+				const secondCleaned = [
+					['archive', `${second}.png`],
+					['archive', `${second}__thumbnail.png`],
+				];
+
+				beforeEach(() => {
+					readMany.mockResolvedValue([
+						{ id: primaryKey, storage: 'local' },
+						{ id: second, storage: 'archive' },
+					]);
+
+					tracker.on.select(/select "id", "filename_disk" from "directus_files"/).response([
+						{ id: primaryKey, filename_disk: `${primaryKey}.png` },
+						{ id: second, filename_disk: `${second}.png` },
+					]);
+
+					storageList.mockImplementation((prefix = '') => ({
+						async *[Symbol.asyncIterator]() {
+							yield `${prefix}__thumbnail.png`;
+						},
+					}));
+				});
+
+				it("still cleans up the next file when the first file's direct delete fails", async () => {
+					storageDelete.mockImplementation(async (key) => {
+						if (key === `${primaryKey}.png`) throw firstFailure;
+					});
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toBe(firstFailure);
+
+					expect(storageDeleteIn.mock.calls).toStrictEqual([['local', `${primaryKey}.png`], ...secondCleaned]);
+				});
+
+				it("still cleans up the next file when the first file's listing fails", async () => {
+					storageList.mockImplementation((prefix = '') => ({
+						async *[Symbol.asyncIterator]() {
+							if (prefix === primaryKey) throw firstFailure;
+							yield `${prefix}__thumbnail.png`;
+						},
+					}));
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toBe(firstFailure);
+
+					expect(storageDeleteIn.mock.calls).toStrictEqual([['local', `${primaryKey}.png`], ...secondCleaned]);
+				});
+
+				it("still cleans up the next file when the first file's storage location is no longer configured", async () => {
+					readMany.mockResolvedValue([
+						{ id: primaryKey, storage: 'removed' },
+						{ id: second, storage: 'archive' },
+					]);
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toThrow(`Location "removed" doesn't exist.`);
+
+					expect(storageDeleteIn.mock.calls).toStrictEqual(secondCleaned);
+				});
+
+				it('attempts every file and reports the first failure when both fail', async () => {
+					storageDelete.mockImplementation(async (key) => {
+						if (key === `${primaryKey}.png`) throw firstFailure;
+						if (key === `${second}.png`) throw secondFailure;
+					});
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toBe(firstFailure);
+
+					expect(storageDeleteIn.mock.calls).toStrictEqual([
+						['local', `${primaryKey}.png`],
+						['archive', `${second}.png`],
+					]);
+				});
+
+				it('touches no storage when the row delete is refused', async () => {
+					vi.mocked(ItemsService.prototype.deleteMany).mockRejectedValue(new ForbiddenException());
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toBeInstanceOf(ForbiddenException);
+
+					expect(storageListIn).not.toHaveBeenCalled();
+					expect(storageDeleteIn).not.toHaveBeenCalled();
+				});
 			});
 
 			it.each([
