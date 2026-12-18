@@ -486,6 +486,7 @@ export async function applyDiff(
 			}
 		);
 	} catch (err) {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- committed is set in the transaction's commit callback.
 		if (committed) throw err;
 
 		const foreignKeysRestored = await restoreForeignKeys();
@@ -497,6 +498,7 @@ export async function applyDiff(
 			throw new SchemaStateChangedException();
 		}
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- writesStarted is set inside the transaction callback.
 		if (!writesStarted && foreignKeysRestored) throw err;
 
 		const persisted = await readObservedStateOrUnknown(database, touched);

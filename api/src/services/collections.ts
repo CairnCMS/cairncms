@@ -90,6 +90,7 @@ export class CollectionsService {
 
 	private assertFieldTypesSupported(payload: RawCollection): void {
 		for (const field of payload.fields ?? []) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Request bodies can omit a field's type.
 			if (field.type && ALIAS_TYPES.includes(field.type) === false) assertFieldTypeIsSupported(field);
 		}
 	}
@@ -164,6 +165,7 @@ export class CollectionsService {
 
 					await trx.schema.createTable(payload.collection, (table) => {
 						for (const field of payload.fields!) {
+							// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Request bodies can omit a field's type.
 							if (field.type && ALIAS_TYPES.includes(field.type) === false) {
 								fieldsService.addColumnToTable(table, field);
 							}

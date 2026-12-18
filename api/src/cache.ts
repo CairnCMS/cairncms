@@ -27,6 +27,7 @@ const messenger = getMessenger();
 
 if (env['MESSENGER_STORE'] === 'redis' && env['CACHE_STORE'] === 'memory' && env['CACHE_AUTO_PURGE']) {
 	messenger.subscribe('schemaChanged', async (opts) => {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Messenger payloads are parsed from Redis and may not be objects.
 		if (cache && opts?.['autoPurgeCache'] !== false) {
 			await cache.clear();
 		}

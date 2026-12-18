@@ -105,6 +105,7 @@ async function getDatabaseSchema(database: Knex, schemaInspector: SchemaInspecto
 					field: column.column_name,
 					defaultValue: getDefaultValue(column) ?? null,
 					nullable: column.is_nullable,
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Some database catalogs can report is_generated as null.
 					generated: column.is_generated ?? false,
 					type: getLocalType(column),
 					dbType: column.data_type,

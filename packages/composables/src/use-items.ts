@@ -196,6 +196,7 @@ export function useItems(collection: Ref<string | null>, query: ComputedQuery): 
 
 			items.value = fetchedItems;
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Extension layouts may omit page.
 			if (page && fetchedItems.length === 0 && page.value !== 1) {
 				(page as Ref<Query['page']>).value = 1;
 			}
@@ -206,6 +207,7 @@ export function useItems(collection: Ref<string | null>, query: ComputedQuery): 
 				error.value = err;
 			}
 		} finally {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Another request can clear the shared timer while this one runs.
 			if (loadingTimeout && !isCurrentRequestCanceled) {
 				clearTimeout(loadingTimeout);
 				loadingTimeout = null;

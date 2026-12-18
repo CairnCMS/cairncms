@@ -249,6 +249,7 @@ export function createConfinedHostBroker(
 		let size: number;
 
 		try {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JSON.stringify returns undefined for undefined, functions, and symbols.
 			size = Buffer.byteLength(JSON.stringify(value) ?? 'null', 'utf8');
 		} catch {
 			return { ok: false, error: { code: 'internal', message: 'the setting value is not serializable' } };
@@ -283,6 +284,7 @@ export function createConfinedHostBroker(
 
 		if (binding.kind === 'flow-operation-option') {
 			if (binding.operationId !== context.operationId) return fail(denied('the secret reference is not valid'));
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Deny any secret binding kind this code doesn't know.
 		} else if (binding.kind === 'extension-setting') {
 			if (binding.extensionId !== context.extensionId || binding.contributionId !== context.contributionId) {
 				return fail(denied('the secret reference is not valid'));

@@ -33,6 +33,7 @@ export function buildExtensionSettingsReader(deps: {
 			let readRows: () => Promise<StoredSettingRow[]>;
 
 			if (options !== undefined) {
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Extension code calls this at run time and can pass any options.
 				if (options.scope !== 'collection') return null;
 				if (declaredScope !== 'collection') return null;
 				if (typeof options.collection !== 'string' || options.collection.length === 0) return null;

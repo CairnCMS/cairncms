@@ -878,6 +878,7 @@ export function applySearch(
 			}
 		});
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- emitted is set inside the forEach callback above.
 		if (!emitted) {
 			this.whereRaw('1 = 0');
 		}
@@ -911,6 +912,7 @@ export function validateAggregateOperands(schema: SchemaOverview, collection: st
 	const fields = schema.collections[collection]?.fields ?? {};
 
 	for (const [operation, operands] of Object.entries(aggregate)) {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Aggregate values come from the query string and can be null.
 		if (!operands) continue;
 		if (!VALUE_DERIVING_AGGREGATE_OPS.has(operation)) continue;
 
@@ -937,6 +939,7 @@ export function applyAggregate(
 	hasJoins: boolean
 ): void {
 	for (const [operation, fields] of Object.entries(aggregate)) {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Aggregate values come from the query string and can be null.
 		if (!fields) continue;
 
 		for (const field of fields) {

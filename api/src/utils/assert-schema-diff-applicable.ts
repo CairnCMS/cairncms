@@ -105,6 +105,7 @@ export function assertSchemaDiffApplicable(
 			let primary = '';
 
 			for (const field of embedded) {
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A schema diff or snapshot can carry a field with no type.
 				if (field.type && ALIAS_TYPES.includes(field.type) === false) {
 					assertFieldTypeIsSupported(field);
 				}
@@ -221,6 +222,7 @@ export function assertSchemaDiffApplicable(
 			const exists = field in frozen.fields || (fieldRows.get(collection)?.has(field) ?? false);
 			assertFieldAbsent(collection, field, exists);
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A schema diff or snapshot can carry a field with no type.
 			if (incoming.type && ALIAS_TYPES.includes(incoming.type) === false) {
 				assertFieldTypeIsSupported(incoming);
 			}
@@ -331,6 +333,7 @@ function isRuntimeVisible(field: SnapshotField | Field): boolean {
 function toFieldOverview(field: Field): FieldOverview {
 	return {
 		field: field.field,
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A schema diff or snapshot can carry a field with no type.
 		type: field.type ?? 'unknown',
 		defaultValue: field.schema?.default_value ?? null,
 		nullable: field.schema?.is_nullable ?? true,
@@ -341,6 +344,7 @@ function toFieldOverview(field: Field): FieldOverview {
 		special: field.meta?.special ?? [],
 		note: field.meta?.note ?? null,
 		validation: field.meta?.validation ?? null,
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A schema diff or snapshot can carry a field with no type.
 		alias: field.type ? ALIAS_TYPES.includes(field.type) : false,
 	};
 }

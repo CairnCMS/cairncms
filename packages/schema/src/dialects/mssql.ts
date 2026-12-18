@@ -419,6 +419,7 @@ export default class MSSQL implements SchemaInspector {
 		);
 
 		if (table) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- knex raw results are unchecked, and the driver can resolve undefined.
 			return result?.filter((row) => row.table === table);
 		}
 

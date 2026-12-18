@@ -708,6 +708,7 @@ export class PayloadService {
 
 				for (let i = 0; i < updates.length; i++) {
 					const relatedRecord = updates[i];
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 					const resolvedParent = parent ?? payload[currentPrimaryKeyField];
 
 					if (typeof relatedRecord === 'string' || typeof relatedRecord === 'number') {
@@ -817,8 +818,10 @@ export class PayloadService {
 				const { error } = nestedUpdateSchema.validate(alterations);
 				if (error) throw new InvalidPayloadException(`Invalid one-to-many update structure: ${error.message}`);
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request's alterations object can omit create, update, or delete.
 				if (alterations.create) {
 					const sortField = relation.meta.sort_field;
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 					const resolvedParent = parent ?? payload[currentPrimaryKeyField];
 
 					for (const item of alterations.create) {
@@ -839,6 +842,7 @@ export class PayloadService {
 							const record = cloneDeep(item);
 
 							// add sort field value if it is not supplied in the item
+							// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 							if (parent !== null && record[sortField] === undefined) {
 								record[sortField] = highestOrderNumber?.max ? highestOrderNumber.max + index + 1 : index + 1;
 							}
@@ -864,10 +868,12 @@ export class PayloadService {
 					});
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request's alterations object can omit create, update, or delete.
 				if (alterations.update) {
 					const primaryKeyField = this.schema.collections[relation.collection]!.primary;
 
 					for (const item of alterations.update) {
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 						const resolvedParent = parent ?? payload[currentPrimaryKeyField];
 						const content = omit(item, primaryKeyField);
 
@@ -894,6 +900,7 @@ export class PayloadService {
 					}
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request's alterations object can omit create, update, or delete.
 				if (alterations.delete && alterations.delete.length > 0) {
 					const query: Query = {
 						filter: {

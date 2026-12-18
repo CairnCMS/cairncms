@@ -48,6 +48,7 @@ export default async function runAST(
 	schema: SchemaOverview,
 	options: RunASTOptions
 ): Promise<null | Item | Item[]> {
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Callers outside the type system must not run a query without accountability.
 	if (options?.accountability === undefined) {
 		throw new Error('runAST requires explicit accountability; pass null for trusted/system callers');
 	}
@@ -581,6 +582,7 @@ function removeTemporaryFields(
 		for (const rawItem of rawItems) {
 			const relatedCollection: string = parentItem?.[ast.relation.meta!.one_collection_field!];
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Nested fields come from untyped row data and can be missing.
 			if (rawItem === null || rawItem === undefined) return rawItem;
 
 			let item = rawItem;
@@ -624,6 +626,7 @@ function removeTemporaryFields(
 		}
 
 		for (const rawItem of rawItems) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Nested fields come from untyped row data and can be missing.
 			if (rawItem === null || rawItem === undefined) return rawItem;
 
 			let item = rawItem;

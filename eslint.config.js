@@ -216,6 +216,10 @@ module.exports = defineConfig([
 			'@typescript-eslint/await-thenable': 'error',
 			'@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: false }],
 			'@typescript-eslint/no-misused-promises': 'error',
+			'@typescript-eslint/no-unnecessary-condition': [
+				'error',
+				{ allowConstantLoopConditions: 'only-allowed-literals' },
+			],
 			'@typescript-eslint/only-throw-error': 'error',
 			'@typescript-eslint/prefer-promise-reject-errors': ['error', { allowThrowingUnknown: true }],
 			'@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
@@ -236,12 +240,24 @@ module.exports = defineConfig([
 		},
 	},
 	{
+		// In test code, a defensive check makes a failure report the mismatch instead of crashing.
+		files: [
+			'{api,packages,sdk}/**/*.test.{ts,cts,mts}',
+			'sdk/tests/**/*.{ts,cts,mts}',
+			'tests/**/*.{ts,cts,mts}',
+			'api/src/__utils__/**/*.{ts,cts,mts}',
+			'**/__fixtures__/**/*.{ts,cts,mts}',
+		],
+		rules: { '@typescript-eslint/no-unnecessary-condition': 'off' },
+	},
+	{
 		// Flow execution in this file is being reworked separately.
 		files: ['api/src/flows.ts'],
 		rules: {
 			'@typescript-eslint/await-thenable': 'off',
 			'@typescript-eslint/no-floating-promises': 'off',
 			'@typescript-eslint/no-misused-promises': 'off',
+			'@typescript-eslint/no-unnecessary-condition': 'off',
 			'@typescript-eslint/switch-exhaustiveness-check': 'off',
 		},
 	},
@@ -249,6 +265,11 @@ module.exports = defineConfig([
 		// A flow operation's thrown value becomes the data on its reject path.
 		files: ['api/src/operations/condition/index.ts', 'api/src/operations/request/index.ts'],
 		rules: { '@typescript-eslint/only-throw-error': 'off' },
+	},
+	{
+		// Flow operations are being reworked separately.
+		files: ['api/src/operations/trigger/index.ts'],
+		rules: { '@typescript-eslint/no-unnecessary-condition': 'off' },
 	},
 	{
 		// Where a cause could reach a log that skips redaction, catch without a parameter instead.

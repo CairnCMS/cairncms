@@ -36,6 +36,7 @@ import { ItemsService } from './items.js';
 const SERVER_CONTROLLED_FIELDS = ['filename_disk', 'uploaded_by'] as const;
 
 function sanitizeFilePayload<T extends Partial<File>>(payload: T): T {
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Request body array items may be null or not objects.
 	if (!payload || typeof payload !== 'object') return payload;
 	const sanitized = { ...payload } as Record<string, unknown>;
 
@@ -329,6 +330,7 @@ export class FilesService extends ItemsService {
 			pipeline(
 				stream,
 				sharp().metadata((err, sharpMetadata) => {
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- sharp passes null as the error on success, despite its typing.
 					if (err) {
 						reject(err);
 						return;
@@ -454,6 +456,7 @@ export class FilesService extends ItemsService {
 
 		if (idSelector !== undefined) {
 			if (
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The import body's id comes from the request and may be null.
 				idSelector === null ||
 				idSelector === '' ||
 				(typeof idSelector !== 'string' && typeof idSelector !== 'number')
@@ -632,6 +635,7 @@ export class FilesService extends ItemsService {
 		const storage = await getStorage();
 		const files = await super.readMany(keys, { fields: ['id', 'storage'], limit: -1 });
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the result, so this denies before any row is deleted.
 		if (!files) {
 			throw new ForbiddenException();
 		}

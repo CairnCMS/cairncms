@@ -252,6 +252,7 @@ export class DispatchCoordinator {
 			if (!acquired) return;
 
 			try {
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The token can be cancelled while the semaphore is awaited.
 				if (entry.token.isCancelled) return;
 				if (!reservation.isActive()) continue;
 

@@ -148,6 +148,7 @@ async function attemptProbe(): Promise<void> {
 		// A superseded probe cannot release or reschedule the current generation's work.
 		if (generation === probeGeneration) {
 			recovering = false;
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- connected can change while the probe awaits.
 			if (state !== 'ready' && connected) scheduleRecovery();
 		}
 	}

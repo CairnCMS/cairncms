@@ -86,6 +86,7 @@ function typeName(value: unknown): string {
 	if (value === null) return 'null';
 	if (Array.isArray(value)) return 'array';
 	if (typeof value !== 'object') return typeof value;
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A value without a constructor can reach this error message.
 	return value.constructor?.name ?? 'object';
 }
 
@@ -224,6 +225,7 @@ export function parseConfigYaml(source: string, label: string): unknown {
 	} catch (err) {
 		if (err instanceof YAMLException) {
 			const position =
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- js-yaml throws some errors without a position, despite its type.
 				typeof err.mark?.line === 'number' ? ` at line ${err.mark.line + 1}, column ${err.mark.column + 1}` : '';
 
 			throw new ConfigInvalidException(

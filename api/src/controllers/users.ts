@@ -379,6 +379,7 @@ router.post(
 
 			const role = (await rolesService.readOne(req.accountability.role)) as Role;
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the role, which skips the two-factor override.
 			if (role && role.enforce_tfa) {
 				const existingPermission = req.accountability.permissions?.find(
 					(p) => p.collection === 'directus_users' && p.action === 'update'
@@ -434,6 +435,7 @@ router.post(
 
 			const role = (await rolesService.readOne(req.accountability.role)) as Role;
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the role, which skips the two-factor override.
 			if (role && role.enforce_tfa) {
 				const existingPermission = req.accountability.permissions?.find(
 					(p) => p.collection === 'directus_users' && p.action === 'update'

@@ -264,6 +264,7 @@ export class ExportService {
 							count: ['*'],
 						},
 					})
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can replace the result with null.
 					.then((result) => Number(result?.[0]?.['count'] ?? 0));
 
 				const requestedLimit = query.limit ?? -1;
@@ -370,6 +371,7 @@ export class ExportService {
 		}
 	): string {
 		if (format === 'json') {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The response data passed in can be empty.
 			let string = JSON.stringify(input || null, null, '\t');
 
 			if (options?.includeHeader === false) string = string.split('\n').slice(1).join('\n');
@@ -414,6 +416,7 @@ export class ExportService {
 			return string;
 		}
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The export format comes from the request body and is only checked for presence.
 		if (format === 'yaml') {
 			return toYAML(input);
 		}

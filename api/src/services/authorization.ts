@@ -129,6 +129,7 @@ export class AuthorizationService {
 
 				if (aggregate && allowedFields.includes('*') === false) {
 					for (const aliasMap of Object.values(aggregate)) {
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Aggregate maps come from the query string and may hold null.
 						if (!aliasMap) continue;
 
 						for (const column of Object.values(aliasMap)) {
@@ -686,10 +687,12 @@ export class AuthorizationService {
 
 		if (Array.isArray(pk)) {
 			const result = await itemsService.readMany(pk, { ...query, limit: pk.length }, { permissionsAction: action });
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the result, so this denies instead of failing.
 			if (!result) throw new ForbiddenException();
 			if (result.length !== pk.length) throw new ForbiddenException();
 		} else {
 			const result = await itemsService.readOne(pk, query, { permissionsAction: action });
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the item, so this denies instead of failing.
 			if (!result) throw new ForbiddenException();
 		}
 	}

@@ -203,11 +203,12 @@ export function realtime(userConfig: WebSocketConfig = {}) {
 				const replayTargets = Array.from(subscriptions.entries());
 
 				for (let attempt = 1; attempt <= retries; attempt++) {
-					// check cancellation before scheduling each attempt, so a disconnect ends recovery promptly
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- disconnect() can set this between attempts, so check before scheduling each one.
 					if (wasManuallyDisconnected) return;
 
 					await reconnectDelay(floor + Math.floor(Math.random() * floor));
 
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- disconnect() can set this while the reconnect loop waits.
 					if (wasManuallyDisconnected) return;
 
 					try {
@@ -320,6 +321,7 @@ export function realtime(userConfig: WebSocketConfig = {}) {
 							return;
 						}
 
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The socket can close or change while the token is fetched.
 						if (state.code === 'open' && state.connection === socket) {
 							socket.send(auth({ access_token }));
 							lastRetriedToken = access_token;
@@ -369,6 +371,7 @@ export function realtime(userConfig: WebSocketConfig = {}) {
 					return;
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A WebSocket frame can be JSON null, a number, or an array.
 				if (message === null || typeof message !== 'object' || Array.isArray(message)) {
 					dispatchEvent(eventHandlers['message'], socket, message);
 					return;
@@ -532,7 +535,7 @@ export function realtime(userConfig: WebSocketConfig = {}) {
 							return teardown(error);
 						}
 
-						// a manual disconnect or timeout during getToken tears the attempt down; leave the socket alone
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A disconnect or timeout during getToken ends the attempt, so leave the socket alone.
 						if (settled) return;
 
 						if (!access_token) {
@@ -556,6 +559,7 @@ export function realtime(userConfig: WebSocketConfig = {}) {
 
 						const confirm = await ack;
 
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A timeout or disconnect() can end the attempt during the await above.
 						if (settled) return;
 
 						if (!(confirm['type'] === 'auth' && confirm['status'] === 'ok')) {
@@ -565,6 +569,7 @@ export function realtime(userConfig: WebSocketConfig = {}) {
 						debug('info', 'Authentication successful!');
 					}
 
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The logger call just above can run disconnect().
 					if (settled) return;
 					settled = true;
 					established = true;

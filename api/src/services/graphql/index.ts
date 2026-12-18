@@ -133,6 +133,7 @@ export class GraphQLService {
 	}
 
 	private stableStringify(value: unknown): string {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JSON.stringify returns undefined for undefined, functions, and symbols.
 		if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined';
 		if (Array.isArray(value)) return '[' + value.map((v) => this.stableStringify(v)).join(',') + ']';
 		const obj = value as Record<string, unknown>;
@@ -1603,6 +1604,7 @@ export class GraphQLService {
 		const result = await this.read(collection, query);
 
 		if (args['id']) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can replace the result with null.
 			return result?.[0] || null;
 		}
 

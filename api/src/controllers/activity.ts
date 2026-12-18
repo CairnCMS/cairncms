@@ -169,6 +169,7 @@ router.delete(
 
 		const item = await adminService.readOne(req.params['pk']!, { fields: ['action'] });
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the item, so this denies instead of failing.
 		if (!item || item['action'] !== Action.COMMENT) {
 			throw new ForbiddenException();
 		}
