@@ -47,16 +47,15 @@ export class AuthorizationService {
 	async processAST(ast: AST, action: PermissionsAction = 'read'): Promise<AST> {
 		const collectionsRequested = getCollectionsFromAST(ast);
 
-		const permissionsForCollections =
-			uniqWith(
-				this.accountability?.permissions?.filter((permission) => {
-					return (
-						permission.action === action &&
-						collectionsRequested.map(({ collection }) => collection).includes(permission.collection)
-					);
-				}),
-				(curr, prev) => curr.collection === prev.collection && curr.action === prev.action && curr.role === prev.role
-			) ?? [];
+		const permissionsForCollections = uniqWith(
+			this.accountability?.permissions?.filter((permission) => {
+				return (
+					permission.action === action &&
+					collectionsRequested.map(({ collection }) => collection).includes(permission.collection)
+				);
+			}),
+			(curr, prev) => curr.collection === prev.collection && curr.action === prev.action && curr.role === prev.role
+		);
 
 		// If the permissions don't match the collections, you don't have permission to read all of them
 		const uniqueCollectionsRequestedCount = uniq(collectionsRequested.map(({ collection }) => collection)).length;
@@ -112,10 +111,10 @@ export class AuthorizationService {
 			if (ast.type !== 'field' && ast.type !== 'functionField') {
 				if (ast.type === 'a2o') {
 					for (const [collection, children] of Object.entries(ast.children)) {
-						checkFields(collection, children, ast.query?.[collection]?.aggregate);
+						checkFields(collection, children, ast.query[collection]?.aggregate);
 					}
 				} else {
-					checkFields(ast.name, ast.children, ast.query?.aggregate);
+					checkFields(ast.name, ast.children, ast.query.aggregate);
 				}
 			}
 
@@ -130,6 +129,7 @@ export class AuthorizationService {
 
 				if (aggregate && allowedFields.includes('*') === false) {
 					for (const aliasMap of Object.values(aggregate)) {
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Aggregate maps come from the query string and may hold null.
 						if (!aliasMap) continue;
 
 						for (const column of Object.values(aliasMap)) {
@@ -169,12 +169,12 @@ export class AuthorizationService {
 					for (const collection of Object.keys(ast.children)) {
 						requiredFieldPermissions = mergeRequiredFieldPermissions(
 							requiredFieldPermissions,
-							extractRequiredFieldPermissions(collection, ast.query?.[collection]?.filter ?? {})
+							extractRequiredFieldPermissions(collection, ast.query[collection]?.filter ?? {})
 						);
 
 						requiredFieldPermissions = mergeRequiredFieldPermissions(
 							requiredFieldPermissions,
-							extractRequiredFieldPermissionsFromSort(collection, ast.query?.[collection]?.sort ?? [])
+							extractRequiredFieldPermissionsFromSort(collection, ast.query[collection]?.sort ?? [])
 						);
 
 						for (const child of ast.children[collection]!) {
@@ -195,12 +195,12 @@ export class AuthorizationService {
 				} else {
 					requiredFieldPermissions = mergeRequiredFieldPermissions(
 						requiredFieldPermissions,
-						extractRequiredFieldPermissions(ast.name, ast.query?.filter ?? {})
+						extractRequiredFieldPermissions(ast.name, ast.query.filter ?? {})
 					);
 
 					requiredFieldPermissions = mergeRequiredFieldPermissions(
 						requiredFieldPermissions,
-						extractRequiredFieldPermissionsFromSort(ast.name, ast.query?.sort ?? [])
+						extractRequiredFieldPermissionsFromSort(ast.name, ast.query.sort ?? [])
 					);
 
 					for (const child of ast.children) {
@@ -263,7 +263,7 @@ export class AuthorizationService {
 							// add virtual relation to the required permissions
 							const { relation } = getRelationInfo([], collection, filterKey);
 
-							if (relation?.collection && relation?.field) {
+							if (relation?.collection && relation.field) {
 								(result[relation.collection] || (result[relation.collection] = new Set())).add(relation.field);
 							}
 						}
@@ -553,7 +553,7 @@ export class AuthorizationService {
 		if (this.accountability?.admin === true) {
 			permission = {
 				id: 0,
-				role: this.accountability?.role,
+				role: this.accountability.role,
 				collection,
 				action,
 				permissions: {},
@@ -582,12 +582,12 @@ export class AuthorizationService {
 		const hasValidationRules =
 			isNil(permission.validation) === false && Object.keys(permission.validation ?? {}).length > 0;
 
-		const hasFieldValidationRules = fieldValidationRules && fieldValidationRules.length > 0;
+		const hasFieldValidationRules = fieldValidationRules.length > 0;
 
 		const requiredColumns: SchemaOverview['collections'][string]['fields'][string][] = [];
 
 		for (const field of Object.values(this.schema.collections[collection]!.fields)) {
-			const specials = field?.special ?? [];
+			const specials = field.special;
 
 			const hasGenerateSpecial = GENERATE_SPECIAL.some((name) => specials.includes(name));
 
@@ -687,10 +687,12 @@ export class AuthorizationService {
 
 		if (Array.isArray(pk)) {
 			const result = await itemsService.readMany(pk, { ...query, limit: pk.length }, { permissionsAction: action });
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the result, so this denies instead of failing.
 			if (!result) throw new ForbiddenException();
 			if (result.length !== pk.length) throw new ForbiddenException();
 		} else {
 			const result = await itemsService.readOne(pk, query, { permissionsAction: action });
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the item, so this denies instead of failing.
 			if (!result) throw new ForbiddenException();
 		}
 	}

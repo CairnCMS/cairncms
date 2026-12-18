@@ -7,6 +7,7 @@ import { MetaService } from '../services/meta.js';
 import { PermissionsService } from '../services/permissions.js';
 import type { PrimaryKey } from '../types/index.js';
 import asyncHandler from '../utils/async-handler.js';
+import { dataOrNull } from '../utils/data-or-null.js';
 import { sanitizeQuery } from '../utils/sanitize-query.js';
 
 const router = express.Router();
@@ -172,7 +173,7 @@ router.patch(
 
 		try {
 			const item = await service.readOne(primaryKey, req.sanitizedQuery);
-			res.locals['payload'] = { data: item || null };
+			res.locals['payload'] = { data: dataOrNull(item) };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();

@@ -150,7 +150,7 @@ export async function apply(snapshotPath: string, options?: { yes: boolean; dryR
 			}
 		}
 
-		if (!dryRun && !promptForChanges && tableDropWarnings.length > 0) {
+		if (!promptForChanges && tableDropWarnings.length > 0) {
 			for (const warning of tableDropWarnings) logger.warn(warning);
 		}
 

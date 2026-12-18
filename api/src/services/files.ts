@@ -36,6 +36,7 @@ import { ItemsService } from './items.js';
 const SERVER_CONTROLLED_FIELDS = ['filename_disk', 'uploaded_by'] as const;
 
 function sanitizeFilePayload<T extends Partial<File>>(payload: T): T {
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Request body array items may be null or not objects.
 	if (!payload || typeof payload !== 'object') return payload;
 	const sanitized = { ...payload } as Record<string, unknown>;
 
@@ -329,6 +330,7 @@ export class FilesService extends ItemsService {
 			pipeline(
 				stream,
 				sharp().metadata((err, sharpMetadata) => {
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- sharp passes null as the error on success, despite its typing.
 					if (err) {
 						reject(err);
 						return;
@@ -407,15 +409,15 @@ export class FilesService extends ItemsService {
 							}
 						}
 
-						if (fullMetadata?.iptc?.['Caption'] && typeof fullMetadata.iptc['Caption'] === 'string') {
-							metadata.description = fullMetadata.iptc?.['Caption'];
+						if (fullMetadata.iptc?.['Caption'] && typeof fullMetadata.iptc['Caption'] === 'string') {
+							metadata.description = fullMetadata.iptc['Caption'];
 						}
 
-						if (fullMetadata?.iptc?.['Headline'] && typeof fullMetadata.iptc['Headline'] === 'string') {
+						if (fullMetadata.iptc?.['Headline'] && typeof fullMetadata.iptc['Headline'] === 'string') {
 							metadata.title = fullMetadata.iptc['Headline'];
 						}
 
-						if (fullMetadata?.iptc?.['Keywords']) {
+						if (fullMetadata.iptc?.['Keywords']) {
 							metadata.tags = fullMetadata.iptc['Keywords'];
 						}
 
@@ -447,13 +449,14 @@ export class FilesService extends ItemsService {
 	/**
 	 * Import a single file from an external URL
 	 */
-	async importOne(importURL: string, body: Partial<File>): Promise<PrimaryKey> {
+	async importOne(importURL: string, body?: Partial<File>): Promise<PrimaryKey> {
 		const { id: idSelector, ...importBody } = body ?? {};
 
 		let primaryKey: PrimaryKey | undefined;
 
 		if (idSelector !== undefined) {
 			if (
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The import body's id comes from the request and may be null.
 				idSelector === null ||
 				idSelector === '' ||
 				(typeof idSelector !== 'string' && typeof idSelector !== 'number')
@@ -500,7 +503,7 @@ export class FilesService extends ItemsService {
 				(permission) => permission.collection === 'directus_files' && permission.action === 'create'
 			);
 
-			if (this.accountability && this.accountability?.admin !== true && !fileCreatePermissions) {
+			if (this.accountability && this.accountability.admin !== true && !fileCreatePermissions) {
 				throw new ForbiddenException();
 			}
 		}
@@ -632,6 +635,7 @@ export class FilesService extends ItemsService {
 		const storage = await getStorage();
 		const files = await super.readMany(keys, { fields: ['id', 'storage'], limit: -1 });
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the result, so this denies before any row is deleted.
 		if (!files) {
 			throw new ForbiddenException();
 		}

@@ -18,7 +18,7 @@ export async function up(knex: Knex): Promise<void> {
 			continue;
 		}
 
-		if (parsedSpecial && isArray(parsedSpecial)) {
+		if (isArray(parsedSpecial)) {
 			let updateRequired = false;
 
 			parsedSpecial = parsedSpecial.map((special) => {
@@ -33,6 +33,7 @@ export async function up(knex: Knex): Promise<void> {
 				}
 			});
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- updateRequired is set inside the map callback above.
 			if (updateRequired) {
 				await knex('directus_fields')
 					.update({ special: parsedSpecial.join(',') })
@@ -58,7 +59,7 @@ export async function down(knex: Knex): Promise<void> {
 			continue;
 		}
 
-		if (parsedSpecial && isArray(parsedSpecial)) {
+		if (isArray(parsedSpecial)) {
 			let updateRequired = false;
 
 			parsedSpecial = parsedSpecial.map((special) => {
@@ -73,6 +74,7 @@ export async function down(knex: Knex): Promise<void> {
 				}
 			});
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- updateRequired is set inside the map callback above.
 			if (updateRequired) {
 				await knex('directus_fields')
 					.update({ special: parsedSpecial.join(',') })

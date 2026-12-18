@@ -352,6 +352,7 @@ export abstract class SocketController {
 			for (const event of DISCONNECT_EVENTS) socket.off(event, onDisconnect);
 		}
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The disconnect listener can set this while the schema loads.
 		if (disconnected) {
 			auth.close();
 			return;
@@ -387,6 +388,7 @@ export abstract class SocketController {
 			);
 		});
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Set in the handleUpgrade callback, which ws runs synchronously on success.
 		if (!established) auth.close();
 	}
 
@@ -417,6 +419,7 @@ export abstract class SocketController {
 			);
 		});
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Set in the handleUpgrade callback, which ws runs synchronously on success.
 		if (!established) auth.close();
 	}
 
@@ -629,6 +632,7 @@ export abstract class SocketController {
 				try {
 					await this.processFrame(client, state, frame);
 				} catch (error) {
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- client.stopping can change during the await above.
 					if (!client.stopping) this.send(client, toWebSocketException(error, 'server').toMessage());
 				} finally {
 					hold.clear();
@@ -686,10 +690,12 @@ export abstract class SocketController {
 		const schema = await this.getSchema({ database: this.database });
 		if (client.stopping) return;
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- client.stopping can change during the await above.
 		if (!(await this.refreshBeforeCommand(client, schema)) || client.stopping) return;
 
 		await handler(client, filtered, { schema, accountability: client.auth.accountability });
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- client.stopping can change during the await above.
 		if (client.stopping) return;
 		await this.emitEventAwaited('websocket.message', client, { message: filtered });
 	}

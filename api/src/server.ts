@@ -103,6 +103,7 @@ export async function createServer(): Promise<Server> {
 					size: metrics.out,
 					headers: res.getHeaders(),
 				},
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A missing socket would throw in this response handler and stop the process.
 				ip: req.headers['x-forwarded-for'] || req.socket?.remoteAddress,
 				duration: elapsedMilliseconds.toFixed(),
 			};

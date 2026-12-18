@@ -19,7 +19,7 @@ export function createUpgradeOriginPredicate(): (app: Application, req: Incoming
 }
 
 function decide(app: Application, req: IncomingMessage, publicUrlOrigin: string | null): boolean {
-	const origins = req.headersDistinct?.['origin'];
+	const origins = req.headersDistinct['origin'];
 	if (origins === undefined || origins.length === 0) return true;
 	if (origins.length > 1) return false;
 
@@ -57,7 +57,7 @@ function deriveServerOrigin(app: Application, req: IncomingMessage): string | nu
 }
 
 function requestScheme(app: Application, req: IncomingMessage): string {
-	const encrypted = 'encrypted' in req.socket && (req.socket as TLSSocket).encrypted === true;
+	const encrypted = 'encrypted' in req.socket && (req.socket as TLSSocket).encrypted;
 	const base = encrypted ? 'https' : 'http';
 
 	if (!getTrustProxyFn(app)(req.socket.remoteAddress ?? '', 0)) return base;

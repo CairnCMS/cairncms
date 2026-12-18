@@ -65,10 +65,10 @@ function uniqueViolation(error: MySQLError) {
 		const indexName = matches[1]?.slice(1, -1).split('.')[1];
 
 		if (indexName?.startsWith(`${collection}_`) && indexName.endsWith('_unique')) {
-			field = indexName?.slice(collection.length + 1, -7);
+			field = indexName.slice(collection.length + 1, -7);
 		}
 
-		const invalid = matches[0]?.slice(1, -1);
+		const invalid = matches[0].slice(1, -1);
 
 		return new RecordNotUniqueException(field, {
 			collection,
@@ -83,11 +83,11 @@ function uniqueViolation(error: MySQLError) {
 
 		let field = null;
 
-		if (indexName?.startsWith(`${collection}_`) && indexName.endsWith('_unique')) {
-			field = indexName?.slice(collection.length + 1, -7);
+		if (indexName.startsWith(`${collection}_`) && indexName.endsWith('_unique')) {
+			field = indexName.slice(collection.length + 1, -7);
 		}
 
-		const invalid = matches[0]?.slice(1, -1);
+		const invalid = matches[0].slice(1, -1);
 
 		return new RecordNotUniqueException(field, {
 			collection,
@@ -106,8 +106,8 @@ function numericValueOutOfRange(error: MySQLError) {
 
 	if (!tickMatches || !quoteMatches) return error;
 
-	const collection = tickMatches[0]?.slice(1, -1);
-	const field = quoteMatches[0]?.slice(1, -1);
+	const collection = tickMatches[0].slice(1, -1);
+	const field = quoteMatches[0].slice(1, -1);
 
 	return new ValueOutOfRangeException(field, {
 		collection,
@@ -124,8 +124,8 @@ function valueLimitViolation(error: MySQLError) {
 
 	if (!tickMatches || !quoteMatches) return error;
 
-	const collection = tickMatches[0]?.slice(1, -1);
-	const field = quoteMatches[0]?.slice(1, -1);
+	const collection = tickMatches[0].slice(1, -1);
+	const field = quoteMatches[0].slice(1, -1);
 
 	return new ValueTooLongException(field, {
 		collection,
@@ -142,8 +142,8 @@ function notNullViolation(error: MySQLError) {
 
 	if (!tickMatches || !quoteMatches) return error;
 
-	const collection = tickMatches[0]?.slice(1, -1);
-	const field = quoteMatches[0]?.slice(1, -1);
+	const collection = tickMatches[0].slice(1, -1);
+	const field = quoteMatches[0].slice(1, -1);
 
 	return new NotNullViolationException(field, {
 		collection,

@@ -68,7 +68,7 @@ export function sanitizeQuery(
 		query.export = rawQuery['export'] as 'json' | 'csv';
 	}
 
-	if (rawQuery['deep'] as Record<string, any>) {
+	if (rawQuery['deep']) {
 		if (!query.deep) query.deep = {};
 
 		query.deep = sanitizeDeep(rawQuery['deep'], accountability);

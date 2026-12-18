@@ -15,7 +15,7 @@ export async function up(knex: Knex): Promise<void> {
 
 	const constraintsToAdd = relations.filter((relation) => {
 		const exists = !!foreignKeys.find(
-			(fk) => fk.table === relation?.many_collection && fk.column === relation?.many_field
+			(fk) => fk.table === relation.many_collection && fk.column === relation.many_field
 		);
 
 		return exists === false;

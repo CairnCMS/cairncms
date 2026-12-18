@@ -7,6 +7,7 @@ import { MetaService } from '../services/meta.js';
 import { PresetsService } from '../services/presets.js';
 import type { PrimaryKey } from '../types/index.js';
 import asyncHandler from '../utils/async-handler.js';
+import { dataOrNull } from '../utils/data-or-null.js';
 import { sanitizeQuery } from '../utils/sanitize-query.js';
 
 const router = express.Router();
@@ -92,7 +93,7 @@ router.get(
 
 		const record = await service.readOne(req.params['pk']!, req.sanitizedQuery);
 
-		res.locals['payload'] = { data: record || null };
+		res.locals['payload'] = { data: dataOrNull(record) };
 		return next();
 	}),
 	respond

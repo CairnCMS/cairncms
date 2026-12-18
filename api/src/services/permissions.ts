@@ -55,7 +55,7 @@ export class PermissionsService extends ItemsService {
 			share: { access: false },
 		};
 
-		const isAdmin = this.accountability?.admin === true;
+		const isAdmin = this.accountability.admin === true;
 
 		if (isAdmin === false && this.hasRelevantItemPermission(collection) === false) {
 			if (pk === undefined) throw new InvalidPayloadException('A primary key is required');

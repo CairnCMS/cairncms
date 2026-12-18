@@ -321,6 +321,7 @@ export class FieldsService {
 					}
 				);
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Request bodies can omit a field's type.
 				if (hookAdjustedField.type && ALIAS_TYPES.includes(hookAdjustedField.type) === false) {
 					if (table) {
 						this.addColumnToTable(table, hookAdjustedField as Field);
@@ -333,6 +334,7 @@ export class FieldsService {
 
 				if (hookAdjustedField.meta) {
 					const sort =
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Request bodies can omit a field's sort.
 						hookAdjustedField.meta.sort === undefined
 							? await nextFieldSort(trx, collection, hookAdjustedField.meta.group ?? null)
 							: hookAdjustedField.meta.sort;

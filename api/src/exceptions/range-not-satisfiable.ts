@@ -4,7 +4,7 @@ import type { Range } from '@cairncms/storage';
 export class RangeNotSatisfiableException extends BaseException<Record<string, unknown>> {
 	constructor(range?: Range) {
 		const rangeString =
-			range && (range?.start !== undefined || range?.end !== undefined)
+			range && (range.start !== undefined || range.end !== undefined)
 				? `"${range.start ?? ''}-${range.end ?? ''}" `
 				: '';
 

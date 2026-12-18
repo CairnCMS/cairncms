@@ -191,7 +191,7 @@ export class PayloadService {
 		const fieldsInPayload = Object.keys(processedPayload[0]!);
 
 		let specialFieldsInCollection = Object.entries(this.schema.collections[this.collection]!.fields).filter(
-			([_name, field]) => field.special && field.special.length > 0
+			([_name, field]) => field.special.length > 0
 		);
 
 		if (action === 'read') {
@@ -261,7 +261,7 @@ export class PayloadService {
 
 		const concealedFields = new Set(
 			Object.entries(this.schema.collections[this.collection]?.fields ?? {})
-				.filter(([_name, field]) => field.special?.includes('conceal'))
+				.filter(([_name, field]) => field.special.includes('conceal'))
 				.map(([name]) => name)
 		);
 
@@ -286,7 +286,7 @@ export class PayloadService {
 
 		const concealedFields = new Set(
 			Object.entries(this.schema.collections[this.collection]?.fields ?? {})
-				.filter(([_name, field]) => field.special?.includes('conceal'))
+				.filter(([_name, field]) => field.special.includes('conceal'))
 				.map(([name]) => name)
 		);
 
@@ -319,8 +319,7 @@ export class PayloadService {
 		action: Action,
 		accountability: Accountability | null
 	): Promise<any> {
-		if (!field.special) return payload[field.field];
-		const fieldSpecials = field.special ? toArray(field.special) : [];
+		const fieldSpecials = field.special;
 
 		let value = clone(payload[field.field]);
 
@@ -386,7 +385,7 @@ export class PayloadService {
 
 		for (const [name, dateColumn] of dateColumns) {
 			for (const payload of payloads) {
-				let value: number | string | Date = payload[name];
+				let value: number | string | Date | null | undefined = payload[name];
 
 				if (value === null || (typeof value === 'string' && /^[.0 :-]{10,}$/.test(value))) {
 					payload[name] = null;
@@ -505,7 +504,7 @@ export class PayloadService {
 
 		for (const relation of relationsToProcess) {
 			// If the required a2o configuration fields are missing, this is a m2o instead of an a2o
-			if (!relation.meta?.one_collection_field || !relation.meta?.one_allowed_collections) continue;
+			if (!relation.meta?.one_collection_field || !relation.meta.one_allowed_collections) continue;
 
 			const relatedCollection = payload[relation.meta.one_collection_field];
 
@@ -709,6 +708,7 @@ export class PayloadService {
 
 				for (let i = 0; i < updates.length; i++) {
 					const relatedRecord = updates[i];
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 					const resolvedParent = parent ?? payload[currentPrimaryKeyField];
 
 					if (typeof relatedRecord === 'string' || typeof relatedRecord === 'number') {
@@ -818,8 +818,10 @@ export class PayloadService {
 				const { error } = nestedUpdateSchema.validate(alterations);
 				if (error) throw new InvalidPayloadException(`Invalid one-to-many update structure: ${error.message}`);
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request's alterations object can omit create, update, or delete.
 				if (alterations.create) {
 					const sortField = relation.meta.sort_field;
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 					const resolvedParent = parent ?? payload[currentPrimaryKeyField];
 
 					for (const item of alterations.create) {
@@ -840,6 +842,7 @@ export class PayloadService {
 							const record = cloneDeep(item);
 
 							// add sort field value if it is not supplied in the item
+							// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 							if (parent !== null && record[sortField] === undefined) {
 								record[sortField] = highestOrderNumber?.max ? highestOrderNumber.max + index + 1 : index + 1;
 							}
@@ -865,10 +868,12 @@ export class PayloadService {
 					});
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request's alterations object can omit create, update, or delete.
 				if (alterations.update) {
 					const primaryKeyField = this.schema.collections[relation.collection]!.primary;
 
 					for (const item of alterations.update) {
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 						const resolvedParent = parent ?? payload[currentPrimaryKeyField];
 						const content = omit(item, primaryKeyField);
 
@@ -895,6 +900,7 @@ export class PayloadService {
 					}
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request's alterations object can omit create, update, or delete.
 				if (alterations.delete && alterations.delete.length > 0) {
 					const query: Query = {
 						filter: {
