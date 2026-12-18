@@ -965,7 +965,7 @@ describe('Integration Tests', () => {
 
 			beforeEach(() => {
 				storageList.mockReset().mockReturnValue({
-					// eslint-disable-next-line require-yield
+					// eslint-disable-next-line require-yield -- The mock storage listing is empty.
 					async *[Symbol.asyncIterator]() {
 						return;
 					},
