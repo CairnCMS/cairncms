@@ -18,7 +18,7 @@ router.get(
 		});
 
 		const records = await service.readSingleton(req.sanitizedQuery);
-		res.locals['payload'] = { data: records || null };
+		res.locals['payload'] = { data: records };
 		return next();
 	}),
 	respond
@@ -36,7 +36,7 @@ router.patch(
 
 		try {
 			const record = await service.readSingleton(req.sanitizedQuery);
-			res.locals['payload'] = { data: record || null };
+			res.locals['payload'] = { data: record };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();

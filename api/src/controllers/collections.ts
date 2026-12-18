@@ -20,11 +20,11 @@ router.post(
 		if (Array.isArray(req.body)) {
 			const collectionKey = await collectionsService.createMany(req.body);
 			const records = await collectionsService.readMany(collectionKey);
-			res.locals['payload'] = { data: records || null };
+			res.locals['payload'] = { data: records };
 		} else {
 			const collectionKey = await collectionsService.createOne(req.body);
 			const record = await collectionsService.readOne(collectionKey);
-			res.locals['payload'] = { data: record || null };
+			res.locals['payload'] = { data: record };
 		}
 
 		return next();
@@ -69,7 +69,7 @@ router.get(
 		});
 
 		const collection = await collectionsService.readOne(req.params['collection']!);
-		res.locals['payload'] = { data: collection || null };
+		res.locals['payload'] = { data: collection };
 
 		return next();
 	}),
@@ -88,7 +88,7 @@ router.patch(
 
 		try {
 			const collections = await collectionsService.readMany(collectionKeys);
-			res.locals['payload'] = { data: collections || null };
+			res.locals['payload'] = { data: collections };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();
@@ -114,7 +114,7 @@ router.patch(
 
 		try {
 			const collection = await collectionsService.readOne(req.params['collection']!);
-			res.locals['payload'] = { data: collection || null };
+			res.locals['payload'] = { data: collection };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();

@@ -293,10 +293,6 @@ export class LDAPAuthDriver extends AuthDriver {
 			return userId;
 		}
 
-		if (!userInfo) {
-			throw new InvalidCredentialsException();
-		}
-
 		const userPayload = {
 			provider: this.config['provider'],
 			first_name: userInfo.firstName,

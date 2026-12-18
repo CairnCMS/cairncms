@@ -28,7 +28,7 @@ router.get(
 	asyncHandler(async (req, res) => {
 		const { nanoid } = await import('nanoid');
 
-		const rawLength = req.query?.['length'];
+		const rawLength = req.query['length'];
 		const length = rawLength === undefined ? 32 : Number(rawLength);
 
 		if (!Number.isInteger(length) || length < 1 || length > 500) {

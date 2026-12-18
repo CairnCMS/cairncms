@@ -137,7 +137,7 @@ router.patch(
 			await service.upsertSingleton(req.body);
 			const item = await service.readSingleton(req.sanitizedQuery);
 
-			res.locals['payload'] = { data: item || null };
+			res.locals['payload'] = { data: item };
 			return next();
 		}
 

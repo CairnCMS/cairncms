@@ -23,10 +23,10 @@ export const respond: RequestHandler = asyncHandler(async (req, res) => {
 		exceedsMaxSize = valueSize > maxSize;
 	}
 
-	const isAuthRoute = req.originalUrl?.startsWith('/auth') ?? false;
+	const isAuthRoute = req.originalUrl.startsWith('/auth');
 
 	const isCacheableRequest =
-		(req.method.toLowerCase() === 'get' || req.originalUrl?.startsWith('/graphql')) && !isAuthRoute;
+		(req.method.toLowerCase() === 'get' || req.originalUrl.startsWith('/graphql')) && !isAuthRoute;
 
 	const uncacheableControl = isWebhookTriggerRoute(req) ? 'no-store' : 'no-cache';
 
