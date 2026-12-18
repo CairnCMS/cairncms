@@ -28,7 +28,7 @@ export function buildExtensionSettingsReader(deps: {
 			const declared = declaration[normalized];
 			if (declared === undefined) return null;
 
-			const declaredScope = declared.scope ?? 'global';
+			const declaredScope = declared.scope;
 
 			let readRows: () => Promise<StoredSettingRow[]>;
 

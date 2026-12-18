@@ -104,7 +104,7 @@ async function getDatabaseSchema(database: Knex, schemaInspector: SchemaInspecto
 				return {
 					field: column.column_name,
 					defaultValue: getDefaultValue(column) ?? null,
-					nullable: column.is_nullable ?? true,
+					nullable: column.is_nullable,
 					generated: column.is_generated ?? false,
 					type: getLocalType(column),
 					dbType: column.data_type,
@@ -161,7 +161,7 @@ async function getDatabaseSchema(database: Knex, schemaInspector: SchemaInspecto
 			special: special,
 			note: field.note,
 			alias: existing?.alias ?? true,
-			validation: (validation as Filter) ?? null,
+			validation: validation as Filter | null,
 		};
 	}
 

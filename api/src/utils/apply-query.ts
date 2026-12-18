@@ -55,10 +55,7 @@ export default function applyQuery(
 
 	if (query.sort && !options?.isInnerQuery && !options?.hasMultiRelationalSort) {
 		const sortResult = applySort(knex, schema, dbQuery, query.sort, collection, aliasMap);
-
-		if (!hasJoins) {
-			hasJoins = sortResult.hasJoins;
-		}
+		hasJoins = sortResult.hasJoins;
 	}
 
 	if (query.search) {
@@ -300,13 +297,13 @@ export function applySort(
 			if (!relation || ['m2o', 'a2o'].includes(relationType ?? '')) {
 				const isFunctional = column[0]!.includes('(') && column[0]!.includes(')');
 
-				if (!isFunctional && !relation && !schema.collections[collection]?.fields?.[pathRoot]) {
+				if (!isFunctional && !relation && !schema.collections[collection]?.fields[pathRoot]) {
 					throw new InvalidQueryException(`Invalid sort column "${pathRoot}"`);
 				}
 
 				if (!relation) {
 					const fieldName = stripFunction(pathRoot);
-					const fieldMeta = schema.collections[collection]?.fields?.[fieldName];
+					const fieldMeta = schema.collections[collection]?.fields[fieldName];
 
 					if ((fieldMeta?.special as string[] | undefined)?.includes('conceal')) {
 						throw new InvalidQueryException(
@@ -343,13 +340,13 @@ export function applySort(
 		const [alias, field] = columnPath.split('.');
 
 		const targetFieldName = stripFunction(field!);
-		const targetFieldMeta = schema.collections[targetCollection]?.fields?.[targetFieldName];
+		const targetFieldMeta = schema.collections[targetCollection]?.fields[targetFieldName];
 
 		if (!targetFieldMeta) {
 			throw new InvalidQueryException(`Invalid sort column "${targetFieldName}"`);
 		}
 
-		if ((targetFieldMeta?.special as string[] | undefined)?.includes('conceal')) {
+		if ((targetFieldMeta.special as string[] | undefined)?.includes('conceal')) {
 			throw new InvalidQueryException(
 				`Sort operand "${targetFieldName}" is concealed and cannot be used as a sort field.`
 			);
@@ -530,7 +527,7 @@ export function applyFilter(
 						applyQuery(knex, relation!.collection, subQueryKnex, { filter }, schema);
 					};
 
-					const childKey = Object.keys(value)?.[0];
+					const childKey = Object.keys(value)[0];
 
 					if (childKey === '_none') {
 						dbQuery[logical].whereNotIn(pkField as string, subQueryBuilder(Object.values(value)[0] as Filter));
@@ -854,7 +851,7 @@ export function applySearch(
 		}
 	}
 
-	searchableFields = searchableFields.filter(([_name, field]) => !field.special?.includes('conceal'));
+	searchableFields = searchableFields.filter(([_name, field]) => !field.special.includes('conceal'));
 
 	dbQuery.andWhere(function () {
 		if (searchableFields.length === 0) {

@@ -418,7 +418,7 @@ export function createConfinedHostBroker(
 		let size: number;
 
 		try {
-			size = Buffer.byteLength(JSON.stringify(payload) ?? 'null', 'utf8');
+			size = Buffer.byteLength(JSON.stringify(payload), 'utf8');
 		} catch {
 			return { ok: false, error: { code: 'internal', message: 'the response is not serializable' } };
 		}

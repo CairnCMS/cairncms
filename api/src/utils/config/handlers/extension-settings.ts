@@ -393,7 +393,7 @@ async function readCurrent(
 		if (scope !== undefined) query.whereIn('extension', eligibleSubjects);
 
 		const rows = await query;
-		const collections = context.schema.collections ?? {};
+		const collections = context.schema.collections;
 
 		for (const row of rows) {
 			const subject = row['extension'] as string;

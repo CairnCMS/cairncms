@@ -9,6 +9,5 @@ export async function compress(
 }
 
 export async function decompress(compressed: Buffer): Promise<any> {
-	if (!compressed) return compressed;
 	return decompressJSON((await uncompressSnappy(compressed, { asBuffer: false })) as string);
 }

@@ -77,7 +77,7 @@ describe('get cache key', () => {
 		);
 
 		test.each(['/graphql', '/graphql/system'])('path "%s" should be interpreted as a graphql query', (path) => {
-			getCacheKey({ originalUrl: path } as Request);
+			getCacheKey({ method: 'GET', originalUrl: path } as Request);
 			expect(getGraphqlQuerySpy).toHaveBeenCalledOnce();
 		});
 	});

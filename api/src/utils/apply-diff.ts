@@ -59,13 +59,13 @@ function rebuildFromDiff<T>(current: T, diff: Diff<any>[]): T {
 }
 
 function collectionOperationOf(diff: Diff<any>[]): SchemaOperation {
-	if (diff?.[0]?.kind === DiffKind.NEW && !isNestedMetaUpdate(diff[0]!)) return 'create';
-	if (isEntityDelete(diff?.[0])) return 'delete';
+	if (diff[0]?.kind === DiffKind.NEW && !isNestedMetaUpdate(diff[0]!)) return 'create';
+	if (isEntityDelete(diff[0])) return 'delete';
 	return 'update';
 }
 
 function changedDefinition(diff: Diff<any>[]): any {
-	const change = diff?.[0];
+	const change = diff[0];
 	if (change?.kind === DiffKind.NEW) return (change as DiffNew<any>).rhs;
 	if (change?.kind === DiffKind.DELETE) return (change as DiffDeleted<any>).lhs;
 	return undefined;
@@ -235,8 +235,8 @@ export async function applyDiff(
 							if (
 								['char', 'varchar'].includes(String(fieldDiff.schema?.data_type).toLowerCase()) &&
 								fieldDiff.schema?.max_length === 36 &&
-								(fieldDiff.schema?.is_primary_key ||
-									(fieldDiff.schema?.foreign_key_table && fieldDiff.schema?.foreign_key_column))
+								(fieldDiff.schema.is_primary_key ||
+									(fieldDiff.schema.foreign_key_table && fieldDiff.schema.foreign_key_column))
 							) {
 								return merge(fieldDiff, { type: 'uuid', schema: { data_type: 'uuid', max_length: null } });
 							} else {
@@ -309,11 +309,7 @@ export async function applyDiff(
 				}
 
 				for (const { collection, diff } of snapshotDiff.collections) {
-					if (
-						diff?.[0]?.kind === DiffKind.EDIT ||
-						diff?.[0]?.kind === DiffKind.ARRAY ||
-						isNestedMetaUpdate(diff?.[0])
-					) {
+					if (diff[0]?.kind === DiffKind.EDIT || diff[0]?.kind === DiffKind.ARRAY || isNestedMetaUpdate(diff[0])) {
 						const currentCollection = currentSnapshot.collections.find((field) => {
 							return field.collection === collection;
 						});
