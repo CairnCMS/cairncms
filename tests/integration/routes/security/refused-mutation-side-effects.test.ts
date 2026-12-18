@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { readdir, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect } from 'vitest';
 import type { Api } from '../../fixtures/environment';
-import { createIdentityTest } from '../../fixtures/identities';
+import { createIdentityTest, USER } from '../../fixtures/identities';
 import { capturePrerequisite, requirePrerequisite, type Prerequisite } from '../../fixtures/prerequisite';
 import request, { setupRequest } from '../../fixtures/request';
 import { CreateCollection, CreateFieldM2O } from '../../fixtures/schema';
@@ -21,6 +24,7 @@ const TOKENS = {
 } as const;
 
 type Register = (cleanup: () => Promise<void>) => void;
+type Mail = { to: string; subject: string; body: string };
 
 const admin = (api: Api) => `Bearer ${api.adminToken}`;
 
@@ -86,7 +90,38 @@ async function grant(
 	return response.body.data.id as number;
 }
 
-const test = createIdentityTest().extend<{ setupState: Prerequisite<void>; setup: void; track: Register }>({
+async function readMail(api: Api): Promise<Mail[]> {
+	const directory = join(api.directory, 'mail');
+	let names: string[];
+
+	try {
+		names = (await readdir(directory)).sort();
+	} catch (error: any) {
+		if (error.code === 'ENOENT') return [];
+		throw error;
+	}
+
+	const mail = await Promise.all(
+		names.map(async (name) => {
+			const raw = await readFile(join(directory, name), 'utf8');
+			const [head = '', ...rest] = raw.split(/\r?\n\r?\n/);
+			const header = (field: string) => head.match(new RegExp(`^${field}: (.*)$`, 'mi'))?.[1]?.trim() ?? '';
+
+			// Quoted-printable bodies wrap long lines with a trailing "=", which would split a link.
+			return { to: header('To'), subject: header('Subject'), body: rest.join('\n\n').replace(/=\r?\n/g, '') };
+		})
+	);
+
+	return mail.sort((a, b) => a.to.localeCompare(b.to));
+}
+
+const test = createIdentityTest({
+	env: {
+		EMAIL_TRANSPORT: 'sendmail',
+		EMAIL_SENDMAIL_PATH: fileURLToPath(new URL('../../fixtures/capture-sendmail.mjs', import.meta.url)),
+		EMAIL_VERIFY_SETUP: 'false',
+	},
+}).extend<{ setupState: Prerequisite<void>; setup: void; track: Register; mail: () => Promise<Mail[]> }>({
 	setupState: [
 		async ({ apiState, identityState, teardownFailures }, use) => {
 			if (!apiState.ok) return use(apiState);
@@ -170,6 +205,13 @@ const test = createIdentityTest().extend<{ setupState: Prerequisite<void>; setup
 			}
 		}
 	},
+	mail: [
+		async ({ api }, use) => {
+			await rm(join(api.directory, 'mail'), { recursive: true, force: true });
+			await use(() => readMail(api));
+		},
+		{ auto: true },
+	],
 });
 
 type LinkedFlow = { id: string; first: string; resolve: string; reject: string };
@@ -439,5 +481,65 @@ describe('Refused user deletes keep notification senders', () => {
 		expect(response.statusCode).toBe(204);
 		expect(await userExists(api, sender.id)).toBe(false);
 		expect(await senderOf(api, sender.notification)).toBeNull();
+	});
+});
+
+describe('Comment mentions notify only after the comment is saved', () => {
+	async function mentionAdministrator(api: Api, register: Register, token: string) {
+		const mentioned = await api.database('directus_users').where({ email: USER.ADMIN!.EMAIL }).first('id');
+		const commenter = await currentUserId(api, token);
+		const comment = `Please review @${mentioned.id} ${randomUUID().slice(0, 8)}`;
+
+		register(async () => {
+			await api.database('directus_notifications').where({ sender: commenter }).delete();
+		});
+
+		register(async () => {
+			await api.database('directus_activity').where({ action: 'comment', comment }).delete();
+		});
+
+		const response = await post(
+			api,
+			'/activity/comment',
+			{ collection: 'directus_users', item: mentioned.id, comment },
+			token
+		);
+
+		const comments = await api
+			.database('directus_activity')
+			.where({ action: 'comment', comment })
+			.select('user', 'collection', 'item');
+
+		const notifications = await api
+			.database('directus_notifications')
+			.where({ recipient: mentioned.id, sender: commenter })
+			.select('subject');
+
+		return { response, comments, notifications, commenter, item: mentioned.id as string };
+	}
+
+	test('refuses a comment from a role that cannot comment without notifying anyone', async ({ api, track, mail }) => {
+		const { response, comments, notifications } = await mentionAdministrator(api, track, USER.API_ONLY!.TOKEN);
+
+		expectForbidden(response);
+		expect(comments).toEqual([]);
+		expect(notifications).toEqual([]);
+		expect(await mail()).toEqual([]);
+	});
+
+	test('saves a permitted comment and notifies the mentioned user', async ({ api, track, mail }) => {
+		const { response, comments, notifications, commenter, item } = await mentionAdministrator(
+			api,
+			track,
+			USER.APP_ACCESS!.TOKEN
+		);
+
+		expect(response.statusCode).toBe(200);
+		expect(comments).toEqual([{ user: commenter, collection: 'directus_users', item }]);
+		expect(notifications).toEqual([{ subject: 'You were mentioned in directus_users' }]);
+
+		expect((await mail()).map(({ to, subject }) => ({ to, subject }))).toEqual([
+			{ to: USER.ADMIN!.EMAIL, subject: 'You were mentioned in directus_users' },
+		]);
 	});
 });
