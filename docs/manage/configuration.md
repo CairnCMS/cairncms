@@ -227,6 +227,8 @@ STORAGE_GCS_KEY_FILENAME="/path/to/service-account.json"
 STORAGE_GCS_BUCKET="..."
 ```
 
+Omit `STORAGE_GCS_KEY_FILENAME` to use Google's [Application Default Credentials](https://docs.cloud.google.com/docs/authentication/application-default-credentials), which can use the service account attached to your Cloud Run service or Compute Engine VM. To use a service account key directly, set `STORAGE_GCS_KEY_FILENAME` to the path of its JSON key file.
+
 For Azure Blob Storage:
 
 ```bash

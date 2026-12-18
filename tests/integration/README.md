@@ -52,7 +52,7 @@ same across those lines, so a defect specific to one of them can pass these test
 | `maria1011`  | MariaDB 10.11                         |
 
 Select several lanes with a comma-separated list, or select one with `TEST_DB`. `sqlite3` runs without Docker, but
-SQLite suites that use Redis, SAML, or S3 still need it.
+SQLite suites that use Redis, SAML, S3, Azure, or GCS storage still need it.
 
 Local runs stop on the first failure by default. Add `--collect-all` to continue, `--workers 2` to run ordinary files in
 parallel, or `--verbose` to show individual results. Load suites run exclusively within an invocation. CI runs full
@@ -79,12 +79,12 @@ test('answers a health request', async ({ api }) => {
 
 Choose the fixture that supplies your prerequisites:
 
-| Fixture                                                                                                            | Provides                                                                         |
-| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| [`apiTest`](fixtures/environment.ts)                                                                               | An API process and fresh database per file.                                      |
-| [`identityTest`](fixtures/identities.ts)                                                                           | The API plus admin, app-access, API-only, and no-role identities.                |
-| [`itemsTest`](fixtures/items.ts)                                                                                   | Identities and three collection schemas, with their data reset before each case. |
-| [`createRedisTest`](fixtures/redis.ts), [`samlTest`](fixtures/saml.ts), [`createStorageTest`](fixtures/storage.ts) | The API and the selected auxiliary service.                                      |
+| Fixture                                                                                                                                                                                                                      | Provides                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [`apiTest`](fixtures/environment.ts)                                                                                                                                                                                         | An API process and fresh database per file.                                      |
+| [`identityTest`](fixtures/identities.ts)                                                                                                                                                                                     | The API plus admin, app-access, API-only, and no-role identities.                |
+| [`itemsTest`](fixtures/items.ts)                                                                                                                                                                                             | Identities and three collection schemas, with their data reset before each case. |
+| [`createRedisTest`](fixtures/redis.ts), [`samlTest`](fixtures/saml.ts), [`createStorageTest`](fixtures/storage.ts), [`createAzureStorageTest`](fixtures/azure-storage.ts), [`createGcsStorageTest`](fixtures/gcs-storage.ts) | The API and the selected auxiliary service.                                      |
 
 Call `initializeFixtures()` after imports and any `vi.setConfig()` call. Each case must work when selected on its own.
 Put prerequisites in fixtures or the test body. Files are isolated from each other, but cases within a file share state

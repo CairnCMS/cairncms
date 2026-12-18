@@ -29,7 +29,8 @@
 	"dependencies": {
 		"@cairncms/storage": "workspace:*",
 		"@cairncms/utils": "workspace:*",
-		"@google-cloud/storage": "6.9.5"
+		"@google-cloud/storage": "9.1.0",
+		"google-auth-library": "11.4.1"
 	},
 	"devDependencies": {
 		"@ngneat/falso": "6.4.0",

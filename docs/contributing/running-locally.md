@@ -201,8 +201,8 @@ Run tests and lint independently:
   ```
 
   Each file gets a fresh database and API process. Keep Docker running for server databases and suites that use Redis,
-  SAML, or S3. The harness starts and cleans up its own services. Local runs stop on the first failure by default. Use
-  `--collect-all` to continue or `--list` to inspect a selection without starting services.
+  SAML, S3, Azure, or GCS storage. The harness starts and cleans up its own services. Local runs stop on the first
+  failure by default. Use `--collect-all` to continue or `--list` to inspect a selection without starting services.
 
   Repeat `pnpm test:integration:prepare` after changing application source, dependencies, or build configuration. The
   runner rejects stale builds. Test-only and documentation edits can reuse the build.

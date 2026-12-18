@@ -27,7 +27,7 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"@azure/storage-blob": "12.14.0",
+		"@azure/storage-blob": "12.34.0",
 		"@cairncms/storage": "workspace:*",
 		"@cairncms/utils": "workspace:*"
 	},
