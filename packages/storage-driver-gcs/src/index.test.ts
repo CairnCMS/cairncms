@@ -3,11 +3,9 @@ import { Bucket, Storage } from '@google-cloud/storage';
 import {
 	randDirectoryPath,
 	randFilePath,
-	randFileType,
 	randGitBranch as randBucket,
 	randGitShortSha as randUnique,
 	randNumber,
-	randPastDate,
 	randText,
 	randUrl,
 } from '@ngneat/falso';
@@ -41,11 +39,6 @@ let sample: {
 	};
 	stream: PassThrough;
 	text: string;
-	file: {
-		type: string;
-		size: number;
-		modified: Date;
-	};
 };
 
 let driver: DriverGCS;
@@ -71,11 +64,6 @@ beforeEach(() => {
 		},
 		stream: new PassThrough(),
 		text: randText(),
-		file: {
-			type: randFileType(),
-			size: randNumber(),
-			modified: randPastDate(),
-		},
 	};
 
 	driver = new DriverGCS({
@@ -336,9 +324,15 @@ describe('#stat', () => {
 		getMetadata: Mock;
 	};
 
+	const updated = '2026-12-18T12:00:00.000Z';
+
+	function metadata(fields: Record<string, unknown>) {
+		mockFile.getMetadata.mockResolvedValue([fields]);
+	}
+
 	beforeEach(() => {
 		mockFile = {
-			getMetadata: vi.fn().mockResolvedValue([{ size: sample.file.size, updated: sample.file.modified }]),
+			getMetadata: vi.fn().mockResolvedValue([{ size: '7136', updated }]),
 		};
 
 		driver['file'] = vi.fn().mockReturnValue(mockFile);
@@ -356,13 +350,53 @@ describe('#stat', () => {
 		expect(mockFile.getMetadata).toHaveBeenCalledWith();
 	});
 
-	test('Returns size/updated as size/modified from metadata response', async () => {
+	test('Returns the size as a number and the update time as a date', async () => {
 		const result = await driver.stat(sample.path.input);
 
-		expect(result).toStrictEqual({
-			size: sample.file.size,
-			modified: sample.file.modified,
-		});
+		expect(result).toStrictEqual({ size: 7136, modified: new Date(updated) });
+	});
+
+	test('Keeps the size of an empty file', async () => {
+		metadata({ size: '0', updated });
+
+		expect(await driver.stat(sample.path.input)).toStrictEqual({ size: 0, modified: new Date(updated) });
+	});
+
+	test('Accepts a size that is already a number', async () => {
+		metadata({ size: 42, updated });
+
+		expect(await driver.stat(sample.path.input)).toStrictEqual({ size: 42, modified: new Date(updated) });
+	});
+
+	test.each([
+		['a missing', undefined],
+		['a null', null],
+		['an empty', ''],
+		['a blank', ' '],
+		['a negative', '-1'],
+		['a fractional', '1.5'],
+		['a non-numeric', 'abc'],
+		['a hexadecimal', '0x10'],
+		['an unsafely large', '9007199254740992'],
+		['a negative numeric', -1],
+		['a fractional numeric', 1.5],
+		['a NaN', Number.NaN],
+	])('Rejects %s size', async (_label, size) => {
+		metadata({ size, updated });
+
+		await expect(driver.stat(sample.path.input)).rejects.toThrow(`Invalid metadata for "${sample.path.input}"`);
+	});
+
+	test.each([
+		['a missing', undefined],
+		['a null', null],
+		['an empty', ''],
+		['an unparseable', 'not a date'],
+		['a numeric', 0],
+	])('Rejects %s update time', async (_label, value) => {
+		metadata({ size: '7136', updated: value });
+
+		await expect(driver.stat(sample.path.input)).rejects.toThrow(`Invalid metadata for "${sample.path.input}"`);
 	});
 });
 

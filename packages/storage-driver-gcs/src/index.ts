@@ -61,7 +61,18 @@ export class DriverGCS implements Driver {
 
 	async stat(filepath: string) {
 		const [{ size, updated }] = await this.file(this.fullPath(filepath)).getMetadata();
-		return { size, modified: updated };
+
+		// Number() also accepts blank strings and hexadecimal notation, which aren't valid GCS sizes.
+		const bytes =
+			typeof size === 'number' || (typeof size === 'string' && String(Number(size)) === size) ? Number(size) : NaN;
+
+		const modified = typeof updated === 'string' && updated !== '' ? new Date(updated) : undefined;
+
+		if (!Number.isSafeInteger(bytes) || bytes < 0 || !modified || Number.isNaN(modified.getTime())) {
+			throw new Error(`Invalid metadata for "${filepath}"`);
+		}
+
+		return { size: bytes, modified };
 	}
 
 	async exists(filepath: string) {
