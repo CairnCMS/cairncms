@@ -12,6 +12,7 @@ let transporter: Transporter;
 let setupVerificationStarted = false;
 
 export default function getMailer(): Transporter {
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The transporter stays unset until first use, and for an unknown EMAIL_TRANSPORT.
 	if (transporter) return transporter;
 
 	const transportName = env['EMAIL_TRANSPORT'].toLowerCase();

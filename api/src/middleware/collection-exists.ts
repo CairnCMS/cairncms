@@ -18,7 +18,7 @@ const collectionExists: RequestHandler = asyncHandler(async (req, _res, next) =>
 
 	if (req.collection.startsWith('directus_')) {
 		const systemRow = systemCollectionRows.find((collection) => {
-			return collection?.collection === req.collection;
+			return collection.collection === req.collection;
 		});
 
 		req.singleton = !!systemRow?.singleton;

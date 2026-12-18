@@ -14,8 +14,8 @@ export type Snapshot = {
 
 export type PortableSnapshot = Omit<Snapshot, 'version' | 'directus'> & { version: 2; release: string };
 
-export type SnapshotField = Field & { meta: Omit<FieldMeta, 'id'> };
-export type SnapshotRelation = Relation & { meta: Omit<RelationMeta, 'id'> };
+export type SnapshotField = Field & { meta: Omit<FieldMeta, 'id'> | null };
+export type SnapshotRelation = Relation & { meta: Omit<RelationMeta, 'id'> | null };
 
 export type SnapshotWithHash = Snapshot & { hash: string };
 

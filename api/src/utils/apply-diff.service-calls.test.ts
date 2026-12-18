@@ -476,7 +476,7 @@ describe('applyDiff via target snapshot diff', () => {
 		const definition = (collection: string, group: string | null, table = true): Collection => ({
 			collection,
 			meta: { collection, group } as CollectionMeta,
-			schema: table ? ({ name: collection } as Collection['schema']) : null,
+			schema: table ? ({ name: collection } as NonNullable<Collection['schema']>) : null,
 		});
 
 		const snapshotOf = (collections: Collection[]): Snapshot => ({

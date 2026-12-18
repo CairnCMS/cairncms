@@ -25,6 +25,7 @@ export const request = async <Output = any>(
 	return fetcher(url, options).then((response) => {
 		return extractData(response, envelope).catch((reason) => {
 			const errors = typeof reason === 'object' && 'errors' in reason ? reason.errors : reason;
+			// eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- SDK callers read errors and response from an API error's rejection.
 			return Promise.reject({ errors, response });
 		});
 	});

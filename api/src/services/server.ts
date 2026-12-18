@@ -280,7 +280,7 @@ export class ServerService {
 		}
 
 		async function testRateLimiter(): Promise<Record<string, HealthCheck[]>> {
-			if (env['RATE_LIMITER_ENABLED'] !== true) {
+			if (env['RATE_LIMITER_ENABLED'] !== true || !rateLimiter) {
 				return {};
 			}
 
@@ -320,7 +320,7 @@ export class ServerService {
 		}
 
 		async function testRateLimiterGlobal(): Promise<Record<string, HealthCheck[]>> {
-			if (env['RATE_LIMITER_GLOBAL_ENABLED'] !== true) {
+			if (env['RATE_LIMITER_GLOBAL_ENABLED'] !== true || !rateLimiterGlobal) {
 				return {};
 			}
 

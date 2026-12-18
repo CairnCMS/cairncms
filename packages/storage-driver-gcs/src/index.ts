@@ -210,6 +210,7 @@ export class DriverGCS implements Driver {
 			maxResults: 500,
 		};
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The storage client returns a null next-page query on the last page, despite its type.
 		while (query) {
 			const [files, nextQuery] = await bucket.getFiles(query);
 

@@ -22,7 +22,7 @@ vi.mock('../services/assets.js', () => {
 vi.mock('../services/payload.js', () => {
 	const PayloadService = vi.fn();
 	PayloadService.prototype.processValues = vi.fn(async () => undefined);
-	return { PayloadService };
+	return { PayloadService, NO_QUERY_ALIASES: Object.freeze({}) };
 });
 
 vi.mock('../database/index.js', () => ({

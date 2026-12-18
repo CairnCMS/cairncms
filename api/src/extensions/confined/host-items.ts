@@ -419,6 +419,7 @@ function validateWriteTree(value: unknown): string | null {
 	let serialized: string;
 
 	try {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JSON.stringify returns undefined for undefined, functions, and symbols.
 		serialized = JSON.stringify(value) ?? 'null';
 	} catch {
 		return 'the payload is not serializable';
@@ -536,6 +537,7 @@ export function createConfinedItemsHost(deps: ConfinedItemsHostDeps): ConfinedIt
 			return { ok: true, accountability };
 		}
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Deny any items mode this code doesn't know.
 		if (mode === 'full-access') return { ok: true, accountability: getSystemAccountability() };
 
 		return { ok: false, reply: denied('the items capability is not declared') };
@@ -557,6 +559,7 @@ export function createConfinedItemsHost(deps: ConfinedItemsHostDeps): ConfinedIt
 		let serialized: string;
 
 		try {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JSON.stringify returns undefined for undefined, functions, and symbols.
 			serialized = JSON.stringify(value) ?? 'null';
 		} catch {
 			return { ok: false, error: { code: 'internal', message: internalMessage } };

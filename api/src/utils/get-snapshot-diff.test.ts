@@ -70,7 +70,7 @@ describe('getSnapshotDiff nested-meta suppression', () => {
 	});
 
 	it('keeps field and relation diffs when the collection only omits its null metadata', () => {
-		const table = { name: 'articles' } as Collection['schema'];
+		const table = { name: 'articles' } as NonNullable<Collection['schema']>;
 		const unconfigured: Collection = { collection: 'articles', meta: null, schema: table };
 
 		const current = snapshot({

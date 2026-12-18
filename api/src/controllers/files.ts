@@ -14,6 +14,7 @@ import { FilesService } from '../services/files.js';
 import { MetaService } from '../services/meta.js';
 import type { PrimaryKey } from '../types/index.js';
 import asyncHandler from '../utils/async-handler.js';
+import { dataOrNull } from '../utils/data-or-null.js';
 import { getMaxUploadSize } from '../utils/get-max-upload-size.js';
 import { resolveMimeType } from '../utils/mime-type.js';
 import { sanitizeQuery } from '../utils/sanitize-query.js';
@@ -76,53 +77,55 @@ export const multipartHandler: RequestHandler = (req, res, next) => {
 		payload[fieldname] = fieldValue;
 	});
 
-	busboy.on('file', async (_fieldname, fileStream, { filename, mimeType }) => {
-		if (done) {
-			// A prior failure already resolved the request; drain so the parser can finish.
-			fileStream.resume();
-			return;
-		}
-
-		if (!filename) {
-			fileStream.resume();
-			return fail(new InvalidPayloadException(`File is missing filename`));
-		}
-
-		const { mimeType: normalizedMimeType, allowed } = resolveMimeType(mimeType);
-
-		if (allowed === false) {
-			fileStream.resume();
-			return fail(new InvalidPayloadException(`File is of invalid content type`));
-		}
-
-		fileCount++;
-
-		if (!existingPrimaryKey) {
-			if (!payload.title) {
-				payload.title = formatTitle(path.parse(filename).name);
+	busboy.on('file', (_fieldname, fileStream, { filename, mimeType }) => {
+		(async () => {
+			if (done) {
+				// A prior failure already resolved the request. Drain the stream so the parser can finish.
+				fileStream.resume();
+				return;
 			}
 
-			payload.filename_download = filename;
-		}
+			if (!filename) {
+				fileStream.resume();
+				return fail(new InvalidPayloadException(`File is missing filename`));
+			}
 
-		const payloadWithRequiredFields = {
-			...payload,
-			type: normalizedMimeType,
-			storage: payload.storage || disk,
-		};
+			const { mimeType: normalizedMimeType, allowed } = resolveMimeType(mimeType);
 
-		// Clear the payload for the next to-be-uploaded file
-		payload = {};
+			if (allowed === false) {
+				fileStream.resume();
+				return fail(new InvalidPayloadException(`File is of invalid content type`));
+			}
 
-		try {
-			const primaryKey = await service.uploadOne(fileStream, payloadWithRequiredFields, existingPrimaryKey);
-			savedFiles.push(primaryKey);
-			tryDone();
-		} catch (error: any) {
-			fail(error);
-		}
+			fileCount++;
 
-		return undefined;
+			if (!existingPrimaryKey) {
+				if (!payload.title) {
+					payload.title = formatTitle(path.parse(filename).name);
+				}
+
+				payload.filename_download = filename;
+			}
+
+			const payloadWithRequiredFields = {
+				...payload,
+				type: normalizedMimeType,
+				storage: payload.storage || disk,
+			};
+
+			// Clear the payload for the next to-be-uploaded file
+			payload = {};
+
+			try {
+				const primaryKey = await service.uploadOne(fileStream, payloadWithRequiredFields, existingPrimaryKey);
+				savedFiles.push(primaryKey);
+				tryDone();
+			} catch (error: any) {
+				fail(error);
+			}
+
+			return undefined;
+		})().catch(fail);
 	});
 
 	busboy.on('error', (error: Error) => {
@@ -165,7 +168,7 @@ router.post(
 			schema: req.schema,
 		});
 
-		let keys: PrimaryKey | PrimaryKey[] = [];
+		let keys: PrimaryKey | PrimaryKey[];
 
 		if (req.is('multipart/form-data')) {
 			keys = res.locals['savedFiles'];
@@ -224,7 +227,7 @@ router.post(
 
 		try {
 			const record = await service.readOne(primaryKey, req.sanitizedQuery);
-			res.locals['payload'] = { data: record || null };
+			res.locals['payload'] = { data: dataOrNull(record) };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();
@@ -277,7 +280,7 @@ router.get(
 		});
 
 		const record = await service.readOne(req.params['pk']!, req.sanitizedQuery);
-		res.locals['payload'] = { data: record || null };
+		res.locals['payload'] = { data: dataOrNull(record) };
 		return next();
 	}),
 	respond
@@ -292,7 +295,7 @@ router.patch(
 			schema: req.schema,
 		});
 
-		let keys: PrimaryKey[] = [];
+		let keys: PrimaryKey[];
 
 		if (Array.isArray(req.body)) {
 			keys = await service.updateBatch(req.body);
@@ -305,7 +308,7 @@ router.patch(
 
 		try {
 			const result = await service.readMany(keys, req.sanitizedQuery);
-			res.locals['payload'] = { data: result || null };
+			res.locals['payload'] = { data: dataOrNull(result) };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();
@@ -332,7 +335,7 @@ router.patch(
 
 		try {
 			const record = await service.readOne(req.params['pk']!, req.sanitizedQuery);
-			res.locals['payload'] = { data: record || null };
+			res.locals['payload'] = { data: dataOrNull(record) };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();

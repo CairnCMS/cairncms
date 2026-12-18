@@ -519,7 +519,7 @@ export const translationsDescriptor: Omit<
 				);
 			}
 
-			const map = (record['translations'] as Record<string, unknown>) ?? {};
+			const map = (record['translations'] as Record<string, unknown> | undefined) ?? {};
 			const translations: Record<string, string> = {};
 
 			for (const [key, value] of Object.entries(map)) {

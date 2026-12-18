@@ -43,13 +43,13 @@ export async function configSnapshot(
 
 	if ((await hasDatabaseConnection(database)) === false) {
 		logger.error(`Can't connect to the database.`);
-		database.destroy();
+		await database.destroy();
 		process.exit(3);
 	}
 
 	if ((await isInstalled()) === false) {
 		logger.error(`System tables are not installed on this database. Please run "cairncms bootstrap" first.`);
-		database.destroy();
+		await database.destroy();
 		process.exit(3);
 	}
 
@@ -68,7 +68,7 @@ export async function configSnapshot(
 			]);
 
 			if (overwrite === false) {
-				database.destroy();
+				await database.destroy();
 				process.exit(0);
 			}
 		}
@@ -95,11 +95,11 @@ export async function configSnapshot(
 
 		logger.info(snapshotSummary(config, where));
 
-		database.destroy();
+		await database.destroy();
 		process.exit(0);
 	} catch (err: any) {
 		logger.error(err);
-		database.destroy();
+		await database.destroy();
 		process.exit(configFailureExitCode(err));
 	}
 }

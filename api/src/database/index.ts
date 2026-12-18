@@ -254,7 +254,7 @@ export async function validateMigrations(database?: Knex): Promise<boolean> {
 	} catch (error: any) {
 		logger.error(`Database migrations cannot be found`);
 		logger.error(error);
-		throw process.exit(1);
+		process.exit(1);
 	}
 }
 

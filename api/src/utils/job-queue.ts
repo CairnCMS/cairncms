@@ -13,6 +13,7 @@ export class JobQueue {
 		this.jobs.push(job);
 
 		if (!this.running) {
+			// eslint-disable-next-line @typescript-eslint/no-floating-promises -- A failed reload stays unhandled, because continuing could leave blocking filters disabled.
 			this.run();
 		}
 	}

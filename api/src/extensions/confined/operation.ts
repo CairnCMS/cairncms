@@ -125,6 +125,7 @@ export async function runConfinedOperation(
 					return access.resolveExtensionSecret(binding, signal);
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Resolve only a binding that belongs to this flow operation.
 				if (binding.kind === 'flow-operation-option' && binding.operationId === request.operationId) {
 					const value = prepared.referenceValues[binding.key];
 					return typeof value === 'string' ? value : null;

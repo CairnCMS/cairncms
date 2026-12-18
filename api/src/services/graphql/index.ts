@@ -21,15 +21,18 @@ import {
 	GraphQLError,
 	GraphQLFloat,
 	GraphQLID,
+	GraphQLIncludeDirective,
 	GraphQLInt,
 	GraphQLList,
 	GraphQLNonNull,
 	GraphQLObjectType,
 	GraphQLScalarType,
 	GraphQLSchema,
+	GraphQLSkipDirective,
 	GraphQLString,
 	GraphQLUnionType,
 	execute,
+	getDirectiveValues,
 } from 'graphql';
 import type {
 	InputTypeComposerFieldConfigMapDefinition,
@@ -115,8 +118,8 @@ export class GraphQLService {
 	private resolverCache: Map<string, Promise<unknown>> = new Map();
 
 	constructor(options: AbstractServiceOptions & { scope: 'items' | 'system' }) {
-		this.accountability = options?.accountability || null;
-		this.knex = options?.knex || getDatabase();
+		this.accountability = options.accountability || null;
+		this.knex = options.knex || getDatabase();
 		this.schema = options.schema;
 		this.scope = options.scope;
 	}
@@ -133,6 +136,7 @@ export class GraphQLService {
 	}
 
 	private stableStringify(value: unknown): string {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JSON.stringify returns undefined for undefined, functions, and symbols.
 		if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined';
 		if (Array.isArray(value)) return '[' + value.map((v) => this.stableStringify(v)).join(',') + ']';
 		const obj = value as Record<string, unknown>;
@@ -345,7 +349,7 @@ export class GraphQLService {
 			throw new ForbiddenException();
 		}
 
-		// eslint-disable-next-line @typescript-eslint/no-this-alias
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- Nested resolver functions capture this service instance through self.
 		const self = this;
 
 		const schemaComposer = new SchemaComposer<GraphQLParams['contextValue']>();
@@ -713,7 +717,7 @@ export class GraphQLService {
 						[relation.field]: {
 							type: CollectionTypes[relation.related_collection]!,
 							resolve: (obj: Record<string, any>, _, __, info) => {
-								return obj[info?.path?.key ?? relation.field];
+								return obj[info.path.key];
 							},
 						},
 					});
@@ -723,7 +727,7 @@ export class GraphQLService {
 							[relation.meta.one_field]: {
 								type: [CollectionTypes[relation.collection]!],
 								resolve: (obj: Record<string, any>, _, __, info) => {
-									return obj[info?.path?.key ?? relation.meta!.one_field];
+									return obj[info.path.key];
 								},
 							},
 						});
@@ -759,7 +763,7 @@ export class GraphQLService {
 								},
 							}),
 							resolve: (obj: Record<string, any>, _, __, info) => {
-								return obj[info?.path?.key ?? relation.field];
+								return obj[info.path.key];
 							},
 						},
 					});
@@ -1550,17 +1554,20 @@ export class GraphQLService {
 	async resolveQuery(info: GraphQLResolveInfo): Promise<Partial<Item> | null> {
 		let collection = info.fieldName;
 		if (this.scope === 'system') collection = `directus_${collection}`;
-		const selections = this.replaceFragmentsInSelections(info.fieldNodes[0]?.selectionSet?.selections, info.fragments);
+
+		const isAggregate = collection.endsWith('_aggregated') && collection in this.schema.collections === false;
+
+		const selections = isAggregate
+			? info.fieldNodes.flatMap((fieldNode) => fieldNode.selectionSet?.selections ?? [])
+			: this.replaceFragmentsInSelections(info.fieldNodes[0]?.selectionSet?.selections, info.fragments);
 
 		if (!selections) return null;
 		const args: Record<string, any> = this.parseArgs(info.fieldNodes[0]!.arguments || [], info.variableValues);
 
 		let query: Query;
 
-		const isAggregate = collection.endsWith('_aggregated') && collection in this.schema.collections === false;
-
 		if (isAggregate) {
-			query = this.getAggregateQuery(args, selections);
+			query = this.getAggregateQuery(args, selections, info.fragments, info.variableValues);
 			collection = collection.slice(0, -11);
 		} else {
 			query = this.getQuery(args, selections, info.variableValues);
@@ -1603,6 +1610,7 @@ export class GraphQLService {
 		const result = await this.read(collection, query);
 
 		if (args['id']) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can replace the result with null.
 			return result?.[0] || null;
 		}
 
@@ -1661,6 +1669,7 @@ export class GraphQLService {
 					return hasQuery ? await service.readOne(key, query) : true;
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The action comes from the field name, and an unhandled mutation must not fall through to a delete.
 				if (action === 'delete') {
 					await service.deleteOne(args['id']);
 					return { id: args['id'] };
@@ -1685,6 +1694,7 @@ export class GraphQLService {
 					return hasQuery ? await service.readMany(keys, query) : true;
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The action comes from the field name, and an unhandled mutation must not fall through to a delete.
 				if (action === 'delete') {
 					const keys = await service.deleteMany(args['ids']);
 					return { ids: keys };
@@ -1742,7 +1752,7 @@ export class GraphQLService {
 	 * of arguments
 	 */
 	parseArgs(args: readonly ArgumentNode[], variableValues: GraphQLResolveInfo['variableValues']): Record<string, any> {
-		if (!args || args['length'] === 0) return {};
+		if (args.length === 0) return {};
 
 		const parse = (node: ValueNode): any => {
 			switch (node.kind) {
@@ -1867,24 +1877,22 @@ export class GraphQLService {
 				}
 
 				if (selection.kind === 'Field' && selection.arguments && selection.arguments.length > 0) {
-					if (selection.arguments && selection.arguments.length > 0) {
-						if (!query.deep) query.deep = {};
+					if (!query.deep) query.deep = {};
 
-						const args: Record<string, any> = this.parseArgs(selection.arguments, variableValues);
+					const args: Record<string, any> = this.parseArgs(selection.arguments, variableValues);
 
-						setOwn(
-							query.deep,
-							currentAlias ?? current,
-							merge(
-								{},
-								get(query.deep, currentAlias ?? current),
-								mapKeys(
-									sanitizeQuery(args, this.accountability, { applyDefaultLimit: false }),
-									(_value, key) => `_${key}`
-								)
+					setOwn(
+						query.deep,
+						currentAlias ?? current,
+						merge(
+							{},
+							get(query.deep, currentAlias ?? current),
+							mapKeys(
+								sanitizeQuery(args, this.accountability, { applyDefaultLimit: false }),
+								(_value, key) => `_${key}`
 							)
-						);
-					}
+						)
+					);
 				}
 			}
 
@@ -1904,29 +1912,35 @@ export class GraphQLService {
 	/**
 	 * Resolve the aggregation query based on the requested aggregated fields
 	 */
-	getAggregateQuery(rawQuery: Query, selections: readonly SelectionNode[]): Query {
+	getAggregateQuery(
+		rawQuery: Query,
+		selections: readonly SelectionNode[],
+		fragments: GraphQLResolveInfo['fragments'],
+		variableValues: GraphQLResolveInfo['variableValues']
+	): Query {
 		const query: Query = sanitizeQuery(rawQuery, this.accountability);
 
 		query.aggregate = {};
 
 		const aggregateFieldSets: Record<string, Set<string>> = {};
 
-		for (let aggregationGroup of selections) {
-			if ((aggregationGroup.kind === 'Field') !== true) continue;
-
-			aggregationGroup = aggregationGroup as FieldNode;
-
-			// filter out graphql pointers, like __typename
-			if (aggregationGroup.name.value.startsWith('__')) continue;
-
+		for (const aggregationGroup of this.collectFieldNodes(selections, fragments, variableValues)) {
 			const operation = aggregationGroup.name.value;
 			const fieldSet = (aggregateFieldSets[operation] ??= new Set<string>());
 
-			for (const selectionNode of aggregationGroup.selectionSet?.selections ?? []) {
-				const fieldName = (selectionNode as FieldNode)?.name.value;
-				if (!fieldName || fieldName.startsWith('__')) continue;
-				fieldSet.add(fieldName);
+			// countAll has no selection. It counts rows through the `*` operand.
+			if (operation === 'countAll') fieldSet.add('*');
+
+			const operationSelections = aggregationGroup.selectionSet?.selections ?? [];
+
+			for (const fieldNode of this.collectFieldNodes(operationSelections, fragments, variableValues)) {
+				fieldSet.add(fieldNode.name.value);
 			}
+		}
+
+		// A read without an aggregate expression returns item rows, so count all rows instead.
+		if (Object.values(aggregateFieldSets).every((fieldSet) => fieldSet.size === 0)) {
+			aggregateFieldSets['countAll'] = new Set(['*']);
 		}
 
 		for (const [operation, fieldSet] of Object.entries(aggregateFieldSets)) {
@@ -1940,6 +1954,35 @@ export class GraphQLService {
 		validateQuery(query);
 
 		return query;
+	}
+
+	/**
+	 * Collect the fields a selection set requests through inline fragments and named spreads. Leave out what
+	 * `@skip` or `@include` excludes and metadata fields such as `__typename`.
+	 */
+	private collectFieldNodes(
+		selections: readonly SelectionNode[],
+		fragments: GraphQLResolveInfo['fragments'],
+		variableValues: GraphQLResolveInfo['variableValues']
+	): FieldNode[] {
+		const fieldNodes: FieldNode[] = [];
+
+		for (const selection of selections) {
+			if (getDirectiveValues(GraphQLSkipDirective, selection, variableValues)?.['if'] === true) continue;
+			if (getDirectiveValues(GraphQLIncludeDirective, selection, variableValues)?.['if'] === false) continue;
+
+			if (selection.kind === 'Field') {
+				if (!selection.name.value.startsWith('__')) fieldNodes.push(selection);
+				continue;
+			}
+
+			const selectionSet =
+				selection.kind === 'InlineFragment' ? selection.selectionSet : fragments[selection.name.value]?.selectionSet;
+
+			if (selectionSet) fieldNodes.push(...this.collectFieldNodes(selectionSet.selections, fragments, variableValues));
+		}
+
+		return fieldNodes;
 	}
 
 	/**
@@ -2039,7 +2082,7 @@ export class GraphQLService {
 				}
 
 				// Nested relational fields can also contain fragments
-				if ((selection.kind === 'Field' || selection.kind === 'InlineFragment') && selection.selectionSet) {
+				if (selection.selectionSet) {
 					selection.selectionSet.selections = this.replaceFragmentsInSelections(
 						selection.selectionSet.selections,
 						fragments
@@ -2257,7 +2300,7 @@ export class GraphQLService {
 							domain: env['REFRESH_TOKEN_COOKIE_DOMAIN'],
 							maxAge: getMilliseconds(env['REFRESH_TOKEN_TTL']),
 							secure: env['REFRESH_TOKEN_COOKIE_SECURE'] ?? false,
-							sameSite: (env['REFRESH_TOKEN_COOKIE_SAME_SITE'] as 'lax' | 'strict' | 'none') || 'strict',
+							sameSite: (env['REFRESH_TOKEN_COOKIE_SAME_SITE'] || 'strict') as 'lax' | 'strict' | 'none',
 						});
 					}
 
@@ -2296,7 +2339,7 @@ export class GraphQLService {
 							domain: env['REFRESH_TOKEN_COOKIE_DOMAIN'],
 							maxAge: getMilliseconds(env['REFRESH_TOKEN_TTL']),
 							secure: env['REFRESH_TOKEN_COOKIE_SECURE'] ?? false,
-							sameSite: (env['REFRESH_TOKEN_COOKIE_SAME_SITE'] as 'lax' | 'strict' | 'none') || 'strict',
+							sameSite: (env['REFRESH_TOKEN_COOKIE_SAME_SITE'] || 'strict') as 'lax' | 'strict' | 'none',
 						});
 					}
 

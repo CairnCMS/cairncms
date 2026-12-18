@@ -7,6 +7,7 @@ import { MetaService } from '../services/meta.js';
 import { OperationsService } from '../services/operations.js';
 import type { PrimaryKey } from '../types/index.js';
 import asyncHandler from '../utils/async-handler.js';
+import { dataOrNull } from '../utils/data-or-null.js';
 import { sanitizeQuery } from '../utils/sanitize-query.js';
 
 const router = express.Router();
@@ -66,7 +67,7 @@ const readHandler = asyncHandler(async (req, res, next) => {
 	const records = await service.readByQuery(req.sanitizedQuery);
 	const meta = await metaService.getMetaForQuery(req.collection, req.sanitizedQuery);
 
-	res.locals['payload'] = { data: records || null, meta };
+	res.locals['payload'] = { data: dataOrNull(records), meta };
 	return next();
 });
 
@@ -83,7 +84,7 @@ router.get(
 
 		const record = await service.readOne(req.params['pk']!, req.sanitizedQuery);
 
-		res.locals['payload'] = { data: record || null };
+		res.locals['payload'] = { data: dataOrNull(record) };
 		return next();
 	}),
 	respond
@@ -98,7 +99,7 @@ router.patch(
 			schema: req.schema,
 		});
 
-		let keys: PrimaryKey[] = [];
+		let keys: PrimaryKey[];
 
 		if (Array.isArray(req.body)) {
 			keys = await service.updateBatch(req.body);
@@ -137,7 +138,7 @@ router.patch(
 
 		try {
 			const item = await service.readOne(primaryKey, req.sanitizedQuery);
-			res.locals['payload'] = { data: item || null };
+			res.locals['payload'] = { data: dataOrNull(item) };
 		} catch (error) {
 			if (error instanceof ForbiddenException) {
 				return next();
