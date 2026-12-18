@@ -142,7 +142,7 @@ describe('GraphQLService.getAggregateQuery — field deduplication (GHSA-7hmh-pf
 
 			const result = (service as any).getAggregateQuery({}, [field('max', [])]);
 
-			expect(result.aggregate).toEqual({ max: [] });
+			expect(result.aggregate).toEqual({ max: [], countAll: ['*'] });
 		});
 	});
 

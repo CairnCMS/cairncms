@@ -21,15 +21,18 @@ import {
 	GraphQLError,
 	GraphQLFloat,
 	GraphQLID,
+	GraphQLIncludeDirective,
 	GraphQLInt,
 	GraphQLList,
 	GraphQLNonNull,
 	GraphQLObjectType,
 	GraphQLScalarType,
 	GraphQLSchema,
+	GraphQLSkipDirective,
 	GraphQLString,
 	GraphQLUnionType,
 	execute,
+	getDirectiveValues,
 } from 'graphql';
 import type {
 	InputTypeComposerFieldConfigMapDefinition,
@@ -1551,17 +1554,20 @@ export class GraphQLService {
 	async resolveQuery(info: GraphQLResolveInfo): Promise<Partial<Item> | null> {
 		let collection = info.fieldName;
 		if (this.scope === 'system') collection = `directus_${collection}`;
-		const selections = this.replaceFragmentsInSelections(info.fieldNodes[0]?.selectionSet?.selections, info.fragments);
+
+		const isAggregate = collection.endsWith('_aggregated') && collection in this.schema.collections === false;
+
+		const selections = isAggregate
+			? info.fieldNodes.flatMap((fieldNode) => fieldNode.selectionSet?.selections ?? [])
+			: this.replaceFragmentsInSelections(info.fieldNodes[0]?.selectionSet?.selections, info.fragments);
 
 		if (!selections) return null;
 		const args: Record<string, any> = this.parseArgs(info.fieldNodes[0]!.arguments || [], info.variableValues);
 
 		let query: Query;
 
-		const isAggregate = collection.endsWith('_aggregated') && collection in this.schema.collections === false;
-
 		if (isAggregate) {
-			query = this.getAggregateQuery(args, selections);
+			query = this.getAggregateQuery(args, selections, info.fragments, info.variableValues);
 			collection = collection.slice(0, -11);
 		} else {
 			query = this.getQuery(args, selections, info.variableValues);
@@ -1896,35 +1902,35 @@ export class GraphQLService {
 	/**
 	 * Resolve the aggregation query based on the requested aggregated fields
 	 */
-	getAggregateQuery(rawQuery: Query, selections: readonly SelectionNode[]): Query {
+	getAggregateQuery(
+		rawQuery: Query,
+		selections: readonly SelectionNode[],
+		fragments: GraphQLResolveInfo['fragments'],
+		variableValues: GraphQLResolveInfo['variableValues']
+	): Query {
 		const query: Query = sanitizeQuery(rawQuery, this.accountability);
 
 		query.aggregate = {};
 
 		const aggregateFieldSets: Record<string, Set<string>> = {};
 
-		for (let aggregationGroup of selections) {
-			if ((aggregationGroup.kind === 'Field') !== true) continue;
-
-			aggregationGroup = aggregationGroup as FieldNode;
-
-			// filter out graphql pointers, like __typename
-			if (aggregationGroup.name.value.startsWith('__')) continue;
-
+		for (const aggregationGroup of this.collectFieldNodes(selections, fragments, variableValues)) {
 			const operation = aggregationGroup.name.value;
 			const fieldSet = (aggregateFieldSets[operation] ??= new Set<string>());
 
-			const addFieldNames = (selectionNodes: readonly SelectionNode[]) => {
-				for (const selectionNode of selectionNodes) {
-					if (selectionNode.kind === 'InlineFragment') {
-						addFieldNames(selectionNode.selectionSet.selections);
-					} else if (selectionNode.kind === 'Field' && !selectionNode.name.value.startsWith('__')) {
-						fieldSet.add(selectionNode.name.value);
-					}
-				}
-			};
+			// countAll has no selection. It counts rows through the `*` operand.
+			if (operation === 'countAll') fieldSet.add('*');
 
-			addFieldNames(aggregationGroup.selectionSet?.selections ?? []);
+			const operationSelections = aggregationGroup.selectionSet?.selections ?? [];
+
+			for (const fieldNode of this.collectFieldNodes(operationSelections, fragments, variableValues)) {
+				fieldSet.add(fieldNode.name.value);
+			}
+		}
+
+		// A read without an aggregate expression returns item rows, so count all rows instead.
+		if (Object.values(aggregateFieldSets).every((fieldSet) => fieldSet.size === 0)) {
+			aggregateFieldSets['countAll'] = new Set(['*']);
 		}
 
 		for (const [operation, fieldSet] of Object.entries(aggregateFieldSets)) {
@@ -1938,6 +1944,35 @@ export class GraphQLService {
 		validateQuery(query);
 
 		return query;
+	}
+
+	/**
+	 * Collect the fields a selection set requests through inline fragments and named spreads. Leave out what
+	 * `@skip` or `@include` excludes and metadata fields such as `__typename`.
+	 */
+	private collectFieldNodes(
+		selections: readonly SelectionNode[],
+		fragments: GraphQLResolveInfo['fragments'],
+		variableValues: GraphQLResolveInfo['variableValues']
+	): FieldNode[] {
+		const fieldNodes: FieldNode[] = [];
+
+		for (const selection of selections) {
+			if (getDirectiveValues(GraphQLSkipDirective, selection, variableValues)?.['if'] === true) continue;
+			if (getDirectiveValues(GraphQLIncludeDirective, selection, variableValues)?.['if'] === false) continue;
+
+			if (selection.kind === 'Field') {
+				if (!selection.name.value.startsWith('__')) fieldNodes.push(selection);
+				continue;
+			}
+
+			const selectionSet =
+				selection.kind === 'InlineFragment' ? selection.selectionSet : fragments[selection.name.value]?.selectionSet;
+
+			if (selectionSet) fieldNodes.push(...this.collectFieldNodes(selectionSet.selections, fragments, variableValues));
+		}
+
+		return fieldNodes;
 	}
 
 	/**
