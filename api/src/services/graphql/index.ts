@@ -1669,8 +1669,13 @@ export class GraphQLService {
 					return hasQuery ? await service.readOne(key, query) : true;
 				}
 
-				await service.deleteOne(args['id']);
-				return { id: args['id'] };
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The action comes from the field name, and an unhandled mutation must not fall through to a delete.
+				if (action === 'delete') {
+					await service.deleteOne(args['id']);
+					return { id: args['id'] };
+				}
+
+				return undefined;
 			} else {
 				if (action === 'create') {
 					const keys = await service.createMany(args['data']);
@@ -1689,8 +1694,13 @@ export class GraphQLService {
 					return hasQuery ? await service.readMany(keys, query) : true;
 				}
 
-				const keys = await service.deleteMany(args['ids']);
-				return { ids: keys };
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The action comes from the field name, and an unhandled mutation must not fall through to a delete.
+				if (action === 'delete') {
+					const keys = await service.deleteMany(args['ids']);
+					return { ids: keys };
+				}
+
+				return undefined;
 			}
 		} catch (err: any) {
 			return this.formatError(err);
