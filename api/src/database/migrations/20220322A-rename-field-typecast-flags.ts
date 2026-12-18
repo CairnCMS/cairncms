@@ -18,7 +18,7 @@ export async function up(knex: Knex): Promise<void> {
 			continue;
 		}
 
-		if (parsedSpecial && isArray(parsedSpecial)) {
+		if (isArray(parsedSpecial)) {
 			let updateRequired = false;
 
 			parsedSpecial = parsedSpecial.map((special) => {
@@ -58,7 +58,7 @@ export async function down(knex: Knex): Promise<void> {
 			continue;
 		}
 
-		if (parsedSpecial && isArray(parsedSpecial)) {
+		if (isArray(parsedSpecial)) {
 			let updateRequired = false;
 
 			parsedSpecial = parsedSpecial.map((special) => {
