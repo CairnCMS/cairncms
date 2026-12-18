@@ -386,7 +386,7 @@ export class PayloadService {
 
 		for (const [name, dateColumn] of dateColumns) {
 			for (const payload of payloads) {
-				let value: number | string | Date = payload[name];
+				let value: number | string | Date | null | undefined = payload[name];
 
 				if (value === null || (typeof value === 'string' && /^[.0 :-]{10,}$/.test(value))) {
 					payload[name] = null;

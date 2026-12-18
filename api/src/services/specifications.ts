@@ -371,9 +371,9 @@ class OASSpecsService implements SpecificationSubService {
 
 				for (const field of fieldsInCollection) {
 					schemaComponent.properties[field.field] =
-						(cloneDeep(
-							(spec.components!.schemas![tag.name] as SchemaObject).properties![field.field]
-						) as SchemaObject) || this.generateField(field, relations, tags, fields);
+						(cloneDeep((spec.components!.schemas![tag.name] as SchemaObject).properties![field.field]) as
+							| SchemaObject
+							| undefined) || this.generateField(field, relations, tags, fields);
 				}
 
 				components.schemas[tag.name] = schemaComponent;

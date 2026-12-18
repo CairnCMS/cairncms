@@ -447,7 +447,7 @@ export class FilesService extends ItemsService {
 	/**
 	 * Import a single file from an external URL
 	 */
-	async importOne(importURL: string, body: Partial<File>): Promise<PrimaryKey> {
+	async importOne(importURL: string, body?: Partial<File>): Promise<PrimaryKey> {
 		const { id: idSelector, ...importBody } = body ?? {};
 
 		let primaryKey: PrimaryKey | undefined;

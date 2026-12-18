@@ -792,7 +792,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 	 */
 	async upsertOne(payload: Partial<Item>, opts?: MutationOptions): Promise<PrimaryKey> {
 		const primaryKeyField = this.schema.collections[this.collection]!.primary;
-		const primaryKey: PrimaryKey | undefined = payload[primaryKeyField];
+		const primaryKey: PrimaryKey | null | undefined = payload[primaryKeyField];
 		const hasPrimaryKey = primaryKey !== undefined && primaryKey !== null;
 
 		if (hasPrimaryKey) {

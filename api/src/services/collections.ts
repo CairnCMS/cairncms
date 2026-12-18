@@ -42,10 +42,10 @@ export type RawCollection = {
 	meta?: Partial<CollectionMeta> | null;
 };
 
-function withDefaultSorts(metas: FieldMeta[]): FieldMeta[] {
+function withDefaultSorts(metas: Partial<FieldMeta>[]): Partial<FieldMeta>[] {
 	const groups = new Map<string | null, { taken: Set<number>; next: number }>();
 
-	const groupOf = (meta: FieldMeta) => {
+	const groupOf = (meta: Partial<FieldMeta>) => {
 		const key = meta.group ?? null;
 		const group = groups.get(key) ?? { taken: new Set<number>(), next: 1 };
 		groups.set(key, group);
@@ -178,7 +178,7 @@ export class CollectionsService {
 					});
 
 					const fieldPayloads = withDefaultSorts(
-						payload.fields!.filter((field) => field.meta).map((field) => field.meta) as FieldMeta[]
+						payload.fields!.filter((field) => field.meta).map((field) => field.meta) as Partial<FieldMeta>[]
 					);
 
 					await fieldItemsService.createMany(fieldPayloads, {

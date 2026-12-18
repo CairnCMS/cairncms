@@ -976,8 +976,8 @@ export const extensionSettingsDescriptor: Omit<
 				);
 			}
 
-			const globalMap = (record['global'] as Record<string, ExtensionSettingLeaf>) ?? {};
-			const collectionsMap = (record['collections'] as Record<string, Record<string, ExtensionSettingLeaf>>) ?? {};
+			const globalMap = (record['global'] as Record<string, ExtensionSettingLeaf> | undefined) ?? {};
+			const collectionsMap = (record['collections'] as Record<string, unknown> | undefined) ?? {};
 
 			const collections: Record<string, Record<string, ExtensionSettingLeaf>> = {};
 
@@ -991,7 +991,7 @@ export const extensionSettingsDescriptor: Omit<
 					);
 				}
 
-				ownSet(collections, collection, interpolateLeafMap(entries, subject));
+				ownSet(collections, collection, interpolateLeafMap(entries as Record<string, ExtensionSettingLeaf>, subject));
 			}
 
 			return {

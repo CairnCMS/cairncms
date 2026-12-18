@@ -97,7 +97,7 @@ export function assertSchemaDiffApplicable(
 
 		const embedded = snapshotDiff.fields
 			.filter((fieldDiff) => fieldDiff.collection === collection)
-			.map((fieldDiff) => (fieldDiff.diff[0] as DiffNew<SnapshotField>).rhs)
+			.map((fieldDiff) => (fieldDiff.diff[0] as DiffNew<SnapshotField | undefined>).rhs)
 			.filter((field): field is SnapshotField => field !== undefined);
 
 		if (created.schema) {

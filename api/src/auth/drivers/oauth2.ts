@@ -397,7 +397,7 @@ export function createOAuth2AuthRouter(providerName: string): Router {
 					domain: env['REFRESH_TOKEN_COOKIE_DOMAIN'],
 					maxAge: getMilliseconds(env['REFRESH_TOKEN_TTL']),
 					secure: env['REFRESH_TOKEN_COOKIE_SECURE'] ?? false,
-					sameSite: (env['REFRESH_TOKEN_COOKIE_SAME_SITE'] as 'lax' | 'strict' | 'none') || 'strict',
+					sameSite: (env['REFRESH_TOKEN_COOKIE_SAME_SITE'] || 'strict') as 'lax' | 'strict' | 'none',
 				});
 
 				return res.redirect(safeRedirect);

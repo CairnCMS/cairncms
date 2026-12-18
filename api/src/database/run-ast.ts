@@ -561,7 +561,7 @@ export function mergeWithParentItems(
 
 function removeTemporaryFields(
 	schema: SchemaOverview,
-	rawItem: Item | Item[],
+	rawItem: Item | Item[] | null,
 	ast: AST | NestedCollectionNode,
 	primaryKeyField: string,
 	parentItem?: Item

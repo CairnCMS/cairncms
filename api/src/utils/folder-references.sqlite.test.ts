@@ -111,14 +111,14 @@ describe('toKeyFormSnapshot on a real SQLite database', () => {
 	it('replaces folder IDs with keys, including a differently cased ID', async () => {
 		const { snapshot: keyForm, unresolved } = await toKeyFormSnapshot(uploads(IMAGES.toUpperCase()), { database: db });
 
-		expect(keyForm.fields[0]!.meta.options).toEqual({ folder: 'images' });
+		expect(keyForm.fields[0]!.meta?.options).toEqual({ folder: 'images' });
 		expect(unresolved).toEqual([]);
 	});
 
 	it('keeps an ID with no folder and reports it', async () => {
 		const { snapshot: keyForm, unresolved } = await toKeyFormSnapshot(uploads(REPLACEMENT), { database: db });
 
-		expect(keyForm.fields[0]!.meta.options).toEqual({ folder: REPLACEMENT });
+		expect(keyForm.fields[0]!.meta?.options).toEqual({ folder: REPLACEMENT });
 		expect(unresolved).toEqual([{ field: 'articles.image', path: 'meta.options.folder', value: REPLACEMENT }]);
 	});
 

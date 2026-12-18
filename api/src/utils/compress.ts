@@ -1,7 +1,9 @@
 import { compress as compressSnappy, uncompress as uncompressSnappy } from 'snappy';
 import { compress as compressJSON, decompress as decompressJSON } from '@cairncms/utils';
 
-export async function compress(raw: Record<string, any> | Record<string, any>[]): Promise<Buffer> {
+export async function compress(
+	raw: Record<string, any> | Record<string, any>[] | null | undefined
+): Promise<Buffer | null | undefined> {
 	if (!raw) return raw;
 	return await compressSnappy(compressJSON(raw));
 }
