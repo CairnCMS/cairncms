@@ -8,7 +8,7 @@
 npm install -g cairncms
 ```
 
-`pnpm` and `yarn` work too. Use Node.js 24, version 24.16.0 or later.
+`pnpm` and `yarn` work too. Use Node.js 24 (24.16.0 or later) or Node.js 26 (26.1.0 or later).
 
 ## Quick start
 

@@ -5,14 +5,18 @@ import {
 	ServiceUnavailableException,
 } from '@cairncms/exceptions';
 import type { Driver } from '@cairncms/storage';
+import { DriverCloudinary } from '@cairncms/storage-driver-cloudinary';
 import type { Accountability, SchemaOverview } from '@cairncms/types';
 import type { Knex } from 'knex';
 import knex from 'knex';
 import { createTracker, MockClient, Tracker } from 'knex-mock-client';
+import path from 'node:path';
 import { Readable } from 'node:stream';
+import { inspect } from 'node:util';
 import type { MockedFunction, MockInstance } from 'vitest';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import env from '../env.js';
+import logger from '../logger.js';
 import { FilesService, ItemsService } from './index.js';
 
 const ATTACKER_FILENAME_DISK = '../victim-deadbeef.bin';
@@ -28,19 +32,34 @@ const storageList = vi.fn<Driver['list']>(() => ({
 }));
 
 const storageDelete = vi.fn<(key: string) => Promise<void>>(async () => undefined);
+const storageDeleteIn = vi.fn<(location: string, key: string) => void>();
+const storageListIn = vi.fn<(location: string, prefix: string | undefined) => void>();
 const storageRead = vi.fn();
 
 vi.mock('../storage/index.js', () => ({
 	getStorage: vi.fn(async () => ({
-		location: () => ({
-			write: storageWrite,
-			stat: storageStat,
-			list: storageList,
-			delete: storageDelete,
-			read: storageRead,
-		}),
+		location: (name: string) => {
+			if (name === 'removed') throw new Error(`Location "${name}" doesn't exist.`);
+			return storageLocation(name);
+		},
 	})),
 }));
+
+function storageLocation(name: string) {
+	return {
+		write: storageWrite,
+		stat: storageStat,
+		list: (prefix?: string) => {
+			storageListIn(name, prefix);
+			return storageList(prefix);
+		},
+		delete: (key: string) => {
+			storageDeleteIn(name, key);
+			return storageDelete(key);
+		},
+		read: storageRead,
+	};
+}
 
 vi.mock('../emitter.js', () => ({
 	default: {
@@ -517,6 +536,380 @@ describe('Integration Tests', () => {
 				expect(storageDelete).not.toHaveBeenCalledWith(freshKey);
 			});
 
+			it.each([
+				['photo.png', '.jpg'],
+				['photo.png', '.jpeg'],
+				['photo.PNG', '.png'],
+				['photo.jpeg', '.jpg'],
+			])(
+				'keeps a %s replacement that the storage lists with %s, and deletes the previous objects',
+				async (filename_download, listedExtension) => {
+					mockExisting();
+
+					const fresh = () => (storageWrite.mock.calls[0] as unknown[])[0] as string;
+
+					const listedFresh = () =>
+						`${fresh().slice(0, fresh().length - path.extname(fresh()).length)}${listedExtension}`;
+
+					storageList.mockReturnValue({
+						async *[Symbol.asyncIterator]() {
+							yield `${primaryKey}.png`;
+							yield listedFresh();
+							yield `${primaryKey}__thumbnail.png`;
+						},
+					});
+
+					await uploadService().uploadOne(Readable.from(['x']), { ...data, filename_download }, primaryKey, {
+						emitEvents: false,
+					});
+
+					expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}.png`], [`${primaryKey}__thumbnail.png`]]);
+				}
+			);
+
+			it('deletes the previous objects that share the primary key but not the live name', async () => {
+				mockExisting();
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						const fresh = (storageWrite.mock.calls[0] as unknown[])[0] as string;
+						yield `${primaryKey}-earlierAbCd.bin`;
+						yield `${fresh.slice(0, -'.bin'.length)}__thumbnail.bin`;
+						yield fresh;
+					},
+				});
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				const fresh = (storageWrite.mock.calls[0] as unknown[])[0] as string;
+
+				expect(storageDelete.mock.calls).toStrictEqual([
+					[`${primaryKey}-earlierAbCd.bin`],
+					[`${fresh.slice(0, -'.bin'.length)}__thumbnail.bin`],
+				]);
+			});
+
+			it('keeps the replacement when the previous location name shares its storage', async () => {
+				tracker.on
+					.select(/select "folder", "filename_download"/)
+					.response({ folder: null, filename_download: 'old.bin', storage: 'archive' });
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}.bin`;
+						yield (storageWrite.mock.calls[0] as unknown[])[0] as string;
+					},
+				});
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}.bin`]]);
+			});
+
+			function mockExistingStored(filename_disk: string | null, storage = 'local', id = primaryKey) {
+				tracker.on
+					.select(/^select "folder", "filename_download", .*"filename_disk", "id" from "directus_files"/)
+					.response({ folder: null, filename_download: 'old.bin', storage, filename_disk, id });
+			}
+
+			const downloadNames = [
+				['report.v1\\final', 'application/octet-stream', '.bin'],
+				['photo.JPG', 'image/jpeg', '.JPG'],
+				['folder\\photo.png', 'image/png', '.png'],
+				['folder/photo.png', 'image/png', '.png'],
+				['notes', 'text/plain', '.txt'],
+			] as const;
+
+			function skipImageMetadata() {
+				vi.spyOn(FilesService.prototype, 'getMetadata').mockResolvedValue({});
+				storageRead.mockResolvedValue(Readable.from([]));
+			}
+
+			const savedDownloadName = () =>
+				vi.mocked(ItemsService.prototype.updateOne).mock.calls.at(-1)![1]['filename_download'];
+
+			it.each(downloadNames)('names a new upload of %s (%s) with a flat key ending %s', async (name, type, ext) => {
+				const created = 'aaaaaaaa-1111-2222-3333-eeeeeeeeeeee';
+				vi.spyOn(ItemsService.prototype, 'createOne').mockResolvedValue(created);
+				skipImageMetadata();
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data, filename_download: name, type }, undefined, {
+					emitEvents: false,
+				});
+
+				expect(storageWrite.mock.calls[0]![0]).toBe(`${created}${ext}`);
+				expect(savedDownloadName()).toBe(name);
+			});
+
+			it.each(downloadNames)('names a replacement of %s (%s) with a flat key ending %s', async (name, type, ext) => {
+				mockExisting();
+				skipImageMetadata();
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data, filename_download: name, type }, primaryKey, {
+					emitEvents: false,
+				});
+
+				const key = storageWrite.mock.calls[0]![0];
+
+				expect(savedDownloadName()).toBe(name);
+				expect(key.startsWith(`${primaryKey}-`)).toBe(true);
+				expect(key.slice(primaryKey.length + 1)).toHaveLength(10 + ext.length);
+				expect(key.endsWith(ext)).toBe(true);
+				expect(key).not.toMatch(/[\\/]/);
+			});
+
+			it('keeps a replacement named from a download name with a backslash, as a driver lists it', async () => {
+				mockExistingStored(`${primaryKey}.bin`);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						const fresh = storageWrite.mock.calls[0]![0];
+						yield `${primaryKey}.bin`;
+						yield fresh.replaceAll('\\', '/');
+					},
+				});
+
+				await uploadService().uploadOne(
+					Readable.from(['x']),
+					{ ...data, filename_download: 'report.v1\\final' },
+					primaryKey,
+					{ emitEvents: false }
+				);
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}.bin`]]);
+			});
+
+			it('deletes the previous object even when the listing returns nothing', async () => {
+				mockExistingStored(`${primaryKey}-previousAb.bin`);
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}-previousAb.bin`]]);
+			});
+
+			it('deletes the previous object first, then each other listed object once', async () => {
+				mockExistingStored(`${primaryKey}.bin`);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}__thumbnail.bin`;
+						yield `${primaryKey}.bin`;
+						yield (storageWrite.mock.calls[0] as unknown[])[0] as string;
+					},
+				});
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}.bin`], [`${primaryKey}__thumbnail.bin`]]);
+			});
+
+			it('skips the direct delete when the previous record had no stored object', async () => {
+				mockExistingStored(null);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}__thumbnail.bin`;
+					},
+				});
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}__thumbnail.bin`]]);
+			});
+
+			it('keeps the previous filename_disk out of the payload', async () => {
+				mockExistingStored(`${primaryKey}.bin`);
+
+				let validated: Record<string, unknown> | undefined;
+
+				mockValidatePayload.mockImplementation((_action, _collection, payload) => {
+					validated = { ...payload };
+					return payload;
+				});
+
+				await authedService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				const fresh = (storageWrite.mock.calls[0] as unknown[])[0];
+				const finalPayload = vi.mocked(ItemsService.prototype.updateOne).mock.calls.at(-1)![1];
+
+				expect(validated).not.toHaveProperty('filename_disk');
+				expect(validated).not.toHaveProperty('id');
+				expect(finalPayload).toMatchObject({ filename_disk: fresh });
+			});
+
+			it.each([
+				['another file', 'bbbbbbbb-1111-2222-3333-cccccccccccc.bin'],
+				['another file replacement', 'bbbbbbbb-1111-2222-3333-cccccccccccc-AbCdEfGhIj.bin'],
+				['a parent path', ATTACKER_FILENAME_DISK],
+				['a nested path', `${primaryKey}/nested.bin`],
+				['a backslash path', `${primaryKey}\\nested.bin`],
+				['a short suffix', `${primaryKey}-short.bin`],
+				['a suffix outside the nanoid alphabet', `${primaryKey}-AbCdEf!hIj.bin`],
+				['another separator before the suffix', `${primaryKey}_AbCdEfGhIj.bin`],
+				['an eleven-character suffix', `${primaryKey}-AbCdEfGhIjK.bin`],
+			])('never deletes a previous name that points at %s, and still lists', async (_label, filename_disk) => {
+				mockExistingStored(filename_disk);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}__thumbnail.bin`;
+					},
+				});
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}__thumbnail.bin`]]);
+			});
+
+			it.each([`${primaryKey}`, `${primaryKey}.bin`, `${primaryKey}-AbC_-12xyZ.bin`])(
+				'deletes a previous name generated for the file, %s',
+				async (filename_disk) => {
+					mockExistingStored(filename_disk);
+
+					await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+					expect(storageDelete.mock.calls).toStrictEqual([[filename_disk]]);
+				}
+			);
+
+			it('deletes the previous object in its own location when the replacement moves', async () => {
+				mockExistingStored(`${primaryKey}.bin`, 'archive');
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				expect(storageListIn.mock.calls).toStrictEqual([['archive', primaryKey]]);
+				expect(storageDeleteIn.mock.calls).toStrictEqual([['archive', `${primaryKey}.bin`]]);
+			});
+
+			it('judges stored and listed names against the stored ID on a listing that ignores case', async () => {
+				mockExistingStored(`${primaryKey}.bin`);
+
+				storageList.mockImplementation((prefix = '') => ({
+					async *[Symbol.asyncIterator]() {
+						for (const name of [`${primaryKey}__thumbnail.bin`, 'bbbbbbbb-1111-2222-3333-cccccccccccc.bin']) {
+							if (name.toLowerCase().startsWith(prefix.toLowerCase())) yield name;
+						}
+					},
+				}));
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey.toUpperCase(), {
+					emitEvents: false,
+				});
+
+				expect(tracker.history.select.filter((entry) => entry.sql.startsWith('select "id" from'))).toHaveLength(0);
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}.bin`], [`${primaryKey}__thumbnail.bin`]]);
+			});
+
+			it.each([
+				['confirms the same row', { id: primaryKey }, true],
+				['finds no row', undefined, false],
+				['finds a different row', { id: primaryKey.toUpperCase() }, false],
+			])('deletes a previous name in another case only when the database %s', async (_label, confirmation, deleted) => {
+				const previous = `${primaryKey.toUpperCase()}-AbCdEfGhIj.bin`;
+
+				mockExistingStored(previous);
+				tracker.on.select(/^select "id" from "directus_files" where "id" = \?/).response(confirmation);
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				const confirm = tracker.history.select.find((entry) => entry.sql.startsWith('select "id" from'))!;
+
+				expect(confirm.bindings[0]).toBe(primaryKey.toUpperCase());
+				expect(storageDelete.mock.calls).toStrictEqual(deleted ? [[previous]] : []);
+			});
+
+			function confirmations() {
+				return tracker.history.select
+					.filter((entry) => entry.sql.startsWith('select "id" from'))
+					.map((entry) => entry.bindings[0]);
+			}
+
+			it('keeps listed paths of another file on a database that compares IDs by case', async () => {
+				const otherRow = primaryKey.toUpperCase();
+				const orphan = `A${primaryKey.slice(1)}`;
+				const rows: Record<string, { id: string }> = { [primaryKey]: { id: primaryKey }, [otherRow]: { id: otherRow } };
+
+				mockExistingStored(null);
+
+				tracker.on
+					.select(/^select "id" from "directus_files" where "id" = \?/)
+					.response((query: { bindings: unknown[] }) => rows[String(query.bindings[0])]);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}__thumbnail.bin`;
+						yield `${otherRow}.png`;
+						yield `${otherRow}__thumbnail.png`;
+						yield `${orphan}__thumbnail.bin`;
+						yield 'bbbbbbbb-1111-2222-3333-cccccccccccc.png';
+					},
+				});
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				expect(confirmations()).not.toContain(primaryKey);
+				expect(confirmations()).not.toContain('bbbbbbbb-1111-2222-3333-cccccccccccc');
+
+				expect(storageDelete.mock.calls).toStrictEqual([
+					[`${primaryKey}__thumbnail.bin`],
+					[`${orphan}__thumbnail.bin`],
+				]);
+			});
+
+			it('deletes listed paths in another case on a database that compares IDs without case', async () => {
+				const otherSpelling = primaryKey.toUpperCase();
+
+				mockExistingStored(null);
+
+				tracker.on
+					.select(/^select "id" from "directus_files" where "id" = \?/)
+					.response((query: { bindings: unknown[] }) =>
+						String(query.bindings[0]).toLowerCase() === primaryKey ? { id: primaryKey } : undefined
+					);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}__thumbnail.bin`;
+						yield `${otherSpelling}-AbCdEfGhIj__thumbnail.bin`;
+					},
+				});
+
+				await uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false });
+
+				expect(confirmations()).not.toContain(primaryKey);
+
+				expect(storageDelete.mock.calls).toStrictEqual([
+					[`${primaryKey}__thumbnail.bin`],
+					[`${otherSpelling}-AbCdEfGhIj__thumbnail.bin`],
+				]);
+			});
+
+			it('logs a failed direct delete without failing the replacement or its credentials', async () => {
+				mockExistingStored(`${primaryKey}.png`);
+
+				const credentials = { apiKey: '481516234200001', apiSecret: 'synthetic-secret-value' };
+				const driver = new DriverCloudinary({ cloudName: 'cloud', ...credentials });
+
+				storageDelete.mockRejectedValue(
+					driver['failure']('delete', `${primaryKey}.png`, {
+						request_options: { auth: `${credentials.apiKey}:${credentials.apiSecret}` },
+						error: { message: `Invalid Signature for ${credentials.apiKey}`, http_code: 401 },
+					})
+				);
+
+				const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+				await expect(
+					uploadService().uploadOne(Readable.from(['x']), { ...data }, primaryKey, { emitEvents: false })
+				).resolves.toBe(primaryKey);
+
+				const logged = inspect(warn.mock.calls, { depth: null });
+
+				expect(logged).toContain(`Can't delete "${primaryKey}.png" in Cloudinary (HTTP 401)`);
+				expect(logged).not.toContain(credentials.apiKey);
+				expect(logged).not.toContain(credentials.apiSecret);
+			});
+
 			function mockExistingWithMetadata() {
 				tracker.on.select(/select "folder", "filename_download"/).response({
 					folder: null,
@@ -563,6 +956,287 @@ describe('Integration Tests', () => {
 				const finalPayload = updateSpy.mock.calls.at(-1)![1] as Record<string, unknown>;
 				expect(finalPayload['title']).toBe('New Title');
 				expect(finalPayload['description']).toBe('Operator Desc');
+			});
+		});
+
+		describe('deleteMany: stored object cleanup', () => {
+			const primaryKey = 'aaaaaaaa-1111-2222-3333-dddddddddddd';
+			let readMany: MockInstance<ItemsService['readMany']>;
+
+			beforeEach(() => {
+				storageList.mockReset().mockReturnValue({
+					// eslint-disable-next-line require-yield
+					async *[Symbol.asyncIterator]() {
+						return;
+					},
+				});
+
+				storageDelete.mockReset().mockResolvedValue(undefined);
+
+				readMany = vi
+					.spyOn(ItemsService.prototype, 'readMany')
+					.mockResolvedValue([{ id: primaryKey, storage: 'local' }]);
+
+				vi.spyOn(ItemsService.prototype, 'deleteMany').mockResolvedValue([primaryKey]);
+			});
+
+			afterEach(() => {
+				vi.restoreAllMocks();
+			});
+
+			function service() {
+				return new FilesService({ knex: db, schema: { collections: {}, relations: [] } });
+			}
+
+			function stored(filename_disk: string | null) {
+				tracker.on
+					.select(/select "id", "filename_disk" from "directus_files"/)
+					.response([{ id: primaryKey, filename_disk }]);
+			}
+
+			it('reads only id and storage through the permission-checked read', async () => {
+				stored(`${primaryKey}.png`);
+
+				await service().deleteMany([primaryKey]);
+
+				expect(readMany).toHaveBeenCalledWith([primaryKey], { fields: ['id', 'storage'], limit: -1 });
+			});
+
+			it('reads filename_disk for the files the role can read', async () => {
+				readMany.mockResolvedValue([{ id: primaryKey, storage: 'local' }]);
+				stored(`${primaryKey}.png`);
+
+				await service().deleteMany([primaryKey, 'bbbbbbbb-1111-2222-3333-dddddddddddd']);
+
+				const query = tracker.history.select.find((entry) => entry.sql.includes('"filename_disk"'))!;
+
+				expect(query.bindings).toStrictEqual([primaryKey]);
+			});
+
+			it('deletes the stored object even when the listing returns nothing', async () => {
+				stored(`${primaryKey}.png`);
+
+				await service().deleteMany([primaryKey]);
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}.png`]]);
+			});
+
+			it('deletes the stored object first, then each other listed object once', async () => {
+				stored(`${primaryKey}.png`);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}__thumbnail.png`;
+						yield `${primaryKey}.png`;
+						yield `${primaryKey}__other.png`;
+					},
+				});
+
+				await service().deleteMany([primaryKey]);
+
+				expect(storageDelete.mock.calls).toStrictEqual([
+					[`${primaryKey}.png`],
+					[`${primaryKey}__thumbnail.png`],
+					[`${primaryKey}__other.png`],
+				]);
+			});
+
+			it('skips the direct delete for a metadata-only record and still lists', async () => {
+				stored(null);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}__thumbnail.png`;
+					},
+				});
+
+				await service().deleteMany([primaryKey]);
+
+				expect(storageList).toHaveBeenCalledWith(primaryKey);
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}__thumbnail.png`]]);
+			});
+
+			it('rejects when the direct delete fails', async () => {
+				stored(`${primaryKey}.png`);
+				storageDelete.mockRejectedValue(new Error('storage unavailable'));
+
+				await expect(service().deleteMany([primaryKey])).rejects.toThrow('storage unavailable');
+			});
+
+			it.each([
+				['another file', 'bbbbbbbb-1111-2222-3333-dddddddddddd.png'],
+				['a parent path', ATTACKER_FILENAME_DISK],
+				['a nested path', `${primaryKey}/nested.png`],
+			])('never deletes a stored name that points at %s, and still lists', async (_label, filename_disk) => {
+				stored(filename_disk);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${primaryKey}__thumbnail.png`;
+					},
+				});
+
+				await service().deleteMany([primaryKey]);
+
+				expect(storageDelete.mock.calls).toStrictEqual([[`${primaryKey}__thumbnail.png`]]);
+			});
+
+			it('deletes each file stored name in its own location', async () => {
+				const second = 'bbbbbbbb-1111-2222-3333-dddddddddddd';
+
+				readMany.mockResolvedValue([
+					{ id: primaryKey, storage: 'local' },
+					{ id: second, storage: 'archive' },
+				]);
+
+				tracker.on.select(/select "id", "filename_disk" from "directus_files"/).response([
+					{ id: second, filename_disk: `${second}-AbCdEfGhIj.jpg` },
+					{ id: primaryKey, filename_disk: `${primaryKey}.png` },
+				]);
+
+				await service().deleteMany([primaryKey, second]);
+
+				expect(storageDeleteIn.mock.calls).toStrictEqual([
+					['local', `${primaryKey}.png`],
+					['archive', `${second}-AbCdEfGhIj.jpg`],
+				]);
+			});
+
+			describe('when one file storage fails', () => {
+				const second = 'bbbbbbbb-1111-2222-3333-dddddddddddd';
+				const firstFailure = new Error('first storage failed');
+				const secondFailure = new Error('second storage failed');
+
+				const secondCleaned = [
+					['archive', `${second}.png`],
+					['archive', `${second}__thumbnail.png`],
+				];
+
+				beforeEach(() => {
+					readMany.mockResolvedValue([
+						{ id: primaryKey, storage: 'local' },
+						{ id: second, storage: 'archive' },
+					]);
+
+					tracker.on.select(/select "id", "filename_disk" from "directus_files"/).response([
+						{ id: primaryKey, filename_disk: `${primaryKey}.png` },
+						{ id: second, filename_disk: `${second}.png` },
+					]);
+
+					storageList.mockImplementation((prefix = '') => ({
+						async *[Symbol.asyncIterator]() {
+							yield `${prefix}__thumbnail.png`;
+						},
+					}));
+				});
+
+				it("still cleans up the next file when the first file's direct delete fails", async () => {
+					storageDelete.mockImplementation(async (key) => {
+						if (key === `${primaryKey}.png`) throw firstFailure;
+					});
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toBe(firstFailure);
+
+					expect(storageDeleteIn.mock.calls).toStrictEqual([['local', `${primaryKey}.png`], ...secondCleaned]);
+				});
+
+				it("still cleans up the next file when the first file's listing fails", async () => {
+					storageList.mockImplementation((prefix = '') => ({
+						async *[Symbol.asyncIterator]() {
+							if (prefix === primaryKey) throw firstFailure;
+							yield `${prefix}__thumbnail.png`;
+						},
+					}));
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toBe(firstFailure);
+
+					expect(storageDeleteIn.mock.calls).toStrictEqual([['local', `${primaryKey}.png`], ...secondCleaned]);
+				});
+
+				it("still cleans up the next file when the first file's storage location is no longer configured", async () => {
+					readMany.mockResolvedValue([
+						{ id: primaryKey, storage: 'removed' },
+						{ id: second, storage: 'archive' },
+					]);
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toThrow(`Location "removed" doesn't exist.`);
+
+					expect(storageDeleteIn.mock.calls).toStrictEqual(secondCleaned);
+				});
+
+				it('attempts every file and reports the first failure when both fail', async () => {
+					storageDelete.mockImplementation(async (key) => {
+						if (key === `${primaryKey}.png`) throw firstFailure;
+						if (key === `${second}.png`) throw secondFailure;
+					});
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toBe(firstFailure);
+
+					expect(storageDeleteIn.mock.calls).toStrictEqual([
+						['local', `${primaryKey}.png`],
+						['archive', `${second}.png`],
+					]);
+				});
+
+				it('touches no storage when the row delete is refused', async () => {
+					vi.mocked(ItemsService.prototype.deleteMany).mockRejectedValue(new ForbiddenException());
+
+					await expect(service().deleteMany([primaryKey, second])).rejects.toBeInstanceOf(ForbiddenException);
+
+					expect(storageListIn).not.toHaveBeenCalled();
+					expect(storageDeleteIn).not.toHaveBeenCalled();
+				});
+			});
+
+			it.each([
+				['confirms the same row', { id: primaryKey }, true],
+				['finds a different row', { id: primaryKey.toUpperCase() }, false],
+			])('deletes a stored name in another case only when the database %s', async (_label, confirmation, deleted) => {
+				const name = `${primaryKey.toUpperCase()}.png`;
+				let selectsBeforeRowsDeleted = -1;
+
+				stored(name);
+				tracker.on.select(/^select "id" from "directus_files" where "id" = \?/).response(confirmation);
+
+				vi.mocked(ItemsService.prototype.deleteMany).mockImplementation(async (keys) => {
+					selectsBeforeRowsDeleted = tracker.history.select.length;
+					return keys;
+				});
+
+				await service().deleteMany([primaryKey]);
+
+				const confirm = tracker.history.select.findIndex((entry) => entry.sql.startsWith('select "id" from'));
+
+				expect(confirm).toBeGreaterThanOrEqual(0);
+				expect(confirm).toBeLessThan(selectsBeforeRowsDeleted);
+				expect(storageDelete.mock.calls).toStrictEqual(deleted ? [[name]] : []);
+			});
+
+			it('keeps listed paths whose ID spelling names another file, for a metadata-only record', async () => {
+				const otherRow = primaryKey.toUpperCase();
+				const orphan = `A${primaryKey.slice(1)}`;
+				const owners: Record<string, { id: string } | undefined> = { [otherRow]: { id: otherRow } };
+
+				stored(null);
+
+				tracker.on
+					.select(/^select "id" from "directus_files" where "id" = \?/)
+					.response((query: { bindings: unknown[] }) => owners[String(query.bindings[0])]);
+
+				storageList.mockReturnValue({
+					async *[Symbol.asyncIterator]() {
+						yield `${otherRow}.png`;
+						yield `${primaryKey}__thumbnail.png`;
+						yield `${orphan}__thumbnail.png`;
+					},
+				});
+
+				await service().deleteMany([primaryKey]);
+
+				expect(storageDelete.mock.calls).toStrictEqual([
+					[`${primaryKey}__thumbnail.png`],
+					[`${orphan}__thumbnail.png`],
+				]);
 			});
 		});
 

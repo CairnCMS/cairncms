@@ -13,7 +13,7 @@ import type { IccProfile } from 'icc';
 import { parse as parseIcc } from 'icc';
 import { clone, pick } from 'lodash-es';
 import { extension } from 'mime-types';
-import { nanoid } from 'nanoid';
+import { nanoid, urlAlphabet } from 'nanoid';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import path from 'path';
@@ -46,9 +46,61 @@ function sanitizeFilePayload<T extends Partial<File>>(payload: T): T {
 	return sanitized as T;
 }
 
+const REPLACEMENT_SUFFIX_LENGTH = 10;
+
+function withoutExtension(filepath: string) {
+	return filepath.slice(0, filepath.length - path.extname(filepath).length);
+}
+
+function generatedNameId(filename: string, idLength: number) {
+	const stem = withoutExtension(filename);
+	const suffix = stem.slice(idLength + 1);
+
+	if (stem.length === idLength) return stem;
+
+	const generated =
+		stem[idLength] === '-' &&
+		suffix.length === REPLACEMENT_SUFFIX_LENGTH &&
+		[...suffix].every((character) => urlAlphabet.includes(character));
+
+	return generated ? stem.slice(0, idLength) : null;
+}
+
 export class FilesService extends ItemsService {
 	constructor(options: AbstractServiceOptions) {
 		super('directus_files', options);
+	}
+
+	/**
+	 * A stored name can point at another file's object, so only names generated for the file's own ID are
+	 * deleted directly. A spelling that differs only in case is confirmed through the database.
+	 */
+	private async isOwnStoredName(filename: string, id: PrimaryKey) {
+		const spelling = generatedNameId(filename, String(id).length);
+
+		if (spelling === null) return false;
+		if (spelling === String(id)) return true;
+		if (spelling.toLowerCase() !== String(id).toLowerCase()) return false;
+
+		return (await this.fileIdFor(spelling)) === String(id);
+	}
+
+	/** A storage listing can match file IDs regardless of case, so a path is kept when its spelling names another file. */
+	private async belongsToAnotherFile(filepath: string, id: PrimaryKey) {
+		const spelling = filepath.slice(0, String(id).length);
+
+		if (spelling === String(id)) return false;
+		if (spelling.toLowerCase() !== String(id).toLowerCase()) return true;
+
+		const owner = await this.fileIdFor(spelling);
+
+		return owner !== undefined && owner !== String(id);
+	}
+
+	private async fileIdFor(spelling: string) {
+		const row = await this.knex.select('id').from('directus_files').where('id', spelling).first();
+
+		return row === undefined ? undefined : String(row['id']);
 	}
 
 	/**
@@ -64,18 +116,35 @@ export class FilesService extends ItemsService {
 
 		let existingFile = {};
 		let existingMetadata: Partial<File> = {};
+		let previousFilename: string | null = null;
+		let storedId: PrimaryKey | undefined;
 
 		if (primaryKey !== undefined) {
 			const existing =
 				(await this.knex
-					.select('folder', 'filename_download', 'storage', 'title', 'description', 'tags', 'metadata')
+					.select(
+						'folder',
+						'filename_download',
+						'storage',
+						'title',
+						'description',
+						'tags',
+						'metadata',
+						'filename_disk',
+						'id'
+					)
 					.from('directus_files')
 					.where({ id: primaryKey })
 					.first()) ?? {};
 
-			const { title, description, tags, metadata, ...rest } = existing;
+			const { title, description, tags, metadata, filename_disk, id, ...rest } = existing;
 
 			existingFile = rest;
+			storedId = id;
+
+			if (filename_disk && id !== undefined && (await this.isOwnStoredName(filename_disk, id))) {
+				previousFilename = filename_disk;
+			}
 
 			// Kept out of the pre-gate payload so a replace preserves operator-set display metadata (applied
 			// via the sudo update below) without requiring the caller to hold write access to those fields.
@@ -111,17 +180,17 @@ export class FilesService extends ItemsService {
 			Object.assign(payload, authorizationService.validatePayload('update', 'directus_files', payload));
 		}
 
+		// path.win32 treats both separators as boundaries, so a download name can't put one in the storage key.
 		const fileExtension =
-			path.extname(payload.filename_download!) || (payload.type && '.' + extension(payload.type)) || '';
+			path.win32.extname(payload.filename_download!) || (payload.type && '.' + extension(payload.type)) || '';
 
 		if (primaryKey === undefined) {
 			primaryKey = await this.createOne(payload, { emitEvents: false });
 			payload.filename_disk = primaryKey + (fileExtension || '');
 		} else {
 			// Write the replacement to a fresh, primary-key-prefixed object so the existing file stays
-			// intact until the write succeeds. A flat key (no path separator) keeps drivers whose public
-			// id strips directories on the primary-key prefix that deletion relies on.
-			payload.filename_disk = `${primaryKey}-${nanoid(10)}${fileExtension || ''}`;
+			// intact until the write succeeds.
+			payload.filename_disk = `${primaryKey}-${nanoid(REPLACEMENT_SUFFIX_LENGTH)}${fileExtension || ''}`;
 		}
 
 		if (!payload.type) {
@@ -183,10 +252,15 @@ export class FilesService extends ItemsService {
 			// is logged, not thrown.
 			const oldLocation = (existingFile as { storage?: string }).storage ?? payload.storage;
 			const disk = storage.location(oldLocation);
+			const liveName = withoutExtension(payload.filename_disk);
 
 			try {
+				if (previousFilename) await disk.delete(previousFilename);
+
 				for await (const filepath of disk.list(String(primaryKey))) {
-					if (oldLocation === payload.storage && filepath === payload.filename_disk) continue;
+					// A driver can list the live file under the extension of its detected format.
+					if (filepath === previousFilename || withoutExtension(filepath) === liveName) continue;
+					if (await this.belongsToAnotherFile(filepath, storedId ?? primaryKey)) continue;
 					await disk.delete(filepath);
 				}
 			} catch (err: any) {
@@ -562,16 +636,46 @@ export class FilesService extends ItemsService {
 			throw new ForbiddenException();
 		}
 
-		await super.deleteMany(keys);
+		// A role can delete files without read access to filename_disk.
+		const storedNames = await this.knex
+			.select('id', 'filename_disk')
+			.from('directus_files')
+			.whereIn(
+				'id',
+				files.map((file) => file['id'])
+			);
 
-		for (const file of files) {
-			const disk = storage.location(file['storage']);
+		const filenames = new Map<string, string>();
 
-			// Delete file + thumbnails
-			for await (const filepath of disk.list(file['id'])) {
-				await disk.delete(filepath);
+		for (const row of storedNames) {
+			if (row.filename_disk && (await this.isOwnStoredName(row.filename_disk, row.id))) {
+				filenames.set(String(row.id), row.filename_disk);
 			}
 		}
+
+		await super.deleteMany(keys);
+
+		// The rows are already gone, so every file's storage is attempted before the first failure is reported.
+		let firstFailure: { error: unknown } | undefined;
+
+		for (const file of files) {
+			try {
+				const disk = storage.location(file['storage']);
+				const filename = filenames.get(String(file['id'])) ?? null;
+
+				if (filename) await disk.delete(filename);
+
+				for await (const filepath of disk.list(file['id'])) {
+					if (filepath === filename) continue;
+					if (await this.belongsToAnotherFile(filepath, file['id'])) continue;
+					await disk.delete(filepath);
+				}
+			} catch (error) {
+				firstFailure ??= { error };
+			}
+		}
+
+		if (firstFailure) throw firstFailure.error;
 
 		return keys;
 	}

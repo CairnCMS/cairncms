@@ -89,7 +89,7 @@ function loadNodeSqlite(): { DatabaseSync: typeof DatabaseSync } {
 		return require('node:sqlite') as { DatabaseSync: typeof DatabaseSync };
 	} catch (error) {
 		throw new Error(
-			'CairnCMS could not load the node:sqlite module. Use Node.js 24, version 24.16.0 or later. If --no-experimental-sqlite is set, remove it from the Node.js command line or NODE_OPTIONS.',
+			'CairnCMS could not load the node:sqlite module. Use Node.js 24 (24.16.0 or later) or Node.js 26 (26.1.0 or later). If --no-experimental-sqlite is set, remove it from the Node.js command line or NODE_OPTIONS.',
 			{ cause: error }
 		);
 	}

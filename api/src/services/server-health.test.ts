@@ -5,14 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const hoisted = vi.hoisted(() => ({
 	env: {} as Record<string, unknown>,
+	storage: { write: vi.fn(), read: vi.fn(), delete: vi.fn() },
 	messengerStatus: 'available' as string,
 	coordinationEnabled: true,
 	coordinationStatus: 'ready' as string,
 	logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 	mailer: { verify: vi.fn() },
 	noTransport: false,
-	storageRead: vi.fn(),
-	storageDelete: vi.fn(),
 }));
 
 vi.mock('../env.js', () => ({
@@ -35,15 +34,7 @@ vi.mock('../mailer.js', () => ({ default: vi.fn(() => (hoisted.noTransport ? und
 vi.mock('../cache.js', () => ({ getCache: vi.fn(() => ({ cache: null })) }));
 
 vi.mock('../storage/index.js', () => ({
-	getStorage: vi.fn(() =>
-		Promise.resolve({
-			location: () => ({
-				write: () => Promise.resolve(),
-				read: hoisted.storageRead,
-				delete: hoisted.storageDelete,
-			}),
-		})
-	),
+	getStorage: vi.fn(() => Promise.resolve({ location: () => hoisted.storage })),
 }));
 
 vi.mock('../middleware/rate-limiter-global.js', () => ({ rateLimiterGlobal: {} }));
@@ -90,8 +81,9 @@ beforeEach(() => {
 	hoisted.logger.warn.mockClear();
 	hoisted.mailer.verify.mockReset().mockResolvedValue(true);
 	hoisted.noTransport = false;
-	hoisted.storageRead.mockReset().mockResolvedValue({ on: () => undefined, destroy: () => undefined });
-	hoisted.storageDelete.mockReset().mockResolvedValue(undefined);
+	hoisted.storage.write.mockReset().mockResolvedValue(undefined);
+	hoisted.storage.read.mockReset().mockImplementation(() => Promise.resolve(Readable.from(['check'])));
+	hoisted.storage.delete.mockReset().mockResolvedValue(undefined);
 });
 
 const admin = { admin: true } as Accountability;
@@ -201,14 +193,7 @@ describe('ServerService.health email check', () => {
 });
 
 describe('ServerService.health storage check', () => {
-	it('reports a failed removal of the check file without its error, and keeps the check result', async () => {
-		const credential = 'storage-credential-fixture';
-		hoisted.storageRead.mockResolvedValue(Readable.from(['check']));
-
-		hoisted.storageDelete.mockRejectedValue(
-			Object.assign(new Error('delete denied'), { response: { headers: { 'x-amz-security-token': credential } } })
-		);
-
+	it('reports ok and removes the probe after reading it', async () => {
 		const data = await healthFor(admin);
 
 		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({
@@ -216,13 +201,78 @@ describe('ServerService.health storage check', () => {
 			componentType: 'objectstore',
 		});
 
-		await vi.waitFor(() =>
-			expect(hoisted.logger.warn).toHaveBeenCalledWith(
-				`Couldn't delete the health check file from storage location "local"`
+		expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
+	});
+
+	it('removes the probe when its read fails partway', async () => {
+		hoisted.storage.read.mockImplementation(() =>
+			Promise.resolve(
+				Readable.from(
+					(async function* () {
+						yield 'ch';
+						throw new Error('read interrupted');
+					})()
+				)
 			)
 		);
 
-		expect(JSON.stringify(hoisted.logger.warn.mock.calls)).not.toContain(credential);
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'error' });
+		expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
+	});
+
+	it('removes the probe when its read is rejected', async () => {
+		hoisted.storage.read.mockRejectedValue(new Error('read refused'));
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'error' });
+		expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
+	});
+
+	it('reports the time to write and read the probe, not the time to remove it', async () => {
+		let clock = 1_000;
+		const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+
+		hoisted.storage.write.mockImplementation(async () => {
+			clock += 10;
+		});
+
+		hoisted.storage.read.mockImplementation(async () => {
+			clock += 20;
+			return Readable.from(['check']);
+		});
+
+		hoisted.storage.delete.mockImplementation(async () => {
+			clock += 5_000;
+		});
+
+		try {
+			const data = await healthFor(admin);
+
+			expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'ok', observedValue: 30 });
+			expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
+		} finally {
+			now.mockRestore();
+		}
+	});
+
+	it('reports an error without an unhandled rejection when removing the probe fails', async () => {
+		const unhandled = vi.fn();
+		process.on('unhandledRejection', unhandled);
+		hoisted.storage.delete.mockRejectedValue(new Error('probe removal failed'));
+
+		try {
+			const data = await healthFor(admin);
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'error' });
+			expect(data['status']).toBe('error');
+			expect(unhandled).not.toHaveBeenCalled();
+		} finally {
+			process.off('unhandledRejection', unhandled);
+		}
 	});
 });
 

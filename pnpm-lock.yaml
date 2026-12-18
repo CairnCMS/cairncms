@@ -264,8 +264,8 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
       isolated-vm:
-        specifier: 6.2.0
-        version: 6.2.0
+        specifier: 7.0.3
+        version: 7.0.3
       joi:
         specifier: 17.13.9
         version: 17.13.9
@@ -1158,12 +1158,9 @@ importers:
       '@cairncms/utils':
         specifier: workspace:*
         version: link:../utils
-      p-queue:
-        specifier: 7.3.4
-        version: 7.3.4
-      undici:
-        specifier: 6.29.1
-        version: 6.29.1
+      cloudinary:
+        specifier: 2.12.0
+        version: 2.12.0
     devDependencies:
       '@ngneat/falso':
         specifier: 6.4.0
@@ -4244,6 +4241,10 @@ packages:
     resolution: {integrity: sha512-JQHZ2QMW6l3aH/j6xCqQThY/9OH4D/9ls34cgkUBiEeocRTU04tHfKPBsUK1PqZCUQM7GiA0IIXJSuXHI64Kbg==}
     engines: {node: '>=0.8'}
 
+  cloudinary@2.12.0:
+    resolution: {integrity: sha512-YUPC+Ch0vi8nBr5/vpFb1DAh66j0nM4z3yCIY7sF8quESr46g+1CzwpW053IpCs6m+A1Vm1ac950U0AkDB0e1w==}
+    engines: {node: '>=9'}
+
   cluster-key-slot@1.1.2:
     resolution: {integrity: sha512-RMr0FhtfXemyinomL4hrWcYJxmX6deFdCxpJzhDttxgO1+bcCnkk+9drydLVDmAMG7NE6aN/fl4F7ucU/90gAA==}
     engines: {node: '>=0.10.0'}
@@ -5862,9 +5863,9 @@ packages:
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
 
-  isolated-vm@6.2.0:
-    resolution: {integrity: sha512-UuSlxSHWt2QuJ5WvBhzlIJx2VVZN/a44SqBbEZFKNdvuSyhOvhmyDo8SQ+njVbhnh/njoL/aW0bUTiFYlpweGQ==}
-    engines: {node: '>=22.0.0'}
+  isolated-vm@7.0.3:
+    resolution: {integrity: sha512-rX7NyDsaIr7EHFUB0p3zU7r5x2qPb+o2OiMaShzu4i7gNhrics2VsgbFsk8SuwBlR3Fkb/s7aqcOhILG2YH0Eg==}
+    engines: {node: '>=24.0.0'}
 
   istanbul-lib-coverage@3.2.2:
     resolution: {integrity: sha512-O8dpsF+r0WV/8MNRKfnmrtCWhuKjxrq2w+jpzBL5UZKTi2LeVWnWOmWRxFlesJONmc+wLAGvKQZEOanko0LFTg==}
@@ -11446,6 +11447,10 @@ snapshots:
 
   clone@1.0.4: {}
 
+  cloudinary@2.12.0:
+    dependencies:
+      lodash: 4.18.1
+
   cluster-key-slot@1.1.2: {}
 
   codemirror@5.65.12: {}
@@ -13150,7 +13155,7 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isolated-vm@6.2.0:
+  isolated-vm@7.0.3:
     dependencies:
       node-gyp-build: 4.8.4
 

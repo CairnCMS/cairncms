@@ -282,11 +282,52 @@ describe('#delete', () => {
 		expect(driver['file']).toHaveBeenCalledWith(sample.path.inputFull);
 	});
 
-	test('Calls delete on file', async () => {
+	test('Calls delete on file, treating a missing object as deleted', async () => {
 		await driver.delete(sample.path.input);
 
 		expect(mockFile.delete).toHaveBeenCalledOnce();
-		expect(mockFile.delete).toHaveBeenCalledWith();
+		expect(mockFile.delete).toHaveBeenCalledWith({ ignoreNotFound: true });
+	});
+});
+
+describe('#delete with the real client', () => {
+	let request: Mock;
+
+	beforeEach(async () => {
+		const actual = await vi.importActual<typeof import('@google-cloud/storage')>('@google-cloud/storage');
+		const bucket = new actual.Storage({ projectId: 'project' }).bucket('bucket');
+
+		request = vi.fn();
+		bucket.request = request as unknown as Bucket['request'];
+
+		driver['bucket'] = bucket;
+	});
+
+	function answer(error: Error | null) {
+		request.mockImplementation((_reqOpts: unknown, callback: (err: Error | null, body?: unknown) => void) =>
+			callback(error, {})
+		);
+	}
+
+	test('Sends one DELETE for the object', async () => {
+		answer(null);
+
+		await driver.delete(sample.path.input);
+
+		expect(request).toHaveBeenCalledOnce();
+		expect(request.mock.calls[0]![0]).toMatchObject({ method: 'DELETE' });
+	});
+
+	test('Resolves when the object is already gone', async () => {
+		answer(Object.assign(new Error('No such object'), { code: 404 }));
+
+		await expect(driver.delete(sample.path.input)).resolves.toBeUndefined();
+	});
+
+	test.each([403, 500])('Rejects on a %i', async (code) => {
+		answer(Object.assign(new Error(`Failed with ${code}`), { code }));
+
+		await expect(driver.delete(sample.path.input)).rejects.toMatchObject({ code });
 	});
 });
 
@@ -431,6 +472,12 @@ describe('#list', () => {
 	beforeEach(() => {
 		mockFiles = randFilePath({ length: randNumber({ min: 1, max: 10 }) });
 
+		driver['fullPath'] = vi.fn().mockImplementation((input) => {
+			if (input === sample.path.input) return sample.path.inputFull;
+
+			return '.';
+		});
+
 		driver['bucket'] = {
 			getFiles: vi.fn(),
 		} as unknown as Bucket;
@@ -471,5 +518,88 @@ describe('#list', () => {
 		}
 
 		expect(output).toStrictEqual(mockFiles);
+	});
+});
+
+describe('#list with a configured root', () => {
+	const roots = [
+		{ label: 'uploads', root: 'uploads', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: 'uploads/', root: 'uploads/', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: '/uploads/', root: '/uploads/', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: './uploads', root: './uploads', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: '/', root: '/', directory: '/', prefixed: '/abc' },
+		{ label: '.', root: '.', directory: '', prefixed: 'abc' },
+		{ label: 'no root', root: undefined, directory: '', prefixed: 'abc' },
+	];
+
+	beforeEach(async () => {
+		const actualPath = await vi.importActual<typeof import('node:path')>('node:path');
+		const actualUtils = await vi.importActual<typeof import('@cairncms/utils')>('@cairncms/utils');
+
+		vi.mocked(join).mockImplementation(actualPath.join);
+		vi.mocked(normalizePath).mockImplementation(actualUtils.normalizePath);
+	});
+
+	function rootedDriver(root: string | undefined) {
+		const rooted = new DriverGCS({
+			bucket: sample.config.bucket,
+			...(root === undefined ? {} : { root }),
+		});
+
+		rooted['bucket'] = {
+			getFiles: vi.fn().mockResolvedValue([[], undefined]),
+		} as unknown as Bucket;
+
+		return rooted;
+	}
+
+	function listingReturns(rooted: DriverGCS, names: string[]) {
+		vi.mocked(rooted['bucket'].getFiles).mockResolvedValue([
+			names.map((name) => ({ name })),
+			undefined,
+		] as unknown as void);
+	}
+
+	async function listAll(rooted: DriverGCS, prefix?: string) {
+		const output: string[] = [];
+
+		for await (const filepath of rooted.list(prefix)) {
+			output.push(filepath);
+		}
+
+		return output;
+	}
+
+	test.each(roots)('Lists stored files relative to the root for $label', async ({ root }) => {
+		const rooted = rootedDriver(root);
+
+		listingReturns(rooted, [rooted['fullPath']('abc.png'), rooted['fullPath']('sub/abc.png')]);
+
+		expect(await listAll(rooted)).toStrictEqual(['abc.png', 'sub/abc.png']);
+	});
+
+	test.each(roots)('Lists a prefix under the root for $label', async ({ root, prefixed }) => {
+		const rooted = rootedDriver(root);
+
+		listingReturns(rooted, [rooted['fullPath']('abc.png'), rooted['fullPath']('abc-replacement.png')]);
+
+		expect(await listAll(rooted, 'abc')).toStrictEqual(['abc.png', 'abc-replacement.png']);
+		expect(rooted['bucket'].getFiles).toHaveBeenCalledWith(expect.objectContaining({ prefix: prefixed }));
+	});
+
+	test.each(roots)('Lists the whole location from its directory for $label', async ({ root, directory }) => {
+		const rooted = rootedDriver(root);
+
+		await rooted.list().next();
+
+		expect(rooted['bucket'].getFiles).toHaveBeenCalledWith(expect.objectContaining({ prefix: directory }));
+	});
+
+	test('Skips folder markers', async () => {
+		const rooted = rootedDriver('uploads');
+
+		listingReturns(rooted, ['uploads/', 'uploads/sub/', 'uploads/abc.png']);
+
+		expect(await listAll(rooted)).toStrictEqual(['abc.png']);
 	});
 });

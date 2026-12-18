@@ -56,6 +56,7 @@ vi.mock('./extensions/confined/supervisor.js', async (importOriginal) => {
 			decision: 'run',
 			cgroupMechanic: null,
 		},
+		layersNotRetained: [],
 	});
 
 	return { ...actual, resolveConfinedRuntime: () => (confinedRuntime.resolve ?? baseline)() };
@@ -597,6 +598,32 @@ describe('the confined runtime boot', () => {
 
 		const postureLogs = info.mock.calls.filter((call) => String(call[0]).includes('confined OS hardening'));
 		expect(postureLogs).toHaveLength(1);
+	});
+
+	it.each([
+		[[], 0],
+		[['permission-model', 'cgroup-memory'], 1],
+	])('warns at boot about the layers not retained (%j)', async (layersNotRetained, warnings) => {
+		const { resolveConfinedRuntime } = await import('./extensions/confined/supervisor.js');
+		const resolved = await resolveConfinedRuntime();
+		confinedRuntime.resolve = async () => ({ ...resolved, layersNotRetained });
+
+		const warn = vi.spyOn(logger, 'warn');
+		writeConfinedPackage('boot-not-retained', 'export default {};\n');
+
+		const instance = new ExtensionManager();
+		(instance as any).getExtensions = async () => [endpointExtension('boot-not-retained', 'boot-not-retained', true)];
+
+		await (instance as any).load();
+
+		const hardeningWarnings = warn.mock.calls.filter((call) => String(call[0]).includes('confined OS hardening'));
+		expect(hardeningWarnings).toHaveLength(warnings);
+
+		if (warnings > 0) {
+			expect(hardeningWarnings[0]![0]).toBe(
+				'confined OS hardening: the self-check could not validate a configuration retaining permission-model, cgroup-memory. Continuing without those layers.'
+			);
+		}
 	});
 });
 

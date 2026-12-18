@@ -54,6 +54,7 @@ export default defineConfig({
 	test: {
 		environment: 'happy-dom',
 		setupFiles: ['src/__setup__/mock-globals.ts'],
+		execArgv: ['--no-experimental-webstorage'],
 	},
 });
 
