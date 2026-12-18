@@ -1922,11 +1922,17 @@ export class GraphQLService {
 			const operation = aggregationGroup.name.value;
 			const fieldSet = (aggregateFieldSets[operation] ??= new Set<string>());
 
-			for (const selectionNode of aggregationGroup.selectionSet?.selections ?? []) {
-				const fieldName = (selectionNode as FieldNode)?.name.value;
-				if (!fieldName || fieldName.startsWith('__')) continue;
-				fieldSet.add(fieldName);
-			}
+			const addFieldNames = (selectionNodes: readonly SelectionNode[]) => {
+				for (const selectionNode of selectionNodes) {
+					if (selectionNode.kind === 'InlineFragment') {
+						addFieldNames(selectionNode.selectionSet.selections);
+					} else if (selectionNode.kind === 'Field' && !selectionNode.name.value.startsWith('__')) {
+						fieldSet.add(selectionNode.name.value);
+					}
+				}
+			};
+
+			addFieldNames(aggregationGroup.selectionSet?.selections ?? []);
 		}
 
 		for (const [operation, fieldSet] of Object.entries(aggregateFieldSets)) {

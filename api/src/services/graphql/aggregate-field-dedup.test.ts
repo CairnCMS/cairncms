@@ -175,3 +175,41 @@ describe('GraphQLService.getAggregateQuery — field deduplication (GHSA-7hmh-pf
 		});
 	});
 });
+
+describe('GraphQLService.getAggregateQuery inline fragments', () => {
+	function inlineFragment(selections: any[], typeName?: string): any {
+		return {
+			kind: 'InlineFragment',
+			...(typeName && { typeCondition: { kind: 'NamedType', name: { kind: 'Name', value: typeName } } }),
+			selectionSet: { kind: 'SelectionSet', selections },
+		};
+	}
+
+	it('reads the fields inside an inline fragment without a type condition', () => {
+		const service = makeService();
+
+		const result = (service as any).getAggregateQuery({}, [field('count', [inlineFragment([field('id')])])]);
+
+		expect(result.aggregate).toEqual({ count: ['id'] });
+	});
+
+	it('reads the fields inside an inline fragment with a type condition', () => {
+		const service = makeService();
+
+		const result = (service as any).getAggregateQuery({}, [
+			field('count', [field('id'), inlineFragment([field('status')], 'articles_aggregated_count')]),
+		]);
+
+		expect(result.aggregate).toEqual({ count: ['id', 'status'] });
+	});
+
+	it('reads the fields inside a nested inline fragment', () => {
+		const service = makeService();
+
+		const result = (service as any).getAggregateQuery({}, [
+			field('max', [inlineFragment([inlineFragment([field('id'), field('__typename')])])]),
+		]);
+
+		expect(result.aggregate).toEqual({ max: ['id'] });
+	});
+});
