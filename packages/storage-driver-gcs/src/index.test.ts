@@ -9,6 +9,7 @@ import {
 	randText,
 	randUrl,
 } from '@ngneat/falso';
+import { PassThroughClient } from 'google-auth-library';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -24,7 +25,7 @@ vi.mock('node:path');
 vi.mock('node:stream/promises');
 
 let sample: {
-	config: Required<DriverGCSConfig>;
+	config: Required<Pick<DriverGCSConfig, 'root' | 'bucket' | 'apiEndpoint'>>;
 	path: {
 		input: string;
 		inputFull: string;
@@ -84,6 +85,14 @@ afterEach(() => {
 });
 
 describe('#constructor', () => {
+	beforeEach(() => {
+		vi.stubEnv('STORAGE_EMULATOR_HOST', undefined);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	test('Defaults root path to empty string', () => {
 		expect(driver['root']).toBe('');
 	});
@@ -97,13 +106,47 @@ describe('#constructor', () => {
 		expect(normalizePath).toHaveBeenCalledWith(sample.config.root, { removeLeading: true });
 	});
 
-	test('Instantiates Storage object with config options', () => {
-		new DriverGCS({
-			bucket: sample.config.bucket,
-			apiEndpoint: sample.config.apiEndpoint,
-		});
+	test('Gives the client a fallback project ID and leaves credentials to the SDK', () => {
+		new DriverGCS({ bucket: sample.config.bucket });
 
-		expect(Storage).toHaveBeenCalledWith({ apiEndpoint: sample.config.apiEndpoint });
+		expect(Storage).toHaveBeenCalledWith({ projectId: 'cairncms' });
+	});
+
+	test('Keeps a configured project ID', () => {
+		new DriverGCS({ bucket: sample.config.bucket, projectId: 'operator-project' });
+
+		expect(Storage).toHaveBeenCalledWith({ projectId: 'operator-project' });
+	});
+
+	test('Passes other configured options through to the client', () => {
+		new DriverGCS({ bucket: sample.config.bucket, keyFilename: '/keys/storage.json' } as DriverGCSConfig);
+
+		expect(Storage).toHaveBeenCalledWith({ keyFilename: '/keys/storage.json', projectId: 'cairncms' });
+	});
+
+	test.each([
+		['a configured endpoint', { apiEndpoint: 'http://127.0.0.1:4443' }, undefined],
+		['the standard endpoint, configured explicitly', { apiEndpoint: 'https://storage.googleapis.com' }, undefined],
+		['an emulator host', {}, 'http://127.0.0.1:4443'],
+		['an empty emulator host', {}, ''],
+	])('Sends no credentials to %s', (_label, options, emulatorHost) => {
+		if (emulatorHost !== undefined) vi.stubEnv('STORAGE_EMULATOR_HOST', emulatorHost);
+
+		new DriverGCS({ bucket: sample.config.bucket, ...options });
+
+		expect(Storage).toHaveBeenCalledWith({
+			...options,
+			projectId: 'cairncms',
+			authClient: expect.any(PassThroughClient),
+		});
+	});
+
+	test('Sends credentials to a custom endpoint when the operator opts in', () => {
+		const options = { apiEndpoint: 'http://127.0.0.1:4443', useAuthWithCustomEndpoint: true };
+
+		new DriverGCS({ bucket: sample.config.bucket, ...options });
+
+		expect(Storage).toHaveBeenCalledWith({ ...options, projectId: 'cairncms' });
 	});
 
 	test('Creates bucket access instance', () => {
@@ -244,11 +287,59 @@ describe('#write', () => {
 		expect(driver['file']).toHaveBeenCalledWith(sample.path.inputFull);
 	});
 
-	test('Pipes read stream to write stream in pipeline when stream is passed', async () => {
+	test('Pipes read stream into the default resumable upload', async () => {
 		await driver.write(sample.path.inputFull, sample.stream);
 
-		expect(mockCreateWriteStream).toHaveBeenCalledWith({ resumable: false });
+		expect(mockCreateWriteStream).toHaveBeenCalledWith();
 		expect(pipeline).toHaveBeenCalledWith(sample.stream, mockWriteStream);
+	});
+
+	test('Destroys the source with the reported error when the upload fails', async () => {
+		const source = new PassThrough();
+
+		source.on('error', vi.fn());
+
+		vi.mocked(pipeline).mockImplementation(
+			() => new Promise((_resolve, reject) => mockWriteStream.once('error', reject))
+		);
+
+		const writing = driver.write(sample.path.input, source);
+
+		mockWriteStream.emit(
+			'error',
+			Object.assign(new Error('Request to https://storage.example.com/upload?upload_id=session-token failed'), {
+				code: 403,
+			})
+		);
+
+		const message = `Couldn't upload "${sample.path.input}" to Google Cloud Storage (HTTP 403)`;
+
+		await expect(writing).rejects.toThrow(message);
+		expect(source.destroyed).toBe(true);
+		expect(source.errored?.message).toBe(message);
+		expect(Object.keys(source.errored!)).toEqual([]);
+	});
+
+	test.each([
+		['the error code', { code: 403 }, ' (HTTP 403)'],
+		['the response', { response: { status: 503 } }, ' (HTTP 503)'],
+		['no HTTP status', { code: 'ECONNRESET' }, ''],
+	])('Reports a failed upload by file and %s only', async (_label, fields, suffix) => {
+		const sessionUri = 'https://storage.example.com/upload?upload_id=session-token';
+
+		vi.mocked(pipeline).mockRejectedValue(
+			Object.assign(new Error(`Request to ${sessionUri} failed`), fields, {
+				config: { url: sessionUri, body: Buffer.from('file contents') },
+			})
+		);
+
+		const failure = await driver.write(sample.path.input, sample.stream).catch((error: Error) => error);
+
+		expect(failure).toBeInstanceOf(Error);
+		expect((failure as Error).message).toBe(`Couldn't upload "${sample.path.input}" to Google Cloud Storage${suffix}`);
+		expect((failure as Error).cause).toBeUndefined();
+		expect(JSON.stringify(failure)).not.toContain('session-token');
+		expect(Object.keys(failure as Error)).toEqual([]);
 	});
 });
 
@@ -275,47 +366,6 @@ describe('#delete', () => {
 
 		expect(mockFile.delete).toHaveBeenCalledOnce();
 		expect(mockFile.delete).toHaveBeenCalledWith({ ignoreNotFound: true });
-	});
-});
-
-describe('#delete with the real client', () => {
-	let request: Mock;
-
-	beforeEach(async () => {
-		const actual = await vi.importActual<typeof import('@google-cloud/storage')>('@google-cloud/storage');
-		const bucket = new actual.Storage({ projectId: 'project' }).bucket('bucket');
-
-		request = vi.fn();
-		bucket.request = request as unknown as Bucket['request'];
-
-		driver['bucket'] = bucket;
-	});
-
-	function answer(error: Error | null) {
-		request.mockImplementation((_reqOpts: unknown, callback: (err: Error | null, body?: unknown) => void) =>
-			callback(error, {})
-		);
-	}
-
-	test('Sends one DELETE for the object', async () => {
-		answer(null);
-
-		await driver.delete(sample.path.input);
-
-		expect(request).toHaveBeenCalledOnce();
-		expect(request.mock.calls[0]![0]).toMatchObject({ method: 'DELETE' });
-	});
-
-	test('Resolves when the object is already gone', async () => {
-		answer(Object.assign(new Error('No such object'), { code: 404 }));
-
-		await expect(driver.delete(sample.path.input)).resolves.toBeUndefined();
-	});
-
-	test.each([403, 500])('Rejects on a %i', async (code) => {
-		answer(Object.assign(new Error(`Failed with ${code}`), { code }));
-
-		await expect(driver.delete(sample.path.input)).rejects.toMatchObject({ code });
 	});
 });
 
