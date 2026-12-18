@@ -29,8 +29,7 @@
 	"dependencies": {
 		"@cairncms/storage": "workspace:*",
 		"@cairncms/utils": "workspace:*",
-		"p-queue": "7.3.4",
-		"undici": "6.29.1"
+		"cloudinary": "2.12.0"
 	},
 	"devDependencies": {
 		"@ngneat/falso": "6.4.0",

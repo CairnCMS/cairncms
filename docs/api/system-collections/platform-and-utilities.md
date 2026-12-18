@@ -71,6 +71,8 @@ Returns a health-check payload following the `application/health+json` conventio
 
 The endpoint is unauthenticated for the overall status and gated behind admin access for the per-subsystem detail. Use this as a load balancer health probe and as the entry point for operator monitoring.
 
+If `storage:<location>:responseTime` reports `error`, check that CairnCMS can write, read, and delete files in that location. The reported time covers only the write and read.
+
 ### `GET /server/specs/oas`
 
 Generates an OpenAPI 3 document for the running deployment. The spec includes every collection (user-defined and system) that the requesting role can read, with collection-tagged paths filtered by per-collection permissions. Tags that do not represent a collection (Server, Utilities, Extensions, Schema, Auth, and so on) are included unconditionally. So `/utils/cache/clear` shows up in the spec for every caller, even though only admins can successfully invoke it. Use the per-route descriptions and the underlying permission model to understand which calls will succeed; do not infer reachable surface from spec inclusion alone.
@@ -169,9 +171,9 @@ GET /extensions
 }
 ```
 
-Each row has `name`, `type`, `local`, and `status`. A server extension that registered into the API has status `loaded`. An app extension that was found on this instance has status `discovered`: it runs in the browser rather than the server, and the row appears whether or not this instance serves the admin app. An extension that errored during discovery, build, or registration has status `failed` and carries a `reason` object with a stable `code` and a `detail` that has been run through the platform's error redaction, so the diagnostics never expose raw paths or secrets from the underlying error. A bundle whose entries did not all load has status `partial`.
+Each row has `name`, `type`, `local`, and `status`. A server extension that registered into the API has status `loaded`. An app extension that was found on this instance has status `discovered`: it runs in the browser rather than the server, and the row appears whether or not this instance serves the admin app. A bundle made only of app extensions also has status `discovered`. An extension that errored during discovery, build, or registration has status `failed` and carries a `reason` object with a stable `code` and a `detail` that has been run through the platform's error redaction, so the diagnostics never expose raw paths or secrets from the underlying error. A bundle whose entries did not all load has status `partial`.
 
-A confined (sandboxed) extension also carries `runtime: "confined-server"` and the `capabilities` it declared. A bundle lists its nested extensions under `entries`, each with its own `name`, `type`, `status`, optional `reason`, and `capabilities`. The optional `version` field appears when available.
+A confined (sandboxed) extension also carries `runtime: "confined-server"` and the `capabilities` it declared. A bundle lists its nested extensions under `entries`, each with its `name` and `type`. Confined bundle server entries can also include a registration `status`, a failure `reason`, and declared `capabilities`. The optional `version` field appears when available.
 
 An extension that declares settings carries a `settings` field: `{ "status": "available" }` when its settings are editable, or `{ "status": "unavailable", "reason": { "code": "...", "detail": "..." } }` when the settings subject is refused. The reason codes are `SETTINGS_SUBJECT_INVALID` (the package name is not a valid extension name), `SETTINGS_SUBJECT_DUPLICATE` (more than one installed extension uses the name), and `SETTINGS_SUBJECT_CONFIG_COLLISION` (two packages derive the same config-secret deployment variable). An unavailable subject affects the settings surface only, never whether the extension loads.
 

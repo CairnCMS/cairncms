@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
 	buildHardenedSpawn,
 	generateScopeUnit,
+	probePermissionChannel,
 	resolveHardeningPosture,
 	type HardenedSpawn,
 	type HardenedSpawnSpec,
@@ -98,10 +99,13 @@ describe('hardened spawn under the permission model', () => {
 
 	it('denies reads outside the runtime directory, writes, child processes, workers, and native addons', async () => {
 		// The posture is built rather than detected, so a runtime that loses the Permission
-		// Model fails this test instead of skipping it.
+		// Model fails this test instead of skipping it. The channel need is detected, so the
+		// arguments are the ones this runtime gets in production.
+		const permissionChannelNeedsAllowNet = probePermissionChannel();
+
 		const resolution = resolveHardeningPosture(
 			{},
-			{ networkNamespace: false, permissionModel: true, cgroupMemory: null }
+			{ networkNamespace: false, permissionModel: true, permissionChannelNeedsAllowNet, cgroupMemory: null }
 		);
 
 		if (!resolution.ok) throw new Error(resolution.error.message);
@@ -115,12 +119,19 @@ describe('hardened spawn under the permission model', () => {
 			isBundled: true,
 			memoryMaxBytes: 64 * 1024 * 1024,
 			scopeUnit: generateScopeUnit(),
+			permissionChannelNeedsAllowNet,
 			childEnv: { PATH: process.env['PATH'] },
 			busEnv: {},
 		};
 
 		const spawned = buildHardenedSpawn(resolution.posture, spec);
-		expect(spawned.args).toEqual(['--permission', `--allow-fs-read=${runtimeDir}`, spec.childPath]);
+
+		expect(spawned.args).toEqual([
+			'--permission',
+			`--allow-fs-read=${runtimeDir}`,
+			...(permissionChannelNeedsAllowNet ? ['--allow-net'] : []),
+			spec.childPath,
+		]);
 
 		await expect(runProbe(spawned)).resolves.toEqual({
 			readInsideRuntimeDir: 'allowed',

@@ -162,7 +162,9 @@ Content-Type: image/jpeg
 ------boundary--
 ```
 
-The file ID stays the same, so any references in your data model continue to resolve. The new bytes get a fresh `filename_disk`; the existing storage object is replaced. Cached responses and downstream CDNs may need an explicit purge to reflect the new content.
+The file ID and asset URL stay the same. The replacement gets a new `filename_disk`. If users still see the old version, clear cached copies of the asset URL.
+
+If CairnCMS logs a warning that it couldn't remove the previous version, the replacement is already saved. Use the file ID in the warning to check the original storage location for the old file and its previews.
 
 ## Delete files
 
@@ -170,7 +172,7 @@ The file ID stays the same, so any references in your data model continue to res
 DELETE /files/<id>
 ```
 
-Deletes both the `directus_files` row and the underlying bytes from the storage backend.
+Deletes the file from CairnCMS and removes the original and its previews from storage.
 
 Batch deletes accept the same three body shapes as items:
 
@@ -182,6 +184,8 @@ Content-Type: application/json
 ```
 
 Deleting a file that is referenced by another row in the data model defaults to clearing the reference (`SET NULL`). For collections where the file should not silently disappear, set the relation's `On Delete` to `RESTRICT` so the delete is blocked while references exist. See [Files](/docs/guides/files/) for the operator-side configuration.
+
+If a delete returns a storage error, the file may already be gone from CairnCMS while the original or its previews remain in storage. A storage error doesn't stop the rest of a batch. Check the storage location for each file in the request.
 
 ## Serve an asset
 

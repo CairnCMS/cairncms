@@ -1,6 +1,6 @@
 import type { Driver, Range } from '@cairncms/storage';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { access, copyFile, mkdir, opendir, rename, stat, unlink } from 'node:fs/promises';
+import { access, copyFile, mkdir, opendir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -83,7 +83,7 @@ export class DriverLocal implements Driver {
 
 	async delete(filepath: string) {
 		const fullPath = this.fullPath(filepath);
-		await unlink(fullPath);
+		await rm(fullPath, { force: true });
 	}
 
 	list(prefix = '') {

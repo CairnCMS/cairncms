@@ -162,8 +162,6 @@ PostgreSQL can also take a single `DB_CONNECTION_STRING` in place of `DB_HOST`, 
 
 ### SQLite
 
-SQLite needs Node.js 22.13.0 or later, or 22.5.0 or later started with `--experimental-sqlite`. On an older release, CairnCMS cannot open the database and stops at startup. Run a current Node.js 22 or 24 release. The official image already does.
-
 SQLite uses a single database connection. `DB_POOL__MIN` and `DB_POOL__MAX` are limited to 1, with a warning at startup if a higher value is set. A slow query, or another program holding a lock on the database file, pauses the whole server. SQLite suits development, evaluation, and small single-instance sites. Use PostgreSQL, MySQL, or MariaDB for anything larger.
 
 ### MySQL and MariaDB charset
@@ -191,7 +189,7 @@ STORAGE_LOCAL_DRIVER="local"
 STORAGE_LOCAL_ROOT="./uploads"
 ```
 
-For S3 (or any S3-compatible service such as MinIO, DigitalOcean Spaces, or Cloudflare R2):
+For S3 (or any S3-compatible service such as MinIO, DigitalOcean Spaces, Cloudflare R2, or Supabase Storage):
 
 ```bash
 STORAGE_LOCATIONS="s3"
@@ -205,6 +203,21 @@ STORAGE_S3_ENDPOINT="https://s3.amazonaws.com"
 
 S3 connections are reused, with a 5-second connection timeout and a 120-second inactivity timeout.
 
+For Supabase Storage, use the `s3` driver. Create or select a bucket in your Supabase project. From the [S3 connection settings](https://supabase.com/docs/guides/storage/s3/authentication), copy the endpoint and region, and create an access key. Use its access key ID for `STORAGE_SUPABASE_KEY` and its secret access key for `STORAGE_SUPABASE_SECRET`.
+
+```bash
+STORAGE_LOCATIONS="supabase"
+STORAGE_SUPABASE_DRIVER="s3"
+STORAGE_SUPABASE_ENDPOINT="https://<project-ref>.storage.supabase.co/storage/v1/s3"
+STORAGE_SUPABASE_REGION="..."
+STORAGE_SUPABASE_KEY="..."
+STORAGE_SUPABASE_SECRET="..."
+STORAGE_SUPABASE_BUCKET="..."
+STORAGE_SUPABASE_FORCE_PATH_STYLE="true"
+```
+
+[CairnCMS file permissions](/docs/api/files/#permission-semantics) control access through `/assets/<id>`. Files in a public Supabase bucket can also be read at their Supabase URLs.
+
 For Google Cloud Storage:
 
 ```bash
@@ -213,6 +226,8 @@ STORAGE_GCS_DRIVER="gcs"
 STORAGE_GCS_KEY_FILENAME="/path/to/service-account.json"
 STORAGE_GCS_BUCKET="..."
 ```
+
+Omit `STORAGE_GCS_KEY_FILENAME` to use Google's [Application Default Credentials](https://docs.cloud.google.com/docs/authentication/application-default-credentials), which can use the service account attached to your Cloud Run service or Compute Engine VM. To use a service account key directly, set `STORAGE_GCS_KEY_FILENAME` to the path of its JSON key file.
 
 For Azure Blob Storage:
 
@@ -224,7 +239,7 @@ STORAGE_AZURE_ACCOUNT_NAME="..."
 STORAGE_AZURE_ACCOUNT_KEY="..."
 ```
 
-For Cloudinary:
+Cloudinary supports both public and restricted delivery. Direct Cloudinary URLs are public by default.
 
 ```bash
 STORAGE_LOCATIONS="cloudinary"
@@ -233,6 +248,10 @@ STORAGE_CLOUDINARY_CLOUD_NAME="..."
 STORAGE_CLOUDINARY_API_KEY="..."
 STORAGE_CLOUDINARY_API_SECRET="..."
 ```
+
+[CairnCMS file permissions](/docs/api/files/#permission-semantics) control access through `/assets/<id>`. To restrict direct URLs as well, configure [access controls in Cloudinary](https://cloudinary.com/documentation/control_access_to_media).
+
+Set `STORAGE_CLOUDINARY_ROOT="cairncms"` if you want Cloudinary public IDs for this location to start with `cairncms/`. In [dynamic folder mode](https://cloudinary.com/documentation/folder_modes), you organize Media Library folders separately.
 
 Any `STORAGE_<LOCATION>_*` key beyond the named ones above passes through to the driver. ACL settings, server-side encryption options, health-check thresholds, and other driver-specific knobs are all set this way.
 

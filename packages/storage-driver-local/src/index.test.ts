@@ -10,7 +10,8 @@ import {
 } from '@ngneat/falso';
 import type { Dir, WriteStream } from 'node:fs';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { access, copyFile, mkdir, opendir, rename, stat, unlink } from 'node:fs/promises';
+import { access, copyFile, mkdir, opendir, rename, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -290,10 +291,49 @@ describe('#write', () => {
 });
 
 describe('#delete', () => {
-	test('Calls node:fs/promises unlink with full filepath', async () => {
+	test('Removes the full filepath, treating a missing file as removed', async () => {
 		await driver.delete(sample.path.input);
 
-		expect(unlink).toHaveBeenCalledWith(sample.path.inputFull);
+		expect(rm).toHaveBeenCalledWith(sample.path.inputFull, { force: true });
+	});
+});
+
+describe('#delete with the real file system', () => {
+	let actualFs: typeof import('node:fs/promises');
+	let actualPath: typeof import('node:path');
+	let root: string;
+
+	beforeEach(async () => {
+		actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+		actualPath = await vi.importActual<typeof import('node:path')>('node:path');
+
+		vi.mocked(rm).mockImplementation(actualFs.rm);
+
+		root = await actualFs.mkdtemp(actualPath.join(tmpdir(), 'cairncms-local-delete-'));
+		driver['fullPath'] = vi.fn().mockImplementation((input: string) => actualPath.join(root, input));
+	});
+
+	afterEach(async () => {
+		await actualFs.rm(root, { recursive: true, force: true });
+	});
+
+	test('Resolves when the file is already gone', async () => {
+		await expect(driver.delete('missing.png')).resolves.toBeUndefined();
+	});
+
+	test('Removes an existing file', async () => {
+		await actualFs.writeFile(actualPath.join(root, 'present.png'), 'x');
+
+		await driver.delete('present.png');
+
+		await expect(actualFs.access(actualPath.join(root, 'present.png'))).rejects.toMatchObject({ code: 'ENOENT' });
+	});
+
+	test('Rejects on any other error', async () => {
+		await actualFs.mkdir(actualPath.join(root, 'folder'));
+
+		await expect(driver.delete('folder')).rejects.toMatchObject({ code: expect.stringMatching(/EISDIR$/) });
+		await expect(actualFs.access(actualPath.join(root, 'folder'))).resolves.toBeUndefined();
 	});
 });
 
