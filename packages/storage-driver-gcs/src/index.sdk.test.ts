@@ -1,15 +1,17 @@
 import type { Range } from '@cairncms/storage';
 import { CRC32C } from '@google-cloud/storage';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Server as NetServer } from 'node:net';
+import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { inspect } from 'node:util';
+import type { MockInstance } from 'vitest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DriverGCSConfig } from './index.js';
 import { DriverGCS } from './index.js';
@@ -390,5 +392,120 @@ describe('requests to a custom endpoint with credentials enabled', () => {
 
 		await expect(createDriver({ useAuthWithCustomEndpoint: true }).stat('uploads/a.txt')).rejects.toThrow();
 		expect(exchanges).toEqual([]);
+	});
+});
+
+describe('requests to Google with a key file', () => {
+	let proxy: NetServer;
+	let tunnels: string[];
+	let keyDirectory: string;
+	let privateKey: string;
+	let warn: MockInstance<typeof console.warn>;
+
+	beforeAll(async () => {
+		({ privateKey } = generateKeyPairSync('rsa', {
+			modulusLength: 2048,
+			privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+			publicKeyEncoding: { type: 'spki', format: 'pem' },
+		}));
+
+		proxy = createNetServer((socket) =>
+			socket.once('data', (data: Buffer) => {
+				tunnels.push(data.toString().split('\r\n')[0]!);
+				socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+			})
+		);
+
+		proxy.listen(0, '127.0.0.1');
+		await once(proxy, 'listening');
+	});
+
+	afterAll(async () => {
+		proxy.close();
+		await once(proxy, 'close');
+	});
+
+	// Token requests go to Google, so a proxy that refuses every tunnel keeps them on this machine.
+	beforeEach(() => {
+		tunnels = [];
+		keyDirectory = mkdtempSync(join(tmpdir(), 'gcs-keys-'));
+		warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		vi.stubEnv('HTTPS_PROXY', `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+	});
+
+	afterEach(() => {
+		warn.mockRestore();
+		rmSync(keyDirectory, { recursive: true, force: true });
+	});
+
+	function serviceAccount() {
+		return {
+			type: 'service_account',
+			project_id: 'key-project',
+			client_email: 'storage@key-project.iam.gserviceaccount.com',
+			private_key: privateKey,
+		};
+	}
+
+	function keyFile(key: Record<string, unknown>) {
+		const path = join(keyDirectory, 'key.json');
+		writeFileSync(path, JSON.stringify(key));
+		return path;
+	}
+
+	async function statFailure(keyFilename: string) {
+		return new DriverGCS({ bucket: 'media', keyFilename })
+			.stat('uploads/a.txt')
+			.then(() => undefined)
+			.catch((error: Error) => error);
+	}
+
+	test('signs in with a service account key without the deprecated option', async () => {
+		const failure = await statFailure(keyFile(serviceAccount()));
+
+		expect(tunnels).toEqual(['CONNECT oauth2.googleapis.com:443 HTTP/1.1']);
+		expect(failure).toBeInstanceOf(Error);
+		expect(failure!.message).not.toContain('Project Id');
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	test('reports a source that fails while the client is created, without starting the upload', async () => {
+		const source = new PassThrough();
+
+		const writing = new DriverGCS({ bucket: 'media', keyFilename: keyFile(serviceAccount()) }).write(
+			'uploads/new.bin',
+			source
+		);
+
+		source.destroy(new Error('Unexpected end of form'));
+
+		await expect(writing).rejects.toThrow(`Couldn't upload "uploads/new.bin" to Google Cloud Storage`);
+		expect(tunnels).toEqual([]);
+	});
+
+	test('destroys the source when the key file is rejected', async () => {
+		const source = new PassThrough();
+
+		source.write(Buffer.from(content));
+
+		const writing = new DriverGCS({
+			bucket: 'media',
+			keyFilename: keyFile({ ...serviceAccount(), client_email: undefined }),
+		}).write('uploads/new.bin', source);
+
+		await expect(writing).rejects.toThrow('client_email');
+		expect(source.destroyed).toBe(true);
+		expect(tunnels).toEqual([]);
+	});
+
+	test('signs in with an authorized user key under the fallback project ID', async () => {
+		const failure = await statFailure(
+			keyFile({ type: 'authorized_user', client_id: 'id', client_secret: 'secret', refresh_token: 'refresh' })
+		);
+
+		expect(tunnels).toEqual(['CONNECT oauth2.googleapis.com:443 HTTP/1.1']);
+		expect(failure).toBeInstanceOf(Error);
+		expect(failure!.message).not.toContain('Project Id');
 	});
 });

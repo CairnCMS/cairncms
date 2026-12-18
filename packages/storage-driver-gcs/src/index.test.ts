@@ -9,7 +9,8 @@ import {
 	randText,
 	randUrl,
 } from '@ngneat/falso';
-import { PassThroughClient } from 'google-auth-library';
+import { JWT, PassThroughClient } from 'google-auth-library';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -21,6 +22,7 @@ import { DriverGCS } from './index.js';
 vi.mock('@cairncms/utils/node');
 vi.mock('@cairncms/utils');
 vi.mock('@google-cloud/storage');
+vi.mock('node:fs/promises');
 vi.mock('node:path');
 vi.mock('node:stream/promises');
 
@@ -85,14 +87,6 @@ afterEach(() => {
 });
 
 describe('#constructor', () => {
-	beforeEach(() => {
-		vi.stubEnv('STORAGE_EMULATOR_HOST', undefined);
-	});
-
-	afterEach(() => {
-		vi.unstubAllEnvs();
-	});
-
 	test('Defaults root path to empty string', () => {
 		expect(driver['root']).toBe('');
 	});
@@ -106,22 +100,129 @@ describe('#constructor', () => {
 		expect(normalizePath).toHaveBeenCalledWith(sample.config.root, { removeLeading: true });
 	});
 
-	test('Gives the client a fallback project ID and leaves credentials to the SDK', () => {
-		new DriverGCS({ bucket: sample.config.bucket });
+	test("Doesn't create the client or read the key file", () => {
+		new DriverGCS({ bucket: sample.config.bucket, keyFilename: '/keys/storage.json' });
+
+		expect(Storage).not.toHaveBeenCalled();
+		expect(readFile).not.toHaveBeenCalled();
+	});
+});
+
+describe('#storageBucket', () => {
+	const keyFilename = '/keys/storage.json';
+
+	const serviceAccount = {
+		type: 'service_account',
+		project_id: 'key-project',
+		client_email: 'storage@key-project.iam.gserviceaccount.com',
+		private_key: 'private-key',
+	};
+
+	let mockBucket: Bucket;
+	let bucketFactory: Mock;
+
+	beforeEach(() => {
+		vi.stubEnv('STORAGE_EMULATOR_HOST', undefined);
+
+		mockBucket = {} as Bucket;
+		bucketFactory = vi.fn().mockReturnValue(mockBucket);
+
+		vi.mocked(Storage).mockImplementation(function () {
+			return { bucket: bucketFactory } as unknown as Storage;
+		});
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	function firstUse(config: Omit<DriverGCSConfig, 'bucket'> = {}) {
+		return new DriverGCS({ bucket: sample.config.bucket, ...config })['storageBucket']();
+	}
+
+	function keyFileReads(read: () => Promise<string>) {
+		vi.mocked(readFile).mockImplementation(read as unknown as typeof readFile);
+	}
+
+	test('Creates the bucket client once, on first use', async () => {
+		const driver = new DriverGCS({ bucket: sample.config.bucket });
+
+		const buckets = await Promise.all([driver['storageBucket'](), driver['storageBucket']()]);
+
+		expect(await driver['storageBucket']()).toBe(mockBucket);
+		expect(buckets).toEqual([mockBucket, mockBucket]);
+		expect(Storage).toHaveBeenCalledOnce();
+		expect(bucketFactory).toHaveBeenCalledExactlyOnceWith(sample.config.bucket);
+	});
+
+	test('Gives the client a fallback project ID and leaves credentials to the SDK', async () => {
+		await firstUse();
 
 		expect(Storage).toHaveBeenCalledWith({ projectId: 'cairncms' });
 	});
 
-	test('Keeps a configured project ID', () => {
-		new DriverGCS({ bucket: sample.config.bucket, projectId: 'operator-project' });
+	test('Keeps a configured project ID', async () => {
+		await firstUse({ projectId: 'operator-project' });
 
 		expect(Storage).toHaveBeenCalledWith({ projectId: 'operator-project' });
 	});
 
-	test('Passes other configured options through to the client', () => {
-		new DriverGCS({ bucket: sample.config.bucket, keyFilename: '/keys/storage.json' } as DriverGCSConfig);
+	test('Signs in with a service account key file and takes its project ID', async () => {
+		keyFileReads(async () => JSON.stringify(serviceAccount));
 
-		expect(Storage).toHaveBeenCalledWith({ keyFilename: '/keys/storage.json', projectId: 'cairncms' });
+		await firstUse({ keyFilename });
+
+		expect(readFile).toHaveBeenCalledWith(keyFilename, 'utf8');
+		expect(Storage).toHaveBeenCalledWith({ projectId: 'key-project', authClient: expect.any(JWT) });
+
+		const { authClient } = vi.mocked(Storage).mock.calls[0]![0] as { authClient: JWT };
+
+		expect(authClient.email).toBe(serviceAccount.client_email);
+		expect(authClient.key).toBe(serviceAccount.private_key);
+		expect(authClient.scopes).toEqual(['https://www.googleapis.com/auth/devstorage.read_write']);
+	});
+
+	test("Prefers a configured project ID to the key file's", async () => {
+		keyFileReads(async () => JSON.stringify(serviceAccount));
+
+		await firstUse({ keyFilename, projectId: 'operator-project' });
+
+		expect(Storage).toHaveBeenCalledWith({ projectId: 'operator-project', authClient: expect.any(JWT) });
+	});
+
+	test('Gives a service account key without a project ID the fallback', async () => {
+		keyFileReads(async () => JSON.stringify({ ...serviceAccount, project_id: undefined }));
+
+		await firstUse({ keyFilename });
+
+		expect(Storage).toHaveBeenCalledWith({ projectId: 'cairncms', authClient: expect.any(JWT) });
+	});
+
+	test.each<[string, () => Promise<string>]>([
+		[
+			'an authorized user key',
+			async () => JSON.stringify({ type: 'authorized_user', client_id: 'id', client_secret: 'secret' }),
+		],
+		['an unreadable file', async () => Promise.reject(new Error('ENOENT: no such file or directory'))],
+		['a file that is not JSON', async () => 'MIIKfAIBAzCCCjYGCSqGSIb3DQEHAaCCCicEggojMIIKHzCCBc'],
+	])('Leaves %s to the SDK', async (_label, read) => {
+		keyFileReads(read);
+
+		await firstUse({ keyFilename });
+
+		expect(Storage).toHaveBeenCalledWith({ keyFilename, projectId: 'cairncms' });
+	});
+
+	test('Tries again on the next use after a failed attempt', async () => {
+		const driver = new DriverGCS({ bucket: sample.config.bucket, keyFilename });
+
+		keyFileReads(async () => JSON.stringify({ ...serviceAccount, client_email: undefined }));
+		await expect(driver['storageBucket']()).rejects.toThrow('client_email');
+
+		keyFileReads(async () => JSON.stringify(serviceAccount));
+		await expect(driver['storageBucket']()).resolves.toBe(mockBucket);
+
+		expect(Storage).toHaveBeenCalledOnce();
 	});
 
 	test.each([
@@ -129,10 +230,10 @@ describe('#constructor', () => {
 		['the standard endpoint, configured explicitly', { apiEndpoint: 'https://storage.googleapis.com' }, undefined],
 		['an emulator host', {}, 'http://127.0.0.1:4443'],
 		['an empty emulator host', {}, ''],
-	])('Sends no credentials to %s', (_label, options, emulatorHost) => {
+	])('Sends no credentials to %s', async (_label, options, emulatorHost) => {
 		if (emulatorHost !== undefined) vi.stubEnv('STORAGE_EMULATOR_HOST', emulatorHost);
 
-		new DriverGCS({ bucket: sample.config.bucket, ...options });
+		await firstUse(options);
 
 		expect(Storage).toHaveBeenCalledWith({
 			...options,
@@ -141,31 +242,34 @@ describe('#constructor', () => {
 		});
 	});
 
-	test('Sends credentials to a custom endpoint when the operator opts in', () => {
+	test("Doesn't read the key file for a custom endpoint without the opt-in", async () => {
+		await firstUse({ apiEndpoint: 'http://127.0.0.1:4443', keyFilename });
+
+		expect(readFile).not.toHaveBeenCalled();
+
+		expect(Storage).toHaveBeenCalledWith({
+			apiEndpoint: 'http://127.0.0.1:4443',
+			projectId: 'cairncms',
+			authClient: expect.any(PassThroughClient),
+		});
+	});
+
+	test('Sends credentials to a custom endpoint when the operator opts in', async () => {
 		const options = { apiEndpoint: 'http://127.0.0.1:4443', useAuthWithCustomEndpoint: true };
 
-		new DriverGCS({ bucket: sample.config.bucket, ...options });
+		await firstUse(options);
 
 		expect(Storage).toHaveBeenCalledWith({ ...options, projectId: 'cairncms' });
 	});
 
-	test('Creates bucket access instance', () => {
-		const mockBucket = {};
+	test('Signs in with the service account key at a custom endpoint when the operator opts in', async () => {
+		const options = { apiEndpoint: 'http://127.0.0.1:4443', useAuthWithCustomEndpoint: true };
 
-		const mockStorage = {
-			bucket: vi.fn().mockReturnValue(mockBucket),
-		} as unknown as Storage;
+		keyFileReads(async () => JSON.stringify(serviceAccount));
 
-		vi.mocked(Storage).mockImplementation(function () {
-			return mockStorage;
-		});
+		await firstUse({ ...options, keyFilename });
 
-		const driver = new DriverGCS({
-			bucket: sample.config.bucket,
-		});
-
-		expect(mockStorage.bucket).toHaveBeenCalledWith(sample.config.bucket);
-		expect(driver['bucket']).toBe(mockBucket);
+		expect(Storage).toHaveBeenCalledWith({ ...options, projectId: 'key-project', authClient: expect.any(JWT) });
 	});
 });
 
@@ -188,19 +292,14 @@ describe('#fullPath', () => {
 });
 
 describe('#file', () => {
-	let mockFile: any;
+	test('Returns file instance', async () => {
+		const mockFile = {};
+		const file = vi.fn().mockReturnValue(mockFile);
 
-	beforeEach(() => {
-		mockFile = {};
+		driver['bucket'] = Promise.resolve({ file } as unknown as Bucket);
 
-		driver['bucket'] = {
-			file: vi.fn().mockReturnValue(mockFile),
-		} as unknown as Bucket;
-	});
-
-	test('Returns file instance', () => {
-		const file = driver['file']('/path/to/file');
-		expect(file).toBe(mockFile);
+		expect(await driver['file']('/path/to/file')).toBe(mockFile);
+		expect(file).toHaveBeenCalledWith('/path/to/file');
 	});
 });
 
@@ -294,6 +393,24 @@ describe('#write', () => {
 		expect(pipeline).toHaveBeenCalledWith(sample.stream, mockWriteStream);
 	});
 
+	test("Doesn't start the upload when the source fails while the client is created", async () => {
+		const source = new PassThrough();
+		let created!: (file: typeof mockFile) => void;
+
+		driver['file'] = vi.fn().mockReturnValue(new Promise((resolve) => (created = resolve)));
+
+		const writing = driver.write(sample.path.input, source);
+		const closed = new Promise((resolve) => source.once('close', resolve));
+
+		source.destroy(new Error('Unexpected end of form'));
+		await closed;
+		created(mockFile);
+
+		await expect(writing).rejects.toThrow(`Couldn't upload "${sample.path.input}" to Google Cloud Storage`);
+		expect(mockCreateWriteStream).not.toHaveBeenCalled();
+		expect(pipeline).not.toHaveBeenCalled();
+	});
+
 	test('Destroys the source with the reported error when the upload fails', async () => {
 		const source = new PassThrough();
 
@@ -304,6 +421,8 @@ describe('#write', () => {
 		);
 
 		const writing = driver.write(sample.path.input, source);
+
+		await vi.waitFor(() => expect(pipeline).toHaveBeenCalled());
 
 		mockWriteStream.emit(
 			'error',
@@ -464,12 +583,12 @@ describe('#exists', () => {
 	});
 
 	test('Gets file reference', async () => {
-		driver.exists(sample.path.input);
+		await driver.exists(sample.path.input);
 		expect(driver['file']).toHaveBeenCalledWith(sample.path.inputFull);
 	});
 
 	test('Calls exists on file', async () => {
-		driver.exists(sample.path.input);
+		await driver.exists(sample.path.input);
 
 		expect(mockFile.exists).toHaveBeenCalledOnce();
 		expect(mockFile.exists).toHaveBeenCalledWith();
@@ -552,6 +671,7 @@ describe('#copy', () => {
 
 describe('#list', () => {
 	let mockFiles: string[];
+	let getFiles: Mock;
 
 	beforeEach(() => {
 		mockFiles = randFilePath({ length: randNumber({ min: 1, max: 10 }) });
@@ -562,12 +682,11 @@ describe('#list', () => {
 			return '.';
 		});
 
-		driver['bucket'] = {
-			getFiles: vi.fn(),
-		} as unknown as Bucket;
+		getFiles = vi.fn();
+		driver['bucket'] = Promise.resolve({ getFiles } as unknown as Bucket);
 
 		mockFiles.forEach((file, index) => {
-			vi.mocked(driver['bucket'].getFiles).mockResolvedValueOnce([
+			getFiles.mockResolvedValueOnce([
 				[{ name: file }],
 				index === mockFiles.length - 1 ? undefined : {},
 			] as unknown as void);
@@ -577,7 +696,7 @@ describe('#list', () => {
 	test('Calls getFiles with correct options', async () => {
 		await driver.list().next();
 
-		expect(driver['bucket'].getFiles).toHaveBeenCalledWith({
+		expect(getFiles).toHaveBeenCalledWith({
 			prefix: '',
 			autoPaginate: false,
 			maxResults: 500,
@@ -587,7 +706,7 @@ describe('#list', () => {
 	test('Gets full path of optional prefix', async () => {
 		await driver.list(sample.path.input).next();
 
-		expect(driver['bucket'].getFiles).toHaveBeenCalledWith({
+		expect(getFiles).toHaveBeenCalledWith({
 			prefix: sample.path.inputFull,
 			autoPaginate: false,
 			maxResults: 500,
@@ -624,24 +743,22 @@ describe('#list with a configured root', () => {
 		vi.mocked(normalizePath).mockImplementation(actualUtils.normalizePath);
 	});
 
+	let getFiles: Mock;
+
 	function rootedDriver(root: string | undefined) {
 		const rooted = new DriverGCS({
 			bucket: sample.config.bucket,
 			...(root === undefined ? {} : { root }),
 		});
 
-		rooted['bucket'] = {
-			getFiles: vi.fn().mockResolvedValue([[], undefined]),
-		} as unknown as Bucket;
+		getFiles = vi.fn().mockResolvedValue([[], undefined]);
+		rooted['bucket'] = Promise.resolve({ getFiles } as unknown as Bucket);
 
 		return rooted;
 	}
 
-	function listingReturns(rooted: DriverGCS, names: string[]) {
-		vi.mocked(rooted['bucket'].getFiles).mockResolvedValue([
-			names.map((name) => ({ name })),
-			undefined,
-		] as unknown as void);
+	function listingReturns(names: string[]) {
+		getFiles.mockResolvedValue([names.map((name) => ({ name })), undefined] as unknown as void);
 	}
 
 	async function listAll(rooted: DriverGCS, prefix?: string) {
@@ -657,7 +774,7 @@ describe('#list with a configured root', () => {
 	test.each(roots)('Lists stored files relative to the root for $label', async ({ root }) => {
 		const rooted = rootedDriver(root);
 
-		listingReturns(rooted, [rooted['fullPath']('abc.png'), rooted['fullPath']('sub/abc.png')]);
+		listingReturns([rooted['fullPath']('abc.png'), rooted['fullPath']('sub/abc.png')]);
 
 		expect(await listAll(rooted)).toStrictEqual(['abc.png', 'sub/abc.png']);
 	});
@@ -665,10 +782,10 @@ describe('#list with a configured root', () => {
 	test.each(roots)('Lists a prefix under the root for $label', async ({ root, prefixed }) => {
 		const rooted = rootedDriver(root);
 
-		listingReturns(rooted, [rooted['fullPath']('abc.png'), rooted['fullPath']('abc-replacement.png')]);
+		listingReturns([rooted['fullPath']('abc.png'), rooted['fullPath']('abc-replacement.png')]);
 
 		expect(await listAll(rooted, 'abc')).toStrictEqual(['abc.png', 'abc-replacement.png']);
-		expect(rooted['bucket'].getFiles).toHaveBeenCalledWith(expect.objectContaining({ prefix: prefixed }));
+		expect(getFiles).toHaveBeenCalledWith(expect.objectContaining({ prefix: prefixed }));
 	});
 
 	test.each(roots)('Lists the whole location from its directory for $label', async ({ root, directory }) => {
@@ -676,13 +793,13 @@ describe('#list with a configured root', () => {
 
 		await rooted.list().next();
 
-		expect(rooted['bucket'].getFiles).toHaveBeenCalledWith(expect.objectContaining({ prefix: directory }));
+		expect(getFiles).toHaveBeenCalledWith(expect.objectContaining({ prefix: directory }));
 	});
 
 	test('Skips folder markers', async () => {
 		const rooted = rootedDriver('uploads');
 
-		listingReturns(rooted, ['uploads/', 'uploads/sub/', 'uploads/abc.png']);
+		listingReturns(['uploads/', 'uploads/sub/', 'uploads/abc.png']);
 
 		expect(await listAll(rooted)).toStrictEqual(['abc.png']);
 	});
