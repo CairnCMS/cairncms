@@ -11,6 +11,7 @@ import jwt from 'jsonwebtoken';
 import { isEmpty } from 'lodash-es';
 import { performance } from 'perf_hooks';
 import getDatabase from '../database/index.js';
+import { appendMutationGuard } from '../database/mutation-guard.js';
 import env from '../env.js';
 import logger from '../logger.js';
 import { RecordNotUniqueException } from '../exceptions/database/record-not-unique.js';
@@ -341,9 +342,15 @@ export class UsersService extends ItemsService {
 			(opts || (opts = {})).preMutationException = err;
 		}
 
-		await this.knex('directus_notifications').update({ sender: null }).whereIn('sender', keys);
+		await super.deleteMany(
+			keys,
+			appendMutationGuard(opts ?? {}, {
+				async beforeDelete(userKeys, trx) {
+					await trx('directus_notifications').update({ sender: null }).whereIn('sender', userKeys);
+				},
+			})
+		);
 
-		await super.deleteMany(keys, opts);
 		return keys;
 	}
 

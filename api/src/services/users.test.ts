@@ -7,6 +7,7 @@ import type { MockedFunction, MockInstance } from 'vitest';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordNotUniqueException } from '../exceptions/database/record-not-unique.js';
 import jwt from 'jsonwebtoken';
+import { withMutationGuard } from '../database/mutation-guard.js';
 import { ItemsService, MailService, UsersService } from './index.js';
 import { SettingsService } from './settings.js';
 
@@ -658,6 +659,21 @@ describe('Integration Tests', () => {
 				}
 
 				expect(checkRemainingAdminExistenceSpy).toBeCalledTimes(1);
+			});
+
+			it('leaves notification senders untouched when a mutation guard refuses the delete', async () => {
+				const service = new UsersService({
+					knex: db,
+					schema: testSchema,
+					accountability: { role: 'admin', admin: true },
+				});
+
+				const refusal = new ForbiddenException();
+				const opts = withMutationGuard({}, { beforeDelete: vi.fn().mockRejectedValue(refusal) });
+
+				await expect(service.deleteMany([1], opts)).rejects.toBe(refusal);
+
+				expect(tracker.history.update.filter(({ sql }) => sql.includes('directus_notifications'))).toEqual([]);
 			});
 		});
 
