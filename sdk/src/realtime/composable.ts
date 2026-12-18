@@ -623,7 +623,7 @@ export function realtime(userConfig: WebSocketConfig = {}) {
 				if (config.connect) {
 					connectTimeout = setTimeout(() => {
 						teardown('Connection attempt timed out.');
-					}, config.connect.timeout ?? 10000);
+					}, config.connect.timeout);
 				}
 
 				ws.addEventListener('open', onOpen);

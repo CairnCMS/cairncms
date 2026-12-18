@@ -35,7 +35,6 @@ export const rest = (config: Partial<RestConfig> = {}) => {
 					const token = await (this.getToken as StaticTokenClient<Schema>['getToken'])();
 
 					if (token) {
-						if (!options.headers) options.headers = {};
 						options.headers['Authorization'] = `Bearer ${token}`;
 					}
 				}

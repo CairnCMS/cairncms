@@ -77,7 +77,7 @@ export function useItems(collection: Ref<string | null>, query: ComputedQuery): 
 			const [newCollection, newLimit, newSort, newSearch, newFilter, _newFields, _newPage] = after;
 			const [oldCollection, oldLimit, oldSort, oldSearch, oldFilter, _oldFields, _oldPage] = before;
 
-			if (!newCollection || !query) return;
+			if (!newCollection) return;
 
 			if (newCollection !== oldCollection) {
 				reset();
@@ -196,7 +196,7 @@ export function useItems(collection: Ref<string | null>, query: ComputedQuery): 
 
 			items.value = fetchedItems;
 
-			if (page && fetchedItems.length === 0 && page?.value !== 1) {
+			if (page && fetchedItems.length === 0 && page.value !== 1) {
 				(page as Ref<Query['page']>).value = 1;
 			}
 		} catch (err: any) {

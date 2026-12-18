@@ -63,12 +63,10 @@ export function useCustomSelectionMultiple(
 	watch(
 		currentValues,
 		(newValue) => {
-			if (newValue === null) return;
 			if (Array.isArray(newValue) === false) return;
 			if (!items.value) return;
 
 			(newValue as string[]).forEach((value) => {
-				if (items.value === null) return;
 				const values = items.value.map((item) => item.value);
 				const existsInValues = values.includes(value) === true;
 

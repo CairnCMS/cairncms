@@ -38,13 +38,6 @@ export default async function link(extensionsPath: string): Promise<void> {
 		return;
 	}
 
-	const type = extensionManifest['cairncms:extension']?.type;
-
-	if (!type) {
-		log(`Extension type not found in package.json`, 'error');
-		return;
-	}
-
 	const extensionTarget = path.join(absoluteExtensionsPath, extensionName);
 
 	try {
