@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -20,8 +20,15 @@ let root: string;
 beforeAll(async () => {
 	root = await mkdtemp(join(tmpdir(), 'cairncms-locations-'));
 
+	const keyFilename = join(root, 'service-account.json');
+
+	await writeFile(keyFilename, JSON.stringify({ type: 'service_account', project_id: 'key-project' }));
+
 	Object.assign(hoisted.env, {
-		STORAGE_LOCATIONS: 'cloudinary,incomplete,local',
+		STORAGE_LOCATIONS: 'cloudinary,incomplete,gcs,local',
+		STORAGE_GCS_DRIVER: 'gcs',
+		STORAGE_GCS_BUCKET: 'media',
+		STORAGE_GCS_KEY_FILENAME: keyFilename,
 		STORAGE_CLOUDINARY_DRIVER: 'cloudinary',
 		STORAGE_CLOUDINARY_CLOUD_NAME: 'test-cloud',
 		STORAGE_CLOUDINARY_API_KEY: '111122223333444',
@@ -34,9 +41,13 @@ beforeAll(async () => {
 	});
 
 	process.env['CLOUDINARY_URL'] = 'not-a-cloudinary-url';
+
+	// The GCS driver skips the key file when an emulator host is configured.
+	vi.stubEnv('STORAGE_EMULATOR_HOST', undefined);
 });
 
 afterAll(async () => {
+	vi.unstubAllEnvs();
 	delete process.env['CLOUDINARY_URL'];
 	await rm(root, { recursive: true, force: true });
 });
@@ -63,5 +74,22 @@ describe('Cloudinary locations ahead of a local one, with a malformed CLOUDINARY
 		await expect(storage.location('incomplete').stat('a.txt')).rejects.toThrow(
 			'Cloudinary storage is missing its API key.'
 		);
+	});
+});
+
+describe('A Google Cloud Storage location with an incomplete service account key, ahead of a local one', () => {
+	test('registers both locations, and the local one keeps working', async () => {
+		const storage = await getStorage();
+		const local = storage.location('local');
+
+		await local.write('gcs-probe.txt', Readable.from(['local bytes']));
+
+		expect(await text(await local.read('gcs-probe.txt'))).toBe('local bytes');
+	});
+
+	test('fails only the Google Cloud Storage location operations', async () => {
+		const storage = await getStorage();
+
+		await expect(storage.location('gcs').stat('a.txt')).rejects.toThrow('client_email');
 	});
 });
