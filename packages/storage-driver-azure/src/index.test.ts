@@ -71,8 +71,8 @@ beforeEach(() => {
 			destFull: randUnique() + randFilePath(),
 		},
 		range: {
-			start: randNumber(),
-			end: randNumber(),
+			start: 2,
+			end: 6,
 		},
 		stream: new PassThrough(),
 		text: randText(),
@@ -245,16 +245,28 @@ describe('#read', () => {
 		expect(mockDownload).toHaveBeenCalledWith(sample.range.start, undefined);
 	});
 
-	test('Calls download with count if end range is provided', async () => {
+	test('Calls download with an inclusive count if end range is provided', async () => {
 		await driver.read(sample.path.input, { start: undefined, end: sample.range.end });
 
-		expect(mockDownload).toHaveBeenCalledWith(undefined, sample.range.end);
+		expect(mockDownload).toHaveBeenCalledWith(undefined, 7);
 	});
 
-	test('Calls download with offset and count if start and end ranges are provided', async () => {
+	test('Calls download with offset and an inclusive count if start and end ranges are provided', async () => {
 		await driver.read(sample.path.input, sample.range);
 
-		expect(mockDownload).toHaveBeenCalledWith(sample.range.start, sample.range.end - sample.range.start);
+		expect(mockDownload).toHaveBeenCalledWith(2, 5);
+	});
+
+	test('Calls download for one byte when the range starts and ends at zero', async () => {
+		await driver.read(sample.path.input, { start: 0, end: 0 });
+
+		expect(mockDownload).toHaveBeenCalledWith(0, 1);
+	});
+
+	test('Calls download for one byte when the range ends at zero', async () => {
+		await driver.read(sample.path.input, { start: undefined, end: 0 });
+
+		expect(mockDownload).toHaveBeenCalledWith(undefined, 1);
 	});
 
 	test('Throws error when no readable stream is returned', async () => {
