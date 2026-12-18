@@ -407,15 +407,15 @@ export class FilesService extends ItemsService {
 							}
 						}
 
-						if (fullMetadata?.iptc?.['Caption'] && typeof fullMetadata.iptc['Caption'] === 'string') {
-							metadata.description = fullMetadata.iptc?.['Caption'];
+						if (fullMetadata.iptc?.['Caption'] && typeof fullMetadata.iptc['Caption'] === 'string') {
+							metadata.description = fullMetadata.iptc['Caption'];
 						}
 
-						if (fullMetadata?.iptc?.['Headline'] && typeof fullMetadata.iptc['Headline'] === 'string') {
+						if (fullMetadata.iptc?.['Headline'] && typeof fullMetadata.iptc['Headline'] === 'string') {
 							metadata.title = fullMetadata.iptc['Headline'];
 						}
 
-						if (fullMetadata?.iptc?.['Keywords']) {
+						if (fullMetadata.iptc?.['Keywords']) {
 							metadata.tags = fullMetadata.iptc['Keywords'];
 						}
 
@@ -500,7 +500,7 @@ export class FilesService extends ItemsService {
 				(permission) => permission.collection === 'directus_files' && permission.action === 'create'
 			);
 
-			if (this.accountability && this.accountability?.admin !== true && !fileCreatePermissions) {
+			if (this.accountability && this.accountability.admin !== true && !fileCreatePermissions) {
 				throw new ForbiddenException();
 			}
 		}

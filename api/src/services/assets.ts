@@ -146,8 +146,8 @@ export class AssetsService {
 				const { autoOrient } = await sharp(source, { ...options, limitInputPixels: false }).metadata();
 
 				if (
-					!autoOrient?.width ||
-					!autoOrient?.height ||
+					!autoOrient.width ||
+					!autoOrient.height ||
 					autoOrient.width > maxDimension ||
 					autoOrient.height > maxDimension
 				) {

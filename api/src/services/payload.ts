@@ -191,7 +191,7 @@ export class PayloadService {
 		const fieldsInPayload = Object.keys(processedPayload[0]!);
 
 		let specialFieldsInCollection = Object.entries(this.schema.collections[this.collection]!.fields).filter(
-			([_name, field]) => field.special && field.special.length > 0
+			([_name, field]) => field.special.length > 0
 		);
 
 		if (action === 'read') {
@@ -261,7 +261,7 @@ export class PayloadService {
 
 		const concealedFields = new Set(
 			Object.entries(this.schema.collections[this.collection]?.fields ?? {})
-				.filter(([_name, field]) => field.special?.includes('conceal'))
+				.filter(([_name, field]) => field.special.includes('conceal'))
 				.map(([name]) => name)
 		);
 
@@ -286,7 +286,7 @@ export class PayloadService {
 
 		const concealedFields = new Set(
 			Object.entries(this.schema.collections[this.collection]?.fields ?? {})
-				.filter(([_name, field]) => field.special?.includes('conceal'))
+				.filter(([_name, field]) => field.special.includes('conceal'))
 				.map(([name]) => name)
 		);
 
@@ -319,8 +319,7 @@ export class PayloadService {
 		action: Action,
 		accountability: Accountability | null
 	): Promise<any> {
-		if (!field.special) return payload[field.field];
-		const fieldSpecials = field.special ? toArray(field.special) : [];
+		const fieldSpecials = field.special;
 
 		let value = clone(payload[field.field]);
 
@@ -505,7 +504,7 @@ export class PayloadService {
 
 		for (const relation of relationsToProcess) {
 			// If the required a2o configuration fields are missing, this is a m2o instead of an a2o
-			if (!relation.meta?.one_collection_field || !relation.meta?.one_allowed_collections) continue;
+			if (!relation.meta?.one_collection_field || !relation.meta.one_allowed_collections) continue;
 
 			const relatedCollection = payload[relation.meta.one_collection_field];
 

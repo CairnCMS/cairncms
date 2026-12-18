@@ -109,8 +109,7 @@ export class CollectionsService {
 
 		try {
 			const existingCollections: string[] = [
-				...((await this.knex.select('collection').from('directus_collections'))?.map(({ collection }) => collection) ??
-					[]),
+				...(await this.knex.select('collection').from('directus_collections')).map(({ collection }) => collection),
 				...Object.keys(this.schema.collections),
 			];
 

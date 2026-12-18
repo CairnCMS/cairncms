@@ -345,12 +345,8 @@ class OASSpecsService implements SpecificationSubService {
 		components.schemas = {};
 
 		// Always includes the schemas with these names
-		if (spec.components?.schemas !== null) {
-			for (const schemaName of OAS_REQUIRED_SCHEMAS) {
-				if (spec.components!.schemas![schemaName] !== null) {
-					components.schemas[schemaName] = cloneDeep(spec.components!.schemas![schemaName])!;
-				}
-			}
+		for (const schemaName of OAS_REQUIRED_SCHEMAS) {
+			components.schemas[schemaName] = cloneDeep(spec.components!.schemas![schemaName])!;
 		}
 
 		if (!tags) return;
@@ -398,7 +394,7 @@ class OASSpecsService implements SpecificationSubService {
 	private filterCollectionFromParams(
 		parameters: (ParameterObject | ReferenceObject)[]
 	): (ParameterObject | ReferenceObject)[] {
-		return parameters.filter((param) => (param as ReferenceObject)?.$ref !== '#/components/parameters/Collection');
+		return parameters.filter((param) => (param as ReferenceObject).$ref !== '#/components/parameters/Collection');
 	}
 
 	private getActionForMethod(method: string): 'create' | 'read' | 'update' | 'delete' {
@@ -608,7 +604,6 @@ class GraphQLSpecsService implements SpecificationSubService {
 
 	async generate(scope: 'items' | 'system') {
 		if (scope === 'items') return this.items.getSchema('sdl');
-		if (scope === 'system') return this.system.getSchema('sdl');
-		return null;
+		return this.system.getSchema('sdl');
 	}
 }

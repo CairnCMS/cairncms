@@ -115,8 +115,8 @@ export class GraphQLService {
 	private resolverCache: Map<string, Promise<unknown>> = new Map();
 
 	constructor(options: AbstractServiceOptions & { scope: 'items' | 'system' }) {
-		this.accountability = options?.accountability || null;
-		this.knex = options?.knex || getDatabase();
+		this.accountability = options.accountability || null;
+		this.knex = options.knex || getDatabase();
 		this.schema = options.schema;
 		this.scope = options.scope;
 	}
@@ -713,7 +713,7 @@ export class GraphQLService {
 						[relation.field]: {
 							type: CollectionTypes[relation.related_collection]!,
 							resolve: (obj: Record<string, any>, _, __, info) => {
-								return obj[info?.path?.key ?? relation.field];
+								return obj[info.path.key];
 							},
 						},
 					});
@@ -723,7 +723,7 @@ export class GraphQLService {
 							[relation.meta.one_field]: {
 								type: [CollectionTypes[relation.collection]!],
 								resolve: (obj: Record<string, any>, _, __, info) => {
-									return obj[info?.path?.key ?? relation.meta!.one_field];
+									return obj[info.path.key];
 								},
 							},
 						});
@@ -759,7 +759,7 @@ export class GraphQLService {
 								},
 							}),
 							resolve: (obj: Record<string, any>, _, __, info) => {
-								return obj[info?.path?.key ?? relation.field];
+								return obj[info.path.key];
 							},
 						},
 					});
@@ -1661,12 +1661,8 @@ export class GraphQLService {
 					return hasQuery ? await service.readOne(key, query) : true;
 				}
 
-				if (action === 'delete') {
-					await service.deleteOne(args['id']);
-					return { id: args['id'] };
-				}
-
-				return undefined;
+				await service.deleteOne(args['id']);
+				return { id: args['id'] };
 			} else {
 				if (action === 'create') {
 					const keys = await service.createMany(args['data']);
@@ -1685,12 +1681,8 @@ export class GraphQLService {
 					return hasQuery ? await service.readMany(keys, query) : true;
 				}
 
-				if (action === 'delete') {
-					const keys = await service.deleteMany(args['ids']);
-					return { ids: keys };
-				}
-
-				return undefined;
+				const keys = await service.deleteMany(args['ids']);
+				return { ids: keys };
 			}
 		} catch (err: any) {
 			return this.formatError(err);
@@ -1742,7 +1734,7 @@ export class GraphQLService {
 	 * of arguments
 	 */
 	parseArgs(args: readonly ArgumentNode[], variableValues: GraphQLResolveInfo['variableValues']): Record<string, any> {
-		if (!args || args['length'] === 0) return {};
+		if (args.length === 0) return {};
 
 		const parse = (node: ValueNode): any => {
 			switch (node.kind) {
@@ -1867,24 +1859,22 @@ export class GraphQLService {
 				}
 
 				if (selection.kind === 'Field' && selection.arguments && selection.arguments.length > 0) {
-					if (selection.arguments && selection.arguments.length > 0) {
-						if (!query.deep) query.deep = {};
+					if (!query.deep) query.deep = {};
 
-						const args: Record<string, any> = this.parseArgs(selection.arguments, variableValues);
+					const args: Record<string, any> = this.parseArgs(selection.arguments, variableValues);
 
-						setOwn(
-							query.deep,
-							currentAlias ?? current,
-							merge(
-								{},
-								get(query.deep, currentAlias ?? current),
-								mapKeys(
-									sanitizeQuery(args, this.accountability, { applyDefaultLimit: false }),
-									(_value, key) => `_${key}`
-								)
+					setOwn(
+						query.deep,
+						currentAlias ?? current,
+						merge(
+							{},
+							get(query.deep, currentAlias ?? current),
+							mapKeys(
+								sanitizeQuery(args, this.accountability, { applyDefaultLimit: false }),
+								(_value, key) => `_${key}`
 							)
-						);
-					}
+						)
+					);
 				}
 			}
 
@@ -2045,7 +2035,7 @@ export class GraphQLService {
 				}
 
 				// Nested relational fields can also contain fragments
-				if ((selection.kind === 'Field' || selection.kind === 'InlineFragment') && selection.selectionSet) {
+				if (selection.selectionSet) {
 					selection.selectionSet.selections = this.replaceFragmentsInSelections(
 						selection.selectionSet.selections,
 						fragments

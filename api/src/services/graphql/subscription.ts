@@ -157,7 +157,7 @@ export function resolveSubscriptionTarget(
 	variables: Record<string, unknown>
 ): SubscriptionTarget {
 	const coerced = getVariableValues(schema, operation.variableDefinitions ?? [], variables);
-	if ('errors' in coerced && coerced.errors !== undefined) return { collection: '', errors: coerced.errors };
+	if ('errors' in coerced) return { collection: '', errors: coerced.errors };
 
 	const field = collectRootField(operation.selectionSet.selections, collectFragments(document));
 	if (field === null || !field.name.value.endsWith(MUTATED_SUFFIX)) return { collection: '' };
