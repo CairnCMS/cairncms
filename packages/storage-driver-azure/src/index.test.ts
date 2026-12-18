@@ -1,6 +1,6 @@
-import type { ContainerClient } from '@azure/storage-blob';
+import type { ContainerClient, Pipeline } from '@azure/storage-blob';
 import type { Mock } from 'vitest';
-import { BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-blob';
+import { BlobServiceClient, newPipeline, StorageSharedKeyCredential } from '@azure/storage-blob';
 import { normalizePath } from '@cairncms/utils';
 import { isReadableStream } from '@cairncms/utils/node';
 import { join } from 'node:path';
@@ -115,6 +115,10 @@ describe('#constructor', () => {
 			return mockSignedCredentials;
 		});
 
+		const mockPipeline = {} as Pipeline;
+
+		vi.mocked(newPipeline).mockReturnValueOnce(mockPipeline);
+
 		const mockContainerClient = {} as ContainerClient;
 
 		const mockBlobServiceClient = {
@@ -131,11 +135,13 @@ describe('#constructor', () => {
 			accountKey: sample.config.accountKey,
 		});
 
-		expect(BlobServiceClient).toHaveBeenCalledWith(
-			`https://${sample.config.accountName}.blob.core.windows.net`,
-			mockSignedCredentials
-		);
+		expect(vi.mocked(newPipeline).mock.lastCall![0]).toBe(mockSignedCredentials);
 
+		const [url, pipeline] = vi.mocked(BlobServiceClient).mock.lastCall!;
+
+		expect(url).toBe(`https://${sample.config.accountName}.blob.core.windows.net`);
+		expect(pipeline).toBe(mockPipeline);
+		expect(driver['pipeline']).toBe(mockPipeline);
 		expect(mockBlobServiceClient.getContainerClient).toHaveBeenCalledWith(sample.config.containerName);
 		expect(driver['containerClient']).toBe(mockContainerClient);
 	});
@@ -147,6 +153,10 @@ describe('#constructor', () => {
 			vi.mocked(StorageSharedKeyCredential).mockImplementationOnce(function () {
 				return mockSignedCredentials;
 			});
+
+			const mockPipeline = {} as Pipeline;
+
+			vi.mocked(newPipeline).mockReturnValueOnce(mockPipeline);
 
 			const mockContainerClient = {} as ContainerClient;
 
@@ -165,7 +175,13 @@ describe('#constructor', () => {
 				endpoint: sample.config.endpoint,
 			});
 
-			expect(BlobServiceClient).toHaveBeenCalledWith(sample.config.endpoint, mockSignedCredentials);
+			expect(vi.mocked(newPipeline).mock.lastCall![0]).toBe(mockSignedCredentials);
+
+			const [url, pipeline] = vi.mocked(BlobServiceClient).mock.lastCall!;
+
+			expect(url).toBe(sample.config.endpoint);
+			expect(pipeline).toBe(mockPipeline);
+			expect(driver['pipeline']).toBe(mockPipeline);
 
 			expect(mockBlobServiceClient.getContainerClient).toHaveBeenCalledWith(sample.config.containerName);
 			expect(driver['containerClient']).toBe(mockContainerClient);

@@ -1,4 +1,5 @@
-import { BlobServiceClient, ContainerClient, StorageSharedKeyCredential } from '@azure/storage-blob';
+import type { Pipeline } from '@azure/storage-blob';
+import { BlobServiceClient, ContainerClient, newPipeline, StorageSharedKeyCredential } from '@azure/storage-blob';
 import type { Driver, Range } from '@cairncms/storage';
 import { normalizePath } from '@cairncms/utils';
 import { join } from 'node:path';
@@ -15,14 +16,16 @@ export type DriverAzureConfig = {
 export class DriverAzure implements Driver {
 	private containerClient: ContainerClient;
 	private signedCredentials: StorageSharedKeyCredential;
+	private pipeline: Pipeline;
 	private root: string;
 
 	constructor(config: DriverAzureConfig) {
 		this.signedCredentials = new StorageSharedKeyCredential(config.accountName, config.accountKey);
+		this.pipeline = newPipeline(this.signedCredentials);
 
 		const client = new BlobServiceClient(
 			config.endpoint ?? `https://${config.accountName}.blob.core.windows.net`,
-			this.signedCredentials
+			this.pipeline
 		);
 
 		this.containerClient = client.getContainerClient(config.containerName);
