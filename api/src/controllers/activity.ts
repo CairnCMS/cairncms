@@ -8,6 +8,7 @@ import { validateBatch } from '../middleware/validate-batch.js';
 import { ActivityService } from '../services/activity.js';
 import { MetaService } from '../services/meta.js';
 import asyncHandler from '../utils/async-handler.js';
+import { dataOrNull } from '../utils/data-or-null.js';
 import { getIPFromReq } from '../utils/get-ip-from-req.js';
 
 const router = express.Router();
@@ -59,7 +60,7 @@ router.get(
 		const record = await service.readOne(req.params['pk']!, req.sanitizedQuery);
 
 		res.locals['payload'] = {
-			data: record || null,
+			data: dataOrNull(record),
 		};
 
 		return next();
@@ -100,7 +101,7 @@ router.post(
 			const record = await service.readOne(primaryKey, req.sanitizedQuery);
 
 			res.locals['payload'] = {
-				data: record || null,
+				data: dataOrNull(record),
 			};
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
@@ -139,7 +140,7 @@ router.patch(
 			const record = await service.readOne(primaryKey, req.sanitizedQuery);
 
 			res.locals['payload'] = {
-				data: record || null,
+				data: dataOrNull(record),
 			};
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {

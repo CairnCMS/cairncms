@@ -12,6 +12,7 @@ import { TFAService } from '../services/tfa.js';
 import { UsersService } from '../services/users.js';
 import type { PrimaryKey } from '../types/index.js';
 import asyncHandler from '../utils/async-handler.js';
+import { dataOrNull } from '../utils/data-or-null.js';
 import { sanitizeQuery } from '../utils/sanitize-query.js';
 
 const router = express.Router();
@@ -71,7 +72,7 @@ const readHandler = asyncHandler(async (req, res, next) => {
 	const item = await service.readByQuery(req.sanitizedQuery);
 	const meta = await metaService.getMetaForQuery('directus_users', req.sanitizedQuery);
 
-	res.locals['payload'] = { data: item || null, meta };
+	res.locals['payload'] = { data: dataOrNull(item), meta };
 	return next();
 });
 
@@ -106,7 +107,7 @@ router.get(
 
 		try {
 			const item = await service.readOne(req.accountability.user, req.sanitizedQuery);
-			res.locals['payload'] = { data: item || null };
+			res.locals['payload'] = { data: dataOrNull(item) };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				res.locals['payload'] = { data: { id: req.accountability.user } };
@@ -133,7 +134,7 @@ router.get(
 
 		const items = await service.readOne(req.params['pk']!, req.sanitizedQuery);
 
-		res.locals['payload'] = { data: items || null };
+		res.locals['payload'] = { data: dataOrNull(items) };
 		return next();
 	}),
 	respond
@@ -154,7 +155,7 @@ router.patch(
 		const primaryKey = await service.updateOne(req.accountability.user, req.body);
 		const item = await service.readOne(primaryKey, req.sanitizedQuery);
 
-		res.locals['payload'] = { data: item || null };
+		res.locals['payload'] = { data: dataOrNull(item) };
 		return next();
 	}),
 	respond
@@ -227,7 +228,7 @@ router.patch(
 
 		try {
 			const item = await service.readOne(primaryKey, req.sanitizedQuery);
-			res.locals['payload'] = { data: item || null };
+			res.locals['payload'] = { data: dataOrNull(item) };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();

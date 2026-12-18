@@ -8,6 +8,7 @@ import { ItemsService } from '../services/items.js';
 import { MetaService } from '../services/meta.js';
 import type { PrimaryKey } from '../types/index.js';
 import asyncHandler from '../utils/async-handler.js';
+import { dataOrNull } from '../utils/data-or-null.js';
 import { sanitizeQuery } from '../utils/sanitize-query.js';
 
 const router = express.Router();
@@ -41,10 +42,10 @@ router.post(
 		try {
 			if (Array.isArray(req.body)) {
 				const result = await service.readMany(savedKeys, req.sanitizedQuery);
-				res.locals['payload'] = { data: result || null };
+				res.locals['payload'] = { data: dataOrNull(result) };
 			} else {
 				const result = await service.readOne(savedKeys[0]!, req.sanitizedQuery);
-				res.locals['payload'] = { data: result || null };
+				res.locals['payload'] = { data: dataOrNull(result) };
 			}
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
@@ -111,7 +112,7 @@ router.get(
 		const result = await service.readOne(req.params['pk']!, req.sanitizedQuery);
 
 		res.locals['payload'] = {
-			data: result || null,
+			data: dataOrNull(result),
 		};
 
 		return next();
@@ -187,7 +188,7 @@ router.patch(
 
 		try {
 			const result = await service.readOne(updatedPrimaryKey, req.sanitizedQuery);
-			res.locals['payload'] = { data: result || null };
+			res.locals['payload'] = { data: dataOrNull(result) };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();
