@@ -30,7 +30,7 @@ export function useCustomSelection(
 	});
 
 	const usesOtherValue = computed(() => {
-		if (items.value === null) return false;
+		if (!items.value) return false;
 
 		// Check if set value is one of the existing keys
 		const values = items.value.map((item) => item.value);
@@ -65,7 +65,7 @@ export function useCustomSelectionMultiple(
 		(newValue) => {
 			if (newValue === null) return;
 			if (Array.isArray(newValue) === false) return;
-			if (items.value === null) return;
+			if (!items.value) return;
 
 			(newValue as string[]).forEach((value) => {
 				if (items.value === null) return;
