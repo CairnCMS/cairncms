@@ -196,7 +196,7 @@ router.get(
 		}
 
 		if (req.method.toLowerCase() === 'head') {
-			const { file, stat } = await service.statAsset(id, { transformationParams, acceptFormat }, range);
+			const { file, stat } = await service.statAsset(id, { transformationParams, acceptFormat });
 
 			const filename = req.params['filename'] ?? file.filename_download;
 			res.attachment(filename);

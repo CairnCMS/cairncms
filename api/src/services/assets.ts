@@ -71,17 +71,11 @@ export class AssetsService {
 		this.authorizationService = new AuthorizationService(options);
 	}
 
-	async statAsset(
-		id: string,
-		transformation: TransformationSet,
-		range?: Range
-	): Promise<{ file: any; stat: Stat | null }> {
+	async statAsset(id: string, transformation: TransformationSet): Promise<{ file: any; stat: Stat | null }> {
 		const { file, storageLocation, sourceFilename, transformedFilename, transformedExists } = await this._resolveAsset(
 			id,
 			transformation
 		);
-
-		if (range) rangeWithin(range, (await storageLocation.stat(sourceFilename)).size);
 
 		if (transformedFilename) {
 			if (transformedExists) {

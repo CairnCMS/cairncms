@@ -143,6 +143,19 @@ describe('/assets', () => {
 				expect(Buffer.compare(response.body, readFileSync(imageFilePath))).toBe(0);
 			});
 
+			test('HEAD ignores Range', async ({ api }) => {
+				const id = await uploadImage(api, storage);
+
+				for (const header of [undefined, 'bytes=1-4', 'bytes=0-0', 'bytes=9999-']) {
+					const head = request(api.url).head(`/assets/${id}`).set('Authorization', `Bearer ${api.adminToken}`);
+					const response = await (header === undefined ? head : head.set('Range', header));
+
+					expect(response.statusCode).toBe(200);
+					expect(response.headers['content-length']).toBe(imageFile.filesize);
+					expect(response.headers['content-range']).toBeUndefined();
+				}
+			});
+
 			test('REST refuses a caller without read access before measuring the range', async ({ api }) => {
 				const id = await uploadImage(api, storage);
 

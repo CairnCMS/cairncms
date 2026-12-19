@@ -139,7 +139,17 @@ describe('GET/HEAD /assets/:pk (GHSA-rv78-qqrq-73m5)', () => {
 
 			expect(res.status).toBe(200);
 			expect(getAssetSpy).not.toHaveBeenCalled();
-			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything(), undefined);
+			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything());
+		});
+
+		it.each(['bytes=1-4', 'bytes=0-0', 'bytes=9999-'])('ignores Range: %s', async (header) => {
+			const res = await request(buildApp()).head(`/assets/${VALID_UUID}`).set('Range', header);
+
+			expect(res.status).toBe(200);
+			expect(res.headers['content-length']).toBe('1024');
+			expect(res.headers['content-range']).toBeUndefined();
+			expect(statAssetSpy.mock.calls[0]).toHaveLength(2);
+			expect(getAssetSpy).not.toHaveBeenCalled();
 		});
 
 		it('omits Content-Length when statAsset returns stat: null (uncached transform)', async () => {
@@ -181,7 +191,7 @@ describe('GET/HEAD /assets/:pk (GHSA-rv78-qqrq-73m5)', () => {
 
 			await request(app).head(`/assets/${VALID_UUID}?format=auto&width=100`).set('Accept', 'image/avif');
 
-			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expectedSet, undefined);
+			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expectedSet);
 		});
 
 		it('passes the identical TransformationSet to getAsset on GET', async () => {
