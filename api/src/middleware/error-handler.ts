@@ -5,6 +5,7 @@ import { isPlainObject } from 'lodash-es';
 import getDatabase from '../database/index.js';
 import emitter from '../emitter.js';
 import env from '../env.js';
+import { RangeNotSatisfiableException } from '../exceptions/range-not-satisfiable.js';
 import { collectRequestSecrets } from '../utils/collect-request-secrets.js';
 import { logRedactedError } from '../utils/error-log.js';
 import { snapshotError, toPlainData } from '../utils/error-snapshot.js';
@@ -17,6 +18,7 @@ const FALLBACK_BODY = {
 type PreparedResponse = {
 	status: number;
 	allow: string | undefined;
+	contentRange: string | undefined;
 	payloadErrors: unknown[];
 	sensitiveValues: Set<string>;
 };
@@ -36,6 +38,7 @@ function prepareResponse(err: unknown, req: Request): PreparedResponse {
 		snapshot: snapshotError(rawError),
 		isBase: rawError instanceof BaseException,
 		isMethodNotAllowed: rawError instanceof MethodNotAllowedException,
+		isRangeNotSatisfiable: rawError instanceof RangeNotSatisfiableException,
 	}));
 
 	const sensitiveValues = collectRequestSecrets(req);
@@ -61,8 +64,9 @@ function prepareResponse(err: unknown, req: Request): PreparedResponse {
 
 	let payloadErrors: unknown[] = [];
 	let allow: string | undefined;
+	let contentRange: string | undefined;
 
-	for (const { snapshot, isBase, isMethodNotAllowed } of classified) {
+	for (const { snapshot, isBase, isMethodNotAllowed, isRangeNotSatisfiable } of classified) {
 		if (isDevelopment) {
 			snapshot['extensions'] = { ...extensionsOf(snapshot), stack: snapshot['stack'] };
 		}
@@ -80,6 +84,12 @@ function prepareResponse(err: unknown, req: Request): PreparedResponse {
 			if (isMethodNotAllowed) {
 				allow = (extensionsOf(snapshot)['allow'] as string[]).join(', ');
 			}
+
+			const size = extensionsOf(snapshot)['size'];
+
+			if (isRangeNotSatisfiable && Number.isSafeInteger(size) && (size as number) >= 0) {
+				contentRange = `bytes */${size}`;
+			}
 		} else {
 			status = 500;
 
@@ -89,12 +99,13 @@ function prepareResponse(err: unknown, req: Request): PreparedResponse {
 		}
 	}
 
-	return { status, allow, payloadErrors, sensitiveValues };
+	return { status, allow, contentRange: status === 416 ? contentRange : undefined, payloadErrors, sensitiveValues };
 }
 
 function sendFallback(res: Response): void {
 	if (!res.headersSent) {
 		res.removeHeader('Allow');
+		res.removeHeader('Content-Range');
 		res.status(500);
 		res.json(FALLBACK_BODY);
 	}
@@ -126,6 +137,10 @@ const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
 
 	if (prepared.allow !== undefined) {
 		res.header('Allow', prepared.allow);
+	}
+
+	if (prepared.contentRange !== undefined) {
+		res.header('Content-Range', prepared.contentRange);
 	}
 
 	// getDatabase() runs inside the promise so a synchronous context failure rejects into the

@@ -32,6 +32,32 @@ type ResolvedAsset = {
 	transformedExists: boolean;
 };
 
+type ByteRange = { start: number; end: number };
+
+/**
+ * The inclusive byte range a request asks for, within a stored file of `size` bytes. An empty file gets no range,
+ * because no `Content-Range` can describe zero bytes.
+ */
+function rangeWithin(range: Range, size: number): ByteRange | undefined {
+	if (size === 0) return undefined;
+
+	const { start, end } = range;
+	const lastByte = size - 1;
+
+	if (end !== undefined && end < 0) throw new RangeNotSatisfiableException(range, size);
+
+	if (start === undefined) {
+		if (end === undefined || end === 0) throw new RangeNotSatisfiableException(range, size);
+		return { start: Math.max(size - end, 0), end: lastByte };
+	}
+
+	const first = Math.max(start, 0);
+
+	if (first > lastByte || (end !== undefined && end < first)) throw new RangeNotSatisfiableException(range, size);
+
+	return { start: first, end: Math.min(end ?? lastByte, lastByte) };
+}
+
 let activeTransforms = 0;
 
 export class AssetsService {
@@ -52,9 +78,10 @@ export class AssetsService {
 	): Promise<{ file: any; stat: Stat | null }> {
 		const { file, storageLocation, sourceFilename, transformedFilename, transformedExists } = await this._resolveAsset(
 			id,
-			transformation,
-			range
+			transformation
 		);
+
+		if (range) rangeWithin(range, (await storageLocation.stat(sourceFilename)).size);
 
 		if (transformedFilename) {
 			if (transformedExists) {
@@ -71,123 +98,128 @@ export class AssetsService {
 		id: string,
 		transformation: TransformationSet,
 		range?: Range
-	): Promise<{ stream: Readable; file: any; stat: Stat }> {
+	): Promise<{ stream: Readable; file: any; stat: Stat; range: ByteRange | undefined }> {
 		const { file, storageLocation, sourceFilename, transforms, transformedFilename, transformedExists } =
-			await this._resolveAsset(id, transformation, range);
+			await this._resolveAsset(id, transformation);
 
-		if (transformedFilename) {
-			if (transformedExists) {
-				const stat = await storageLocation.stat(transformedFilename);
+		if (!transformedFilename) {
+			const stat = await storageLocation.stat(sourceFilename);
+			const applied = range ? rangeWithin(range, stat.size) : undefined;
 
-				return {
-					stream: await storageLocation.read(transformedFilename, range),
-					file,
-					stat,
-				};
-			}
+			return { stream: await storageLocation.read(sourceFilename, applied), file, stat, range: applied };
+		}
 
-			// Dimension precheck must precede the read stream; sharp's own limitInputPixels fires too late.
-			const { width, height } = file;
+		const applied = range ? rangeWithin(range, (await storageLocation.stat(sourceFilename)).size) : undefined;
+
+		if (transformedExists) {
+			const stat = await storageLocation.stat(transformedFilename);
+
+			return {
+				stream: await storageLocation.read(transformedFilename, applied),
+				file,
+				stat,
+				range: applied,
+			};
+		}
+
+		// Dimension precheck must precede the read stream; sharp's own limitInputPixels fires too late.
+		const { width, height } = file;
+
+		if (
+			!width ||
+			!height ||
+			width > env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'] ||
+			height > env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION']
+		) {
+			throw new IllegalAssetTransformation(
+				`Image is too large to be transformed, or image size couldn't be determined.`
+			);
+		}
+
+		if (activeTransforms >= env['ASSETS_TRANSFORM_MAX_CONCURRENT']) {
+			throw new ServiceUnavailableException('Server too busy', {
+				service: 'files',
+			});
+		}
+
+		activeTransforms++;
+
+		try {
+			const options: SharpOptions = {
+				limitInputPixels: Math.pow(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'], 2),
+				sequentialRead: true,
+				failOn: env['ASSETS_INVALID_IMAGE_SENSITIVITY_LEVEL'],
+			};
+
+			const configure = (transformer: Sharp): Sharp => {
+				transformer.timeout({
+					seconds: clamp(Math.round(getMilliseconds(env['ASSETS_TRANSFORM_TIMEOUT'], 0) / 1000), 1, 3600),
+				});
+
+				if (transforms.find((transform) => transform[0] === 'rotate') === undefined) transformer.rotate();
+
+				transforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
+				return transformer;
+			};
+
+			// Transformation arguments are validated before the source is opened.
+			configure(sharp(options));
+
+			const readStream = await storageLocation.read(sourceFilename, applied);
+
+			readStream.on('error', (e: Error) => {
+				logger.error(e, `Couldn't transform file ${file.id}`);
+			});
+
+			const chunks: Uint8Array[] = [];
+
+			for await (const chunk of readStream) chunks.push(chunk);
+
+			const source = Buffer.concat(chunks);
+			const maxDimension = Number(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION']);
+
+			// Reading metadata decodes no pixels. With the pixel limit, an oversized source fails before the size check.
+			const { autoOrient } = await sharp(source, { ...options, limitInputPixels: false }).metadata();
 
 			if (
-				!width ||
-				!height ||
-				width > env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'] ||
-				height > env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION']
+				!autoOrient?.width ||
+				!autoOrient?.height ||
+				autoOrient.width > maxDimension ||
+				autoOrient.height > maxDimension
 			) {
 				throw new IllegalAssetTransformation(
 					`Image is too large to be transformed, or image size couldn't be determined.`
 				);
 			}
 
-			if (activeTransforms >= env['ASSETS_TRANSFORM_MAX_CONCURRENT']) {
-				throw new ServiceUnavailableException('Server too busy', {
-					service: 'files',
-				});
+			const outputSize = TransformationUtils.getOutputSizeBound(transforms, autoOrient);
+
+			if (outputSize && (outputSize.width > maxDimension || outputSize.height > maxDimension)) {
+				throw new IllegalAssetTransformation(`Transformed image would exceed the maximum dimension.`);
 			}
 
-			activeTransforms++;
+			const output = await configure(sharp(source, options)).toBuffer();
 
-			try {
-				const options: SharpOptions = {
-					limitInputPixels: Math.pow(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'], 2),
-					sequentialRead: true,
-					failOn: env['ASSETS_INVALID_IMAGE_SENSITIVITY_LEVEL'],
-				};
-
-				const configure = (transformer: Sharp): Sharp => {
-					transformer.timeout({
-						seconds: clamp(Math.round(getMilliseconds(env['ASSETS_TRANSFORM_TIMEOUT'], 0) / 1000), 1, 3600),
-					});
-
-					if (transforms.find((transform) => transform[0] === 'rotate') === undefined) transformer.rotate();
-
-					transforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
-					return transformer;
-				};
-
-				// Transformation arguments are validated before the source is opened.
-				configure(sharp(options));
-
-				const readStream = await storageLocation.read(sourceFilename, range);
-
-				readStream.on('error', (e: Error) => {
-					logger.error(e, `Couldn't transform file ${file.id}`);
-				});
-
-				const chunks: Uint8Array[] = [];
-
-				for await (const chunk of readStream) chunks.push(chunk);
-
-				const source = Buffer.concat(chunks);
-				const maxDimension = Number(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION']);
-
-				// Reading metadata decodes no pixels. With the pixel limit, an oversized source fails before the size check.
-				const { autoOrient } = await sharp(source, { ...options, limitInputPixels: false }).metadata();
-
-				if (
-					!autoOrient?.width ||
-					!autoOrient?.height ||
-					autoOrient.width > maxDimension ||
-					autoOrient.height > maxDimension
-				) {
-					throw new IllegalAssetTransformation(
-						`Image is too large to be transformed, or image size couldn't be determined.`
-					);
-				}
-
-				const outputSize = TransformationUtils.getOutputSizeBound(transforms, autoOrient);
-
-				if (outputSize && (outputSize.width > maxDimension || outputSize.height > maxDimension)) {
-					throw new IllegalAssetTransformation(`Transformed image would exceed the maximum dimension.`);
-				}
-
-				const output = await configure(sharp(source, options)).toBuffer();
-
-				await storageLocation.write(
-					transformedFilename,
-					Readable.from(output, { objectMode: false }),
-					file.type ?? undefined
-				);
-			} finally {
-				activeTransforms--;
-			}
-
-			const stat = await storageLocation.stat(transformedFilename);
-
-			return {
-				stream: await storageLocation.read(transformedFilename, range),
-				stat,
-				file,
-			};
+			await storageLocation.write(
+				transformedFilename,
+				Readable.from(output, { objectMode: false }),
+				file.type ?? undefined
+			);
+		} finally {
+			activeTransforms--;
 		}
 
-		const stat = await storageLocation.stat(sourceFilename);
-		const readStream = await storageLocation.read(sourceFilename, range);
-		return { stream: readStream, file, stat };
+		const stat = await storageLocation.stat(transformedFilename);
+
+		return {
+			stream: await storageLocation.read(transformedFilename, applied),
+			stat,
+			file,
+			range: applied,
+		};
 	}
 
-	private async _resolveAsset(id: string, transformation: TransformationSet, range?: Range): Promise<ResolvedAsset> {
+	private async _resolveAsset(id: string, transformation: TransformationSet): Promise<ResolvedAsset> {
 		const storage = await getStorage();
 
 		const publicSettings = await this.knex
@@ -214,40 +246,6 @@ export class AssetsService {
 		const exists = await storageLocation.exists(file.filename_disk);
 
 		if (!exists) throw new ForbiddenException();
-
-		if (range) {
-			const missingRangeLimits = range.start === undefined && range.end === undefined;
-			const endBeforeStart = range.start !== undefined && range.end !== undefined && range.end <= range.start;
-			const startOverflow = range.start !== undefined && range.start >= file.filesize;
-			const endUnderflow = range.end !== undefined && range.end <= 0;
-
-			if (missingRangeLimits || endBeforeStart || startOverflow || endUnderflow) {
-				throw new RangeNotSatisfiableException(range);
-			}
-
-			const lastByte = file.filesize - 1;
-
-			if (range.end) {
-				if (range.start === undefined) {
-					range.start = file.filesize - range.end;
-					range.end = lastByte;
-				}
-
-				if (range.end >= file.filesize) {
-					range.end = lastByte;
-				}
-			}
-
-			if (range.start) {
-				if (range.end === undefined) {
-					range.end = lastByte;
-				}
-
-				if (range.start < 0) {
-					range.start = 0;
-				}
-			}
-		}
 
 		const type = file.type;
 		const transforms = TransformationUtils.resolvePreset(transformation, file);

@@ -558,3 +558,51 @@ describe('GET /assets/:pk Kanban card size', () => {
 		});
 	});
 });
+
+describe('GET /assets/:pk byte ranges', () => {
+	beforeEach(() => {
+		savedSettings.row = { storage_asset_presets: [], storage_asset_transform: 'all' };
+		getAssetSpy.mockReset();
+	});
+
+	afterEach(() => {
+		savedSettings.row = undefined;
+		vi.clearAllMocks();
+	});
+
+	it('reports a range that ends at the first byte', async () => {
+		getAssetSpy.mockResolvedValue({
+			stream: Readable.from(Buffer.from('0')),
+			file: fakeFile(),
+			stat: { size: 10 },
+			range: { start: 0, end: 0 },
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=0-0');
+
+		expect(res.status).toBe(206);
+		expect(res.headers['content-range']).toBe('bytes 0-0/10');
+		expect(res.headers['content-length']).toBe('1');
+	});
+
+	it('serves the whole file when the service applies no range', async () => {
+		getAssetSpy.mockResolvedValue({ stream: Readable.from(Buffer.alloc(0)), file: fakeFile(), stat: { size: 0 } });
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=-1');
+
+		expect(res.status).toBe(200);
+		expect(res.headers['content-range']).toBeUndefined();
+		expect(res.headers['content-length']).toBe('0');
+	});
+
+	it.each([
+		['an unknown unit that ends in bytes', 'kilobytes=0-0', undefined],
+		['the bytes unit in any letter case', 'ByTeS=0-0', { start: 0, end: 0 }],
+	])('parses %s', async (_label, header, range) => {
+		getAssetSpy.mockResolvedValue({ stream: Readable.from(Buffer.from('0')), file: fakeFile(), stat: { size: 1 } });
+
+		await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', header);
+
+		expect(getAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything(), range);
+	});
+});

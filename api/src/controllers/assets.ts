@@ -175,7 +175,7 @@ router.get(
 		let range: Range | undefined = undefined;
 
 		if (req.headers.range) {
-			const rangeParts = /bytes=([0-9]*)-([0-9]*)/.exec(req.headers.range);
+			const rangeParts = /^bytes=([0-9]*)-([0-9]*)/i.exec(req.headers.range);
 
 			if (rangeParts && rangeParts.length > 1) {
 				range = {
@@ -225,7 +225,12 @@ router.get(
 			return res.end();
 		}
 
-		const { stream, file, stat } = await service.getAsset(id, { transformationParams, acceptFormat }, range);
+		const {
+			stream,
+			file,
+			stat,
+			range: applied,
+		} = await service.getAsset(id, { transformationParams, acceptFormat }, range);
 
 		try {
 			const filename = req.params['filename'] ?? file.filename_download;
@@ -242,10 +247,10 @@ router.get(
 				res.setHeader('Last-Modified', lastModifiedDate.toUTCString());
 			}
 
-			if (range) {
-				res.setHeader('Content-Range', `bytes ${range.start}-${range.end || stat.size - 1}/${stat.size}`);
+			if (applied) {
+				res.setHeader('Content-Range', `bytes ${applied.start}-${applied.end}/${stat.size}`);
 				res.status(206);
-				res.setHeader('Content-Length', (range.end ? range.end + 1 : stat.size) - (range.start || 0));
+				res.setHeader('Content-Length', applied.end - applied.start + 1);
 			} else {
 				res.setHeader('Content-Length', stat.size);
 			}
