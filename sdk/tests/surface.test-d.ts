@@ -43,13 +43,13 @@ describe('public export surface', () => {
 
 	it('does NOT export helpers for unsupported collections at type-check time', () => {
 		// @ts-expect-error -- readContentVersions is not part of the supported SDK surface.
-		void sdk.readContentVersions;
+		assertType(sdk.readContentVersions);
 		// @ts-expect-error -- createContentVersion is not part of the supported SDK surface.
-		void sdk.createContentVersion;
+		assertType(sdk.createContentVersion);
 		// @ts-expect-error -- readExtensions is not part of the supported SDK surface.
-		void sdk.readExtensions;
+		assertType(sdk.readExtensions);
 		// @ts-expect-error -- updateExtension is not part of the supported SDK surface.
-		void sdk.updateExtension;
+		assertType(sdk.updateExtension);
 	});
 
 	it('does NOT export unsupported symbols at runtime', () => {
