@@ -169,7 +169,7 @@ describe('/files in an S3 location whose endpoint has a path', () => {
 
 		expect(read.statusCode).toBe(403);
 
-		const refused = await replace(api, intruder, file.id);
+		const refused = await replace(api, intruder, file.id).set('Connection', 'keep-alive');
 
 		expect(refused.statusCode).toBe(403);
 		expect(await storedKeys(storage, file.id)).toEqual([key]);

@@ -193,7 +193,7 @@ describe('/files in an S3 location with a root', () => {
 
 		expect(await storedKeys(storage, file.id)).toEqual([key]);
 
-		const refused = await replace(api, intruder, file.id);
+		const refused = await replace(api, intruder, file.id).set('Connection', 'keep-alive');
 
 		expect(refused.statusCode).toBe(403);
 		expect(await storedKeys(storage, file.id)).toEqual([key]);

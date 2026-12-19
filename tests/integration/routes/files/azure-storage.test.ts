@@ -192,7 +192,7 @@ describe('/files in an Azure location with a root', () => {
 
 		expect(read.statusCode).toBe(403);
 
-		const refused = await replace(api, intruder, file.id);
+		const refused = await replace(api, intruder, file.id).set('Connection', 'keep-alive');
 
 		expect(refused.statusCode).toBe(403);
 		expect(await storedNames(azureStorage, file.id)).toEqual([name]);
