@@ -8,7 +8,7 @@ export class RangeNotSatisfiableException extends BaseException<Record<string, u
 	 */
 	constructor(range?: Range, size?: number) {
 		const rangeString =
-			range && (range?.start !== undefined || range?.end !== undefined)
+			range && (range.start !== undefined || range.end !== undefined)
 				? `"${range.start ?? ''}-${range.end ?? ''}" `
 				: '';
 

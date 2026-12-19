@@ -33,8 +33,6 @@ export function useCollection(collectionKey: string | Ref<string | null>): Usabl
 	});
 
 	const defaults = computed(() => {
-		if (!fields.value) return {};
-
 		const defaults: Record<string, any> = {};
 
 		for (const field of fields.value) {
@@ -54,7 +52,7 @@ export function useCollection(collectionKey: string | Ref<string | null>): Usabl
 	});
 
 	const userCreatedField = computed(() => {
-		return fields.value?.find((field) => (field.meta?.special || []).includes('user_created')) || null;
+		return fields.value.find((field) => (field.meta?.special || []).includes('user_created')) || null;
 	});
 
 	const sortField = computed(() => {

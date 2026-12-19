@@ -42,10 +42,10 @@ export type RawCollection = {
 	meta?: Partial<CollectionMeta> | null;
 };
 
-function withDefaultSorts(metas: FieldMeta[]): FieldMeta[] {
+function withDefaultSorts(metas: Partial<FieldMeta>[]): Partial<FieldMeta>[] {
 	const groups = new Map<string | null, { taken: Set<number>; next: number }>();
 
-	const groupOf = (meta: FieldMeta) => {
+	const groupOf = (meta: Partial<FieldMeta>) => {
 		const key = meta.group ?? null;
 		const group = groups.get(key) ?? { taken: new Set<number>(), next: 1 };
 		groups.set(key, group);
@@ -90,6 +90,7 @@ export class CollectionsService {
 
 	private assertFieldTypesSupported(payload: RawCollection): void {
 		for (const field of payload.fields ?? []) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Request bodies can omit a field's type.
 			if (field.type && ALIAS_TYPES.includes(field.type) === false) assertFieldTypeIsSupported(field);
 		}
 	}
@@ -109,8 +110,7 @@ export class CollectionsService {
 
 		try {
 			const existingCollections: string[] = [
-				...((await this.knex.select('collection').from('directus_collections'))?.map(({ collection }) => collection) ??
-					[]),
+				...(await this.knex.select('collection').from('directus_collections')).map(({ collection }) => collection),
 				...Object.keys(this.schema.collections),
 			];
 
@@ -165,6 +165,7 @@ export class CollectionsService {
 
 					await trx.schema.createTable(payload.collection, (table) => {
 						for (const field of payload.fields!) {
+							// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Request bodies can omit a field's type.
 							if (field.type && ALIAS_TYPES.includes(field.type) === false) {
 								fieldsService.addColumnToTable(table, field);
 							}
@@ -178,7 +179,7 @@ export class CollectionsService {
 					});
 
 					const fieldPayloads = withDefaultSorts(
-						payload.fields!.filter((field) => field.meta).map((field) => field.meta) as FieldMeta[]
+						payload.fields!.filter((field) => field.meta).map((field) => field.meta) as Partial<FieldMeta>[]
 					);
 
 					await fieldItemsService.createMany(fieldPayloads, {

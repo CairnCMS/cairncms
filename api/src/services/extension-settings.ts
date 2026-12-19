@@ -212,7 +212,7 @@ export class ExtensionSettingsService {
 	}
 
 	private requireAppAccess(): void {
-		if (!this.accountability?.user || this.accountability?.app !== true) throw new ForbiddenException();
+		if (!this.accountability?.user || this.accountability.app !== true) throw new ForbiddenException();
 	}
 
 	private validateScope(scope: SettingsScope, scopeKey: string): void {

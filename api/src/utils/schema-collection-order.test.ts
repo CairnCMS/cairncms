@@ -10,7 +10,7 @@ function definition(collection: string, group: string | null): Collection {
 	return {
 		collection,
 		meta: { collection, group } as CollectionMeta,
-		schema: { name: collection } as Collection['schema'],
+		schema: { name: collection } as NonNullable<Collection['schema']>,
 	};
 }
 

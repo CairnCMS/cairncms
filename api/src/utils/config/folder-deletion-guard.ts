@@ -10,7 +10,9 @@ export async function readFieldFolderReferences(database: Knex): Promise<unknown
 	const fields = await database
 		.select('interface', 'options', 'conditions')
 		.from('directus_fields')
-		.where((query) => query.whereNotNull('options').orWhereNotNull('conditions'));
+		.where((query) => {
+			query.whereNotNull('options').orWhereNotNull('conditions');
+		});
 
 	const references: unknown[] = [];
 

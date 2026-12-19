@@ -215,7 +215,10 @@ export async function initializeDatabase({ runtime, id, env, database, bootstrap
 					try {
 						process.kill(owner.pid, 0);
 					} catch (error) {
-						if (error.code === 'ESRCH') throw new Error('Pristine template creator exited before publication');
+						if (error.code === 'ESRCH') {
+							throw new Error('Pristine template creator exited before publication', { cause: error });
+						}
+
 						throw error;
 					}
 				} catch (error) {

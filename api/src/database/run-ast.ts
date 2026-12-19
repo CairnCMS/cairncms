@@ -4,7 +4,7 @@ import type { Knex } from 'knex';
 import { clone, cloneDeep, isNil, merge, pick, uniq } from 'lodash-es';
 import { getHelpers } from '../database/helpers/index.js';
 import env from '../env.js';
-import { PayloadService } from '../services/payload.js';
+import { NO_QUERY_ALIASES, PayloadService } from '../services/payload.js';
 import type { AST, FieldNode, FunctionFieldNode, M2ONode, NestedCollectionNode } from '../types/ast.js';
 import { applyFunctionToColumnName } from '../utils/apply-function-to-column-name.js';
 import type { ColumnSortRecord } from '../utils/apply-query.js';
@@ -37,7 +37,7 @@ type RunASTOptions = {
 	 */
 	stripNonRequested?: boolean;
 
-	accountability?: Accountability | null;
+	accountability: Accountability | null;
 };
 
 /**
@@ -46,11 +46,16 @@ type RunASTOptions = {
 export default async function runAST(
 	originalAST: AST | NestedCollectionNode,
 	schema: SchemaOverview,
-	options?: RunASTOptions
+	options: RunASTOptions
 ): Promise<null | Item | Item[]> {
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Callers outside the type system must not run a query without accountability.
+	if (options?.accountability === undefined) {
+		throw new Error('runAST requires explicit accountability; pass null for trusted/system callers');
+	}
+
 	const ast = cloneDeep(originalAST);
 
-	const knex = options?.knex || getDatabase();
+	const knex = options.knex || getDatabase();
 
 	if (ast.type === 'a2o') {
 		const results: { [collection: string]: null | Item | Item[] } = {};
@@ -61,7 +66,7 @@ export default async function runAST(
 
 		return results;
 	} else {
-		return await run(ast.name, ast.children, options?.query || ast.query);
+		return await run(ast.name, ast.children, options.query || ast.query);
 	}
 
 	async function run(
@@ -78,23 +83,26 @@ export default async function runAST(
 		);
 
 		// The actual knex query builder instance. This is a promise that resolves with the raw items from the db
-		const dbQuery = await getDBQuery(schema, knex, collection, fieldNodes, query, options?.accountability ?? null);
+		const dbQuery = await getDBQuery(schema, knex, collection, fieldNodes, query, options.accountability);
 
 		const rawItems: Item | Item[] = await dbQuery;
 
-		if (!rawItems) return null;
-
 		// Run the items through the special transforms
 		const payloadService = new PayloadService(collection, { knex, schema });
-		let items: null | Item | Item[] = await payloadService.processValues('read', rawItems, query.alias ?? undefined);
 
-		if (!items || (Array.isArray(items) && items.length === 0)) return items;
+		let items: null | Item | Item[] = await payloadService.processValues(
+			'read',
+			rawItems,
+			query.alias ?? NO_QUERY_ALIASES
+		);
+
+		if (Array.isArray(items) && items.length === 0) return items;
 
 		// Apply the `_in` filters to the nested collection batches
 		const nestedNodes = applyParentFilters(schema, nestedCollectionNodes, items);
 
 		for (const nestedNode of nestedNodes) {
-			let nestedItems: Item[] | null = [];
+			let nestedItems: Item[] | null;
 
 			if (nestedNode.type === 'o2m') {
 				let hasMore = true;
@@ -113,7 +121,7 @@ export default async function runAST(
 					nestedItems = (await runAST(node, schema, {
 						knex,
 						nested: true,
-						accountability: options?.accountability ?? null,
+						accountability: options.accountability,
 					})) as Item[] | null;
 
 					if (nestedItems) {
@@ -134,7 +142,7 @@ export default async function runAST(
 				nestedItems = (await runAST(node, schema, {
 					knex,
 					nested: true,
-					accountability: options?.accountability ?? null,
+					accountability: options.accountability,
 				})) as Item[] | null;
 
 				if (nestedItems) {
@@ -148,7 +156,7 @@ export default async function runAST(
 		// to work (primary / foreign keys) even if they're not explicitly requested. After all fetching
 		// and nesting is done, we parse through the output structure, and filter out all non-requested
 		// fields
-		if (options?.nested !== true && options?.stripNonRequested !== false) {
+		if (options.nested !== true && options.stripNonRequested !== false) {
 			items = removeTemporaryFields(schema, items, originalAST, primaryKeyField);
 		}
 
@@ -178,8 +186,6 @@ async function parseCurrentLevel(
 
 			continue;
 		}
-
-		if (!child.relation) continue;
 
 		if (child.type === 'm2o') {
 			columnsToSelectInternal.push(child.relation.field);
@@ -238,7 +244,7 @@ function getColumnPreprocessor(knex: Knex, schema: SchemaOverview, table: string
 			field = schema.collections[fieldNode.relation.collection]!.fields[fieldNode.relation.field];
 		}
 
-		if (field?.type?.startsWith('geometry')) {
+		if (field?.type.startsWith('geometry')) {
 			return helpers.st.asText(table, field.field);
 		}
 
@@ -256,7 +262,7 @@ async function getDBQuery(
 	table: string,
 	fieldNodes: (FieldNode | FunctionFieldNode)[],
 	query: Query,
-	accountability?: Accountability | null
+	accountability: Accountability | null
 ): Promise<Knex.QueryBuilder> {
 	const preProcess = getColumnPreprocessor(knex, schema, table);
 	const queryCopy = clone(query);
@@ -268,8 +274,7 @@ async function getDBQuery(
 	// Queries with aggregates and groupBy will not have duplicate result
 	if (queryCopy.aggregate || queryCopy.group) {
 		const flatQuery = knex.select(fieldNodes.map(preProcess)).from(table);
-		return await applyQuery(knex, table, flatQuery, queryCopy, schema, { accountability: accountability ?? null })
-			.query;
+		return await applyQuery(knex, table, flatQuery, queryCopy, schema, { accountability }).query;
 	}
 
 	const primaryKey = schema.collections[table]!.primary;
@@ -282,17 +287,15 @@ async function getDBQuery(
 	if (queryCopy.sort) {
 		const sortResult = applySort(knex, schema, dbQuery, queryCopy.sort, table, aliasMap, true);
 
-		if (sortResult) {
-			sortRecords = sortResult.sortRecords;
-			hasMultiRelationalSort = sortResult.hasMultiRelationalSort;
-		}
+		sortRecords = sortResult.sortRecords;
+		hasMultiRelationalSort = sortResult.hasMultiRelationalSort;
 	}
 
 	const { hasMultiRelationalFilter } = applyQuery(knex, table, dbQuery, queryCopy, schema, {
 		aliasMap,
 		isInnerQuery: true,
 		hasMultiRelationalSort,
-		accountability: accountability ?? null,
+		accountability,
 	});
 
 	const needsInnerQuery = hasMultiRelationalSort || hasMultiRelationalFilter;
@@ -371,7 +374,7 @@ async function getDBQuery(
 		.from(table)
 		.innerJoin(knex.raw('??', dbQuery.as('inner')), `${table}.${primaryKey}`, `inner.${primaryKey}`);
 
-	if (sortRecords && needsInnerQuery) {
+	if (sortRecords) {
 		innerQuerySortRecords.map((innerQuerySortRecord) => {
 			wrapperQuery.orderBy(`inner.${innerQuerySortRecord.alias}`, innerQuerySortRecord.order);
 		});
@@ -393,8 +396,6 @@ function applyParentFilters(
 	const parentItems = toArray(parentItem);
 
 	for (const nestedNode of nestedCollectionNodes) {
-		if (!nestedNode.relation) continue;
-
 		if (nestedNode.type === 'm2o') {
 			const foreignField = schema.collections[nestedNode.relation.related_collection!]!.primary;
 			const foreignIds = uniq(parentItems.map((res) => res[nestedNode.relation.field])).filter((id) => !isNil(id));
@@ -425,7 +426,7 @@ function applyParentFilters(
 			const foreignIds = uniq(parentItems.map((res) => res[nestedNode.parentKey])).filter((id) => !isNil(id));
 
 			merge(nestedNode, { query: { filter: { [foreignField]: { _in: foreignIds } } } });
-		} else if (nestedNode.type === 'a2o') {
+		} else {
 			const keysPerCollection: { [collection: string]: (string | number)[] } = {};
 
 			for (const parentItem of parentItems) {
@@ -474,7 +475,6 @@ export function mergeWithParentItems(
 			if (!parentItem[nestedNode.fieldKey]) parentItem[nestedNode.fieldKey] = [] as Item[];
 
 			const itemChildren = nestedItems.filter((nestedItem) => {
-				if (nestedItem === null) return false;
 				if (Array.isArray(nestedItem[nestedNode.relation.field])) return true;
 
 				return (
@@ -526,7 +526,7 @@ export function mergeWithParentItems(
 				}
 			});
 		}
-	} else if (nestedNode.type === 'a2o') {
+	} else {
 		for (const parentItem of parentItems) {
 			if (!nestedNode.relation.meta?.one_collection_field) {
 				parentItem[nestedNode.fieldKey] = null;
@@ -553,7 +553,7 @@ export function mergeWithParentItems(
 
 function removeTemporaryFields(
 	schema: SchemaOverview,
-	rawItem: Item | Item[],
+	rawItem: Item | Item[] | null,
 	ast: AST | NestedCollectionNode,
 	primaryKeyField: string,
 	parentItem?: Item
@@ -571,7 +571,7 @@ function removeTemporaryFields(
 
 			for (const child of ast.children[relatedCollection]!) {
 				if (child.type === 'field' || child.type === 'functionField') {
-					fields[relatedCollection]!.push(child.name);
+					fields[relatedCollection]!.push(child.fieldKey);
 				} else {
 					fields[relatedCollection]!.push(child.fieldKey);
 					nestedCollectionNodes[relatedCollection]!.push(child);
@@ -582,6 +582,7 @@ function removeTemporaryFields(
 		for (const rawItem of rawItems) {
 			const relatedCollection: string = parentItem?.[ast.relation.meta!.one_collection_field!];
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Nested fields come from untyped row data and can be missing.
 			if (rawItem === null || rawItem === undefined) return rawItem;
 
 			let item = rawItem;
@@ -616,10 +617,8 @@ function removeTemporaryFields(
 		}
 
 		// Make sure any requested aggregate fields are included
-		if (ast.query?.aggregate) {
+		if (ast.query.aggregate) {
 			for (const [operation, aggregateFields] of Object.entries(ast.query.aggregate)) {
-				if (!fields) continue;
-
 				if (operation === 'count' && aggregateFields.includes('*')) fields.push('count');
 
 				fields.push(...aggregateFields.map((field) => `${operation}.${field}`));
@@ -627,6 +626,7 @@ function removeTemporaryFields(
 		}
 
 		for (const rawItem of rawItems) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Nested fields come from untyped row data and can be missing.
 			if (rawItem === null || rawItem === undefined) return rawItem;
 
 			let item = rawItem;

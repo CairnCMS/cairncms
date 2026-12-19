@@ -148,7 +148,7 @@ export class UsersService extends ItemsService {
 	/**
 	 * Get basic information of user identified by email
 	 */
-	private async getUserByEmail(email: string): Promise<EmailLookupResult> {
+	private async getUserByEmail(email: string): Promise<EmailLookupResult | undefined> {
 		return await this.knex
 			.from('directus_users')
 			.select(['id', 'role', 'status', 'password', 'email'])

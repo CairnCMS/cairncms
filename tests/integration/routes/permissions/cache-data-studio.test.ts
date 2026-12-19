@@ -160,7 +160,7 @@ describeForVendors(
 		const write = (api: Api, path: string, payload: Record<string, unknown>) =>
 			request(api.url).post(path).set('Authorization', `Bearer ${api.adminToken}`).send(payload);
 
-		async function primeMain(api: Api) {
+		async function expectMissThenHit(api: Api) {
 			await clearCache(api);
 
 			const miss = await studioGet(api, `/items/${mainCollection}`);
@@ -173,11 +173,11 @@ describeForVendors(
 		}
 
 		test('caches a Data Studio read as MISS then HIT', async ({ api }) => {
-			await primeMain(api);
+			await expectMissThenHit(api);
 		});
 
 		test('purges the Data Studio read after a write to the same collection', async ({ api }) => {
-			await primeMain(api);
+			await expectMissThenHit(api);
 
 			const created = await write(api, `/items/${mainCollection}`, { title: 'ds-new' });
 			expect(created.statusCode).toBeLessThan(300);
@@ -200,7 +200,7 @@ describeForVendors(
 		});
 
 		test('keeps a primed read when an ignored collection is written', async ({ api }) => {
-			await primeMain(api);
+			await expectMissThenHit(api);
 
 			const created = await write(api, `/items/${ignoredCollection}`, { title: 'ds-ignored' });
 			expect(created.statusCode).toBeLessThan(300);
@@ -211,7 +211,7 @@ describeForVendors(
 		});
 
 		test('keeps a primed read when last_page is tracked', async ({ api }) => {
-			await primeMain(api);
+			await expectMissThenHit(api);
 
 			const tracked = await request(api.url)
 				.patch('/users/me/track/page')
@@ -226,7 +226,7 @@ describeForVendors(
 		});
 
 		test('purges the read after a manual sort', async ({ api }) => {
-			await primeMain(api);
+			await expectMissThenHit(api);
 
 			const rows = await request(api.url)
 				.get(`/items/${mainCollection}`)

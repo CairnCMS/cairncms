@@ -749,53 +749,57 @@ function redactToken(text: string, token: string): string {
 }
 
 function redactedDeletion(deletion: RenderableDeletion, token: string): RenderableDeletion {
-	if (deletion.kind === 'roles') {
-		return { kind: 'roles', identity: { key: redactToken(deletion.identity.key, token) } };
+	switch (deletion.kind) {
+		case 'roles':
+			return { kind: 'roles', identity: { key: redactToken(deletion.identity.key, token) } };
+
+		case 'permissions': {
+			const { role, collection, action } = deletion.identity;
+
+			return {
+				kind: 'permissions',
+				identity: {
+					role: redactToken(role, token),
+					collection: redactToken(collection, token),
+					action: redactToken(action, token),
+				},
+			};
+		}
+
+		case 'folders':
+			return { kind: 'folders', identity: { key: redactToken(deletion.identity.key, token) } };
+
+		case 'extension-settings': {
+			const { subject, scope, scope_key, key } = deletion.identity;
+
+			return {
+				kind: 'extension-settings',
+				identity: {
+					subject: redactToken(subject, token),
+					scope,
+					scope_key: redactToken(scope_key, token),
+					key: redactToken(key, token),
+				},
+			};
+		}
+
+		case 'translations': {
+			const { language, key } = deletion.identity;
+
+			return {
+				kind: 'translations',
+				identity: { language: redactToken(language, token), key: redactToken(key, token) },
+			};
+		}
+
+		case 'schema':
+			return { kind: 'schema', identity: { collection: redactToken(deletion.identity.collection, token) } };
+
+		default: {
+			const unhandled: never = deletion;
+			throw new Error(`Unhandled config kind: ${JSON.stringify(unhandled)}`);
+		}
 	}
-
-	if (deletion.kind === 'permissions') {
-		const { role, collection, action } = deletion.identity;
-
-		return {
-			kind: 'permissions',
-			identity: {
-				role: redactToken(role, token),
-				collection: redactToken(collection, token),
-				action: redactToken(action, token),
-			},
-		};
-	}
-
-	if (deletion.kind === 'folders') {
-		return { kind: 'folders', identity: { key: redactToken(deletion.identity.key, token) } };
-	}
-
-	if (deletion.kind === 'extension-settings') {
-		const { subject, scope, scope_key, key } = deletion.identity;
-
-		return {
-			kind: 'extension-settings',
-			identity: {
-				subject: redactToken(subject, token),
-				scope,
-				scope_key: redactToken(scope_key, token),
-				key: redactToken(key, token),
-			},
-		};
-	}
-
-	if (deletion.kind === 'translations') {
-		const { language, key } = deletion.identity;
-
-		return { kind: 'translations', identity: { language: redactToken(language, token), key: redactToken(key, token) } };
-	}
-
-	if (deletion.kind === 'schema') {
-		return { kind: 'schema', identity: { collection: redactToken(deletion.identity.collection, token) } };
-	}
-
-	const unhandled: never = deletion;
-	throw new Error(`Unhandled config kind: ${JSON.stringify(unhandled)}`);
 }
 
 function sanitize(text: string, token: string): string {

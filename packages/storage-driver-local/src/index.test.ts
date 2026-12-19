@@ -179,15 +179,6 @@ describe('#stat', () => {
 		expect(driver['fullPath']).toHaveBeenCalledWith(sample.path.input);
 		expect(stat).toHaveBeenCalledWith(sample.path.inputFull);
 	});
-
-	test(`Throws error if stat does not return info`, async () => {
-		try {
-			await driver.stat(sample.path.input);
-		} catch (err: any) {
-			expect(err).toBeInstanceOf(Error);
-			expect(err.message).toBe(`File "${sample.path.input}" doesn't exist.`);
-		}
-	});
 });
 
 describe('#exists', () => {

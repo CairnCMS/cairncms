@@ -79,7 +79,7 @@ export class UtilsService {
 			.from(collection)
 			.havingRaw('count(??) > 1', [sortField]);
 
-		if (duplicates?.length > 0) {
+		if (duplicates.length > 0) {
 			const ids = await this.knex.select(primaryKeyField).from(collection).orderBy(sortField);
 
 			// This might not scale that well, but I don't really know how to accurately set all rows

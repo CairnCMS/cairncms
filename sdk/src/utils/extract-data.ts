@@ -18,6 +18,7 @@ export async function extractData(response: unknown, envelope = false) {
 
 		if (type?.startsWith('text/html') || type?.startsWith('text/plain')) {
 			const result = await response.text();
+			// eslint-disable-next-line @typescript-eslint/only-throw-error -- request() passes the response text on to callers as errors.
 			if (!response.ok) throw result;
 			return result;
 		}

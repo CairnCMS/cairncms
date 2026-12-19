@@ -204,7 +204,7 @@ export class AuthenticationService {
 			tokenPayload,
 			{
 				status: 'pending',
-				user: user?.id,
+				user: user.id,
 				provider: providerName,
 				type: 'login',
 			},

@@ -89,7 +89,7 @@ describe('/assets', () => {
 				expect(response.statusCode).toBe(200);
 				expect(response.headers['content-type']).toBe(imageFile.type);
 				expect(response.headers['content-length']).toBe(imageFile.filesize);
-				expect(Buffer.compare(response.body, await readFileSync(imageFilePath))).toBe(0);
+				expect(Buffer.compare(response.body, readFileSync(imageFilePath))).toBe(0);
 			});
 
 			for (const { name, header, start, end } of partialReads) {

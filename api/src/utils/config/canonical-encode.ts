@@ -24,9 +24,10 @@ export type CanonicalToken =
  */
 export function canonicalEncode(value: unknown): CanonicalToken {
 	if (value === null) return ['n'];
-	if (value === undefined) return ['u'];
 
 	switch (typeof value) {
+		case 'undefined':
+			return ['u'];
 		case 'string':
 			return ['s', value];
 		case 'boolean':
@@ -40,6 +41,8 @@ export function canonicalEncode(value: unknown): CanonicalToken {
 			throw new Error('Cannot canonically encode a function.');
 		case 'symbol':
 			throw new Error('Cannot canonically encode a symbol.');
+		case 'object':
+			break;
 	}
 
 	if (Array.isArray(value)) {

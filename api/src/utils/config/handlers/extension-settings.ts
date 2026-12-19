@@ -278,6 +278,7 @@ function residualConfigPlaceholders(documents: ConfigExtensionSettingsAuthored[]
 		}
 
 		for (const [collection, entries] of Object.entries(document.collections ?? {})) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- An own __proto__ collection can be null here, before validation reports it.
 			for (const [key, value] of Object.entries(entries ?? {})) {
 				if (isConfigPlaceholder(value)) note(document.subject, COLLECTION_SCOPE, collection, key);
 			}
@@ -393,7 +394,7 @@ async function readCurrent(
 		if (scope !== undefined) query.whereIn('extension', eligibleSubjects);
 
 		const rows = await query;
-		const collections = context.schema.collections ?? {};
+		const collections = context.schema.collections;
 
 		for (const row of rows) {
 			const subject = row['extension'] as string;
@@ -976,8 +977,8 @@ export const extensionSettingsDescriptor: Omit<
 				);
 			}
 
-			const globalMap = (record['global'] as Record<string, ExtensionSettingLeaf>) ?? {};
-			const collectionsMap = (record['collections'] as Record<string, Record<string, ExtensionSettingLeaf>>) ?? {};
+			const globalMap = (record['global'] as Record<string, ExtensionSettingLeaf> | undefined) ?? {};
+			const collectionsMap = (record['collections'] as Record<string, unknown> | undefined) ?? {};
 
 			const collections: Record<string, Record<string, ExtensionSettingLeaf>> = {};
 
@@ -991,7 +992,7 @@ export const extensionSettingsDescriptor: Omit<
 					);
 				}
 
-				ownSet(collections, collection, interpolateLeafMap(entries, subject));
+				ownSet(collections, collection, interpolateLeafMap(entries as Record<string, ExtensionSettingLeaf>, subject));
 			}
 
 			return {
@@ -1017,6 +1018,7 @@ export const extensionSettingsDescriptor: Omit<
 			}
 
 			for (const [collection, entries] of Object.entries(document.collections ?? {})) {
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- An own __proto__ collection can be null here, before validation reports it.
 				for (const [key, value] of Object.entries(entries ?? {})) {
 					records.push({ subject: document.subject, scope: COLLECTION_SCOPE, scope_key: collection, key, value });
 				}

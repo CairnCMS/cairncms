@@ -358,41 +358,41 @@ describe('settings singleton has no create or delete', () => {
 });
 
 describe('settings field validation through the shared record schema', () => {
-	function rejects(record: Record<string, unknown>): void {
+	function expectRejected(record: Record<string, unknown>): void {
 		expect(validateConfigRecord('settings', record).length).toBeGreaterThan(0);
 	}
 
-	function accepts(record: Record<string, unknown>): void {
+	function expectAccepted(record: Record<string, unknown>): void {
 		expect(validateConfigRecord('settings', record)).toEqual([]);
 	}
 
 	it('accepts a non-negative integer or null for auth_login_attempts', () => {
-		accepts({ auth_login_attempts: 5 });
-		accepts({ auth_login_attempts: null });
+		expectAccepted({ auth_login_attempts: 5 });
+		expectAccepted({ auth_login_attempts: null });
 	});
 
 	it('rejects a negative or non-integer auth_login_attempts', () => {
-		rejects({ auth_login_attempts: -1 });
-		rejects({ auth_login_attempts: 1.5 });
+		expectRejected({ auth_login_attempts: -1 });
+		expectRejected({ auth_login_attempts: 1.5 });
 	});
 
 	const STRUCTURED_ARRAY_FIELDS = ['module_bar', 'storage_asset_presets', 'basemaps', 'custom_aspect_ratios'] as const;
 
 	it.each(STRUCTURED_ARRAY_FIELDS)('accepts a record array, an empty array, and null for %s', (field) => {
-		accepts({ [field]: [{ key: 'a' }] });
-		accepts({ [field]: [] });
-		accepts({ [field]: null });
+		expectAccepted({ [field]: [{ key: 'a' }] });
+		expectAccepted({ [field]: [] });
+		expectAccepted({ [field]: null });
 	});
 
 	it.each(STRUCTURED_ARRAY_FIELDS)(
 		'rejects a non-array, a null element, a scalar element, and a nested-array element for %s',
 		(field) => {
-			rejects({ [field]: 'not-an-array' });
-			rejects({ [field]: [null] });
-			rejects({ [field]: ['scalar'] });
-			rejects({ [field]: [1] });
-			rejects({ [field]: [true] });
-			rejects({ [field]: [[]] });
+			expectRejected({ [field]: 'not-an-array' });
+			expectRejected({ [field]: [null] });
+			expectRejected({ [field]: ['scalar'] });
+			expectRejected({ [field]: [1] });
+			expectRejected({ [field]: [true] });
+			expectRejected({ [field]: [[]] });
 		}
 	);
 
@@ -428,34 +428,34 @@ describe('settings field validation through the shared record schema', () => {
 	});
 
 	it('rejects null for a non-nullable field and accepts it for a nullable one', () => {
-		rejects({ project_name: null });
-		accepts({ project_descriptor: null });
+		expectRejected({ project_name: null });
+		expectAccepted({ project_descriptor: null });
 	});
 
 	it('enforces the storage_asset_transform enum and rejects an empty string for it', () => {
-		accepts({ storage_asset_transform: 'presets' });
-		accepts({ storage_asset_transform: null });
-		rejects({ storage_asset_transform: 'bogus' });
-		rejects({ storage_asset_transform: '' });
+		expectAccepted({ storage_asset_transform: 'presets' });
+		expectAccepted({ storage_asset_transform: null });
+		expectRejected({ storage_asset_transform: 'bogus' });
+		expectRejected({ storage_asset_transform: '' });
 	});
 
 	it('accepts an empty string for a free-text field', () => {
-		accepts({ custom_css: '' });
+		expectAccepted({ custom_css: '' });
 	});
 
 	it('rejects a project_name longer than the stored column', () => {
-		rejects({ project_name: 'x'.repeat(101) });
+		expectRejected({ project_name: 'x'.repeat(101) });
 	});
 
 	it('rejects an unknown top-level field', () => {
-		rejects({ unknown_setting: true });
+		expectRejected({ unknown_setting: true });
 	});
 
 	it('accepts a boolean for storage_asset_public_transforms and rejects null or a string', () => {
-		accepts({ storage_asset_public_transforms: true });
-		accepts({ storage_asset_public_transforms: false });
-		rejects({ storage_asset_public_transforms: null });
-		rejects({ storage_asset_public_transforms: 'true' });
+		expectAccepted({ storage_asset_public_transforms: true });
+		expectAccepted({ storage_asset_public_transforms: false });
+		expectRejected({ storage_asset_public_transforms: null });
+		expectRejected({ storage_asset_public_transforms: 'true' });
 	});
 
 	it('refuses storage_asset_public_transforms below manifest version 4 and requires it in a version 4 snapshot', () => {

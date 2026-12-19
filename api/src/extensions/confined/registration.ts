@@ -1,6 +1,5 @@
 import type {
 	Accountability,
-	ActionHandler,
 	BundleExtension,
 	ConfinedHookEvents,
 	ConfinedOptionDelivery,
@@ -18,7 +17,8 @@ import logger from '../../logger.js';
 import { getAxios } from '../../request/index.js';
 import { readGlobalSettings } from '../../services/extension-settings-store.js';
 import { registerOperationOptionSecrets } from '../../services/operation-option-secrets.js';
-import type { EventHandler } from '../../types/index.js';
+import type { AsyncActionHandler, EventHandler } from '../../types/index.js';
+import asyncHandler from '../../utils/async-handler.js';
 import type { SanitizedExtensionError } from '../../utils/sanitize-extension-error.js';
 import type { ExtensionDiagnosticEntry } from '../diagnostics.js';
 import type { ConfinedLogEntry } from './broker.js';
@@ -416,7 +416,7 @@ export class ConfinedRegistrar {
 		}
 
 		for (const event of events.action ?? []) {
-			const handler: ActionHandler = async (meta, context) => {
+			const handler: AsyncActionHandler = async (meta, context) => {
 				const result = await runConfinedActionHook(baseRequest(event, meta, context.accountability ?? null), deps);
 
 				if (!result.ok) {
@@ -575,7 +575,7 @@ export class ConfinedRegistrar {
 	private buildEndpointHandler(binding: ConfinedBinding, runtime: ConfinedRuntimeHandle): express.RequestHandler {
 		const deps = this.runnerDeps(runtime);
 
-		return async (req, res, next) => {
+		return asyncHandler(async (req, res, next) => {
 			try {
 				const request: ConfinedEndpointRequest = {
 					extensionId: binding.extensionId,
@@ -622,7 +622,7 @@ export class ConfinedRegistrar {
 			} catch {
 				next(new Error('the confined endpoint failed'));
 			}
-		};
+		});
 	}
 
 	private logEntry(entry: ConfinedLogEntry): void {

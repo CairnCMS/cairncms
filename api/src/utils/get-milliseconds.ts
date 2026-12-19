@@ -9,5 +9,6 @@ export function getMilliseconds(value: unknown, fallback = undefined): number | 
 		return fallback;
 	}
 
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- ms() returns undefined for input it can't parse, despite its type.
 	return ms(String(value)) ?? fallback;
 }

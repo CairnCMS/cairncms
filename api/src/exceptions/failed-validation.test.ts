@@ -15,7 +15,8 @@ function convert(filter: Record<string, unknown>, payload: Record<string, unknow
 
 async function convertBatch(body: Record<string, unknown>): Promise<FailedValidationException> {
 	const next = vi.fn();
-	await validateBatch('delete')({ method: 'DELETE', body } as Request, {} as Response, next);
+	validateBatch('delete')({ method: 'DELETE', body } as Request, {} as Response, next);
+	await vi.waitFor(() => expect(next).toHaveBeenCalled());
 	return next.mock.calls[0]![0];
 }
 

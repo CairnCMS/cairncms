@@ -20,7 +20,8 @@ export async function compiledArtifacts(root) {
 			contents = await readFile(join(root, file));
 		} catch (error) {
 			throw new Error(
-				`Required compiled artifact ${file} is unavailable (${error.code}). Run pnpm test:integration:prepare, then retry.`
+				`Required compiled artifact ${file} is unavailable (${error.code}). Run pnpm test:integration:prepare, then retry.`,
+				{ cause: error }
 			);
 		}
 

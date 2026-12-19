@@ -44,10 +44,6 @@ export class DriverLocal implements Driver {
 	async stat(filepath: string) {
 		const statRes = await stat(this.fullPath(filepath));
 
-		if (!statRes) {
-			throw new Error(`File "${filepath}" doesn't exist.`);
-		}
-
 		return {
 			size: statRes.size,
 			modified: statRes.mtime,

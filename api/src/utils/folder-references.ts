@@ -228,6 +228,7 @@ function withReplacements(field: SnapshotField, replacements: FieldReference[]):
 	if (replacements.length === 0) return field;
 
 	const copy = cloneDeep(field);
+	if (!copy.meta) return copy;
 
 	for (const { path, value } of replacements) {
 		set(copy.meta, path, value);

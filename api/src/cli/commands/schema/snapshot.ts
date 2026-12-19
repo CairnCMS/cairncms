@@ -44,7 +44,7 @@ export async function snapshot(
 				]);
 
 				if (overwrite === false) {
-					database.destroy();
+					await database.destroy();
 					process.exit(0);
 				}
 			}
@@ -55,11 +55,11 @@ export async function snapshot(
 			process.stdout.write(snapshotString);
 		}
 
-		database.destroy();
+		await database.destroy();
 		process.exit(0);
 	} catch (err: any) {
 		logger.error(err);
-		database.destroy();
+		await database.destroy();
 		process.exit(1);
 	}
 }

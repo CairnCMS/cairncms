@@ -17,7 +17,7 @@ export default async function rolesCreate({ role: name, admin }: { role: string;
 
 		const id = await service.createOne(admin ? { name, admin_access: admin } : { name });
 		process.stdout.write(`${String(id)}\n`);
-		database.destroy();
+		await database.destroy();
 		process.exit(0);
 	} catch (err: any) {
 		logger.error(err);

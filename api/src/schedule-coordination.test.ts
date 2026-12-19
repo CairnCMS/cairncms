@@ -191,7 +191,7 @@ describe('initScheduleCoordination', () => {
 	it('attaches a swallowing error listener so ioredis never writes a stack to stderr', async () => {
 		enableRedis();
 		const { initScheduleCoordination } = await import('./schedule-coordination.js');
-		initScheduleCoordination();
+		void initScheduleCoordination();
 
 		const call = client().on.mock.calls.find(([event]) => event === 'error');
 		expect(call).toBeDefined();

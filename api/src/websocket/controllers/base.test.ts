@@ -185,7 +185,7 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
 	});
 
 	const server = createServer();
-	server.on('upgrade', controller.handleUpgrade);
+	server.on('upgrade', (req, socket, head) => void controller.handleUpgrade(req, socket, head));
 	await new Promise<void>((resolve) => server.listen(0, resolve));
 	const port = (server.address() as AddressInfo).port;
 
@@ -373,7 +373,7 @@ describe('upgrade rejection contract', () => {
 		});
 
 		const server = createServer();
-		server.on('upgrade', controller.handleUpgrade);
+		server.on('upgrade', (req, socket, head) => void controller.handleUpgrade(req, socket, head));
 
 		server.on('upgrade', (req, socket) => {
 			if (new URL(req.url ?? '', 'http://localhost').pathname === '/websocket') return;
@@ -659,7 +659,7 @@ describe('strict authentication', () => {
 		const closed = new Promise<void>((resolve) => ws.on('close', () => resolve()));
 
 		sendJson(ws, { type: 'auth', access_token: signUser('bob') });
-		await closed;
+		await expect(closed).resolves.toBeUndefined();
 	});
 });
 
@@ -894,7 +894,7 @@ describe('establishment during schema resolution', () => {
 
 			const destroyed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
 			ws.terminate();
-			await destroyed;
+			await expect(destroyed).resolves.toBeUndefined();
 		} finally {
 			schema.resolve();
 			await local.teardown();

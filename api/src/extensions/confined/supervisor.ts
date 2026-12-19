@@ -544,6 +544,7 @@ export class ConfinedSupervisor {
 						return;
 					}
 
+					// eslint-disable-next-line @typescript-eslint/no-floating-promises -- invokeDispatcher catches the dispatcher's failure, so handleHostCall always replies.
 					void this.handleHostCall(channel, message, context, limits, inFlight, hostCallControllers, dispatcher);
 
 					return;
@@ -651,6 +652,7 @@ export class ConfinedSupervisor {
 		controllers.add(controller);
 		const dispatched = this.invokeDispatcher(dispatcher, message, context, controller.signal);
 
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- invokeDispatcher catches the dispatcher's failure, so dispatched always resolves.
 		void dispatched.finally(() => {
 			inFlight.count -= 1;
 			controllers.delete(controller);
