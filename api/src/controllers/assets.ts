@@ -196,12 +196,12 @@ router.get(
 		}
 
 		if (req.method.toLowerCase() === 'head') {
-			const { file, stat } = await service.statAsset(id, { transformationParams, acceptFormat });
+			const { file, stat, transformed } = await service.statAsset(id, { transformationParams, acceptFormat });
 
 			const filename = req.params['filename'] ?? file.filename_download;
 			res.attachment(filename);
 			res.setHeader('Content-Type', file.type);
-			res.setHeader('Accept-Ranges', 'bytes');
+			res.setHeader('Accept-Ranges', transformed ? 'none' : 'bytes');
 
 			res.setHeader('Cache-Control', getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true));
 
@@ -230,13 +230,14 @@ router.get(
 			file,
 			stat,
 			range: applied,
+			transformed,
 		} = await service.getAsset(id, { transformationParams, acceptFormat }, range);
 
 		try {
 			const filename = req.params['filename'] ?? file.filename_download;
 			res.attachment(filename);
 			res.setHeader('Content-Type', file.type);
-			res.setHeader('Accept-Ranges', 'bytes');
+			res.setHeader('Accept-Ranges', transformed ? 'none' : 'bytes');
 			res.setHeader('Cache-Control', getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true));
 			res.setHeader('Vary', vary.join(', '));
 

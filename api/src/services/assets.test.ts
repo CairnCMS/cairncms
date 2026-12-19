@@ -137,9 +137,23 @@ describe('AssetsService.statAsset (GHSA-rv78-qqrq-73m5)', () => {
 
 			expect(result.file.id).toBe(VALID_UUID);
 			expect(result.stat).toEqual({ size: 1024, modified: new Date('2026-05-13T00:00:00.000Z') });
+			expect(result.transformed).toBe(false);
 			expect(storageStat).toHaveBeenCalledWith(FILE_DISK_NAME);
 			expect(storageRead).not.toHaveBeenCalled();
 		});
+	});
+
+	it.each([
+		['a cached transformation', true],
+		['an uncached transformation', false],
+	])('reports %s as transformed', async (_label, cached) => {
+		primeKnex(tracker);
+		storageExists.mockImplementation(async (name: string) => cached || name === FILE_DISK_NAME);
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.statAsset(VALID_UUID, { transformationParams: { width: 100 } });
+
+		expect(result.transformed).toBe(true);
 	});
 
 	describe('transformation requested, cached variant exists', () => {
@@ -405,7 +419,25 @@ describe('AssetsService.getAsset byte ranges', () => {
 		const result = await service.getAsset(VALID_UUID, { transformationParams: {} }, Object.freeze({ ...requested }));
 
 		expect(result.range).toEqual(applied);
+		expect(result.transformed).toBe(false);
 		expect(storageRead).toHaveBeenCalledWith(FILE_DISK_NAME, applied);
+	});
+
+	it('serves a cached derivative whole whatever the range', async () => {
+		primeKnex(tracker);
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.getAsset(
+			VALID_UUID,
+			{ transformationParams: { width: 100 } },
+			{ start: 99999, end: undefined }
+		);
+
+		expect(result.range).toBeUndefined();
+		expect(result.transformed).toBe(true);
+		expect(storageRead).toHaveBeenCalledTimes(1);
+		expect(storageRead.mock.calls[0]![0]).not.toBe(FILE_DISK_NAME);
+		expect(storageRead.mock.calls[0]).toHaveLength(1);
 	});
 
 	it.each([
@@ -519,6 +551,21 @@ describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46m
 		await expect(requestTransform(service)).rejects.toThrow(/bad resize args/);
 
 		expect(storageRead).not.toHaveBeenCalled();
+	});
+
+	it('reads the source and the new derivative whole when a range is requested', async () => {
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.getAsset(
+			VALID_UUID,
+			{ transformationParams: { width: 100 } },
+			{ start: 99999, end: undefined }
+		);
+
+		expect(storageRead.mock.calls).toEqual([[FILE_DISK_NAME], [storageWrite.mock.calls[0]![0]]]);
+		expect(storageWrite.mock.calls[0]![0]).not.toBe(FILE_DISK_NAME);
+		expect(result.range).toBeUndefined();
+		expect(result.transformed).toBe(true);
 	});
 
 	it('transforms the whole source and writes the result (regression)', async () => {

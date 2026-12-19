@@ -71,7 +71,10 @@ export class AssetsService {
 		this.authorizationService = new AuthorizationService(options);
 	}
 
-	async statAsset(id: string, transformation: TransformationSet): Promise<{ file: any; stat: Stat | null }> {
+	async statAsset(
+		id: string,
+		transformation: TransformationSet
+	): Promise<{ file: any; stat: Stat | null; transformed: boolean }> {
 		const { file, storageLocation, sourceFilename, transformedFilename, transformedExists } = await this._resolveAsset(
 			id,
 			transformation
@@ -79,20 +82,20 @@ export class AssetsService {
 
 		if (transformedFilename) {
 			if (transformedExists) {
-				return { file, stat: await storageLocation.stat(transformedFilename) };
+				return { file, stat: await storageLocation.stat(transformedFilename), transformed: true };
 			}
 
-			return { file, stat: null };
+			return { file, stat: null, transformed: true };
 		}
 
-		return { file, stat: await storageLocation.stat(sourceFilename) };
+		return { file, stat: await storageLocation.stat(sourceFilename), transformed: false };
 	}
 
 	async getAsset(
 		id: string,
 		transformation: TransformationSet,
 		range?: Range
-	): Promise<{ stream: Readable; file: any; stat: Stat; range: ByteRange | undefined }> {
+	): Promise<{ stream: Readable; file: any; stat: Stat; range: ByteRange | undefined; transformed: boolean }> {
 		const { file, storageLocation, sourceFilename, transforms, transformedFilename, transformedExists } =
 			await this._resolveAsset(id, transformation);
 
@@ -100,19 +103,24 @@ export class AssetsService {
 			const stat = await storageLocation.stat(sourceFilename);
 			const applied = range ? rangeWithin(range, stat.size) : undefined;
 
-			return { stream: await storageLocation.read(sourceFilename, applied), file, stat, range: applied };
+			return {
+				stream: await storageLocation.read(sourceFilename, applied),
+				file,
+				stat,
+				range: applied,
+				transformed: false,
+			};
 		}
-
-		const applied = range ? rangeWithin(range, (await storageLocation.stat(sourceFilename)).size) : undefined;
 
 		if (transformedExists) {
 			const stat = await storageLocation.stat(transformedFilename);
 
 			return {
-				stream: await storageLocation.read(transformedFilename, applied),
+				stream: await storageLocation.read(transformedFilename),
 				file,
 				stat,
-				range: applied,
+				range: undefined,
+				transformed: true,
 			};
 		}
 
@@ -159,7 +167,7 @@ export class AssetsService {
 			// Transformation arguments are validated before the source is opened.
 			configure(sharp(options));
 
-			const readStream = await storageLocation.read(sourceFilename, applied);
+			const readStream = await storageLocation.read(sourceFilename);
 
 			readStream.on('error', (e: Error) => {
 				logger.error(e, `Couldn't transform file ${file.id}`);
@@ -206,10 +214,11 @@ export class AssetsService {
 		const stat = await storageLocation.stat(transformedFilename);
 
 		return {
-			stream: await storageLocation.read(transformedFilename, applied),
+			stream: await storageLocation.read(transformedFilename),
 			stat,
 			file,
-			range: applied,
+			range: undefined,
+			transformed: true,
 		};
 	}
 

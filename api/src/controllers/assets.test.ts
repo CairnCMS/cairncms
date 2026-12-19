@@ -615,4 +615,50 @@ describe('GET /assets/:pk byte ranges', () => {
 
 		expect(getAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything(), range);
 	});
+
+	it.each([
+		['with a range', { Range: 'bytes=0-3' }],
+		['without a range', {}],
+	])('serves a transformation whole and says it takes no ranges, %s', async (_label, headers) => {
+		getAssetSpy.mockResolvedValue({
+			stream: Readable.from(Buffer.from('transformed')),
+			file: fakeFile(),
+			stat: { size: 11 },
+			range: undefined,
+			transformed: true,
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}?width=20`).set(headers);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['accept-ranges']).toBe('none');
+		expect(res.headers['content-range']).toBeUndefined();
+		expect(res.headers['content-length']).toBe('11');
+	});
+
+	it('says an original takes byte ranges', async () => {
+		getAssetSpy.mockResolvedValue({
+			stream: Readable.from(Buffer.from('original')),
+			file: fakeFile(),
+			stat: { size: 8 },
+			range: undefined,
+			transformed: false,
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`);
+
+		expect(res.headers['accept-ranges']).toBe('bytes');
+	});
+
+	it.each([
+		['a transformation', 'none', true, 'image/jpeg'],
+		['a file the transformation leaves unchanged', 'bytes', false, 'text/plain'],
+	])('answers HEAD for %s with Accept-Ranges: %s', async (_label, acceptRanges, transformed, type) => {
+		statAssetSpy.mockReset().mockResolvedValue({ file: { ...fakeFile(), type }, stat: { size: 255 }, transformed });
+
+		const res = await request(buildApp()).head(`/assets/${VALID_UUID}?width=20`);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['accept-ranges']).toBe(acceptRanges);
+	});
 });
