@@ -659,7 +659,7 @@ describe('strict authentication', () => {
 		const closed = new Promise<void>((resolve) => ws.on('close', () => resolve()));
 
 		sendJson(ws, { type: 'auth', access_token: signUser('bob') });
-		await closed;
+		await expect(closed).resolves.toBeUndefined();
 	});
 });
 
@@ -894,7 +894,7 @@ describe('establishment during schema resolution', () => {
 
 			const destroyed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
 			ws.terminate();
-			await destroyed;
+			await expect(destroyed).resolves.toBeUndefined();
 		} finally {
 			schema.resolve();
 			await local.teardown();

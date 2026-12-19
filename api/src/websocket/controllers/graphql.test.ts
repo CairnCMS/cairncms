@@ -453,7 +453,7 @@ describe('GraphQL connection_init lifecycle', () => {
 			await acked;
 
 			vi.advanceTimersByTime(3_600_000);
-			await closed;
+			await expect(closed).resolves.toBeDefined();
 		});
 	}
 });
