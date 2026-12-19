@@ -135,6 +135,19 @@ for (const selected of vendors) {
 	});
 
 	const child = current;
+	let shutdownTimer;
+	let shutdownError;
+
+	// The vendor disconnects after teardown and reporting. An open handle can still prevent process exit.
+	const onDisconnect = () => {
+		shutdownTimer = setTimeout(() => {
+			shutdownError = 'Vendor process did not exit within 5 seconds of disconnecting';
+			console.error(`[${selected}] ${shutdownError}`);
+			child.kill('SIGKILL');
+		}, 5_000).unref();
+	};
+
+	child.once('disconnect', onDisconnect);
 
 	const code = await new Promise((resolve) => {
 		child.once('error', (error) => {
@@ -145,9 +158,16 @@ for (const selected of vendors) {
 		child.once('exit', (code) => resolve(code ?? 1));
 	});
 
+	child.off('disconnect', onDisconnect);
+	clearTimeout(shutdownTimer);
 	current = undefined;
 
 	const result = await readVendorResult(join(directory, selected), code, args.values.list, ci);
+
+	if (shutdownError) {
+		result.exitCode ||= 1;
+		result.evidenceErrors.push(shutdownError);
+	}
 
 	if (result.exitCode !== 0) {
 		try {

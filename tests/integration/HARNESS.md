@@ -221,6 +221,10 @@ than the full published container image.
 
 ## Cleanup and interrupted runs
 
+After cleanup and reporting, each vendor process disconnects from the runner. If it stays alive for another five
+seconds, the runner kills it, reports the vendor as failed and checks for leftover resources. With `--collect-all`, the
+runner then continues to the next vendor. This deadline does not limit test execution or fixture teardown.
+
 Ctrl+C and SIGTERM cancel the runner and stop owned children. Teardown waits for process exit before deleting databases
 and temporary files, escalating to SIGKILL after five seconds. MySQL-family database deletion has a 60-second deadline.
 Ordinary administrative queries and PostgreSQL deletion have 10-second deadlines. Testcontainers' resource reaper
