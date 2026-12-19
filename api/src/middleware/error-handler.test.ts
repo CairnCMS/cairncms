@@ -32,6 +32,7 @@ const { logRedactedError: logSpy } = (await import('../utils/error-log.js')) as 
 };
 
 const { InvalidPayloadException, MethodNotAllowedException } = await import('@cairncms/exceptions');
+const { RangeNotSatisfiableException } = await import('../exceptions/range-not-satisfiable.js');
 const { default: emitter } = await import('../emitter.js');
 const { REDACT_TEXT } = await import('../constants.js');
 
@@ -315,6 +316,44 @@ describe('error-handler redaction', () => {
 
 		expect(res.statusCode).toBe(500);
 		expect(res.headers['Allow']).toBeUndefined();
+	});
+
+	test('sets Content-Range for a RangeNotSatisfiableException with the file size', async () => {
+		const res = await runHandler(new RangeNotSatisfiableException({ start: 7136, end: undefined }, 7136));
+
+		expect(res.statusCode).toBe(416);
+		expect(res.headers['Content-Range']).toBe('bytes */7136');
+	});
+
+	test.each([undefined, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+		'sends no Content-Range for a RangeNotSatisfiableException with a size of %s',
+		async (size) => {
+			const res = await runHandler(new RangeNotSatisfiableException({ start: 5, end: undefined }, size));
+
+			expect(res.statusCode).toBe(416);
+			expect(res.headers['Content-Range']).toBeUndefined();
+		}
+	);
+
+	test('sends no Content-Range when the response status is not 416', async () => {
+		const res = await runHandler([
+			new RangeNotSatisfiableException({ start: 7136, end: undefined }, 7136),
+			new InvalidPayloadException('bad'),
+		]);
+
+		expect(res.statusCode).not.toBe(416);
+		expect(res.headers['Content-Range']).toBeUndefined();
+	});
+
+	test('clears Content-Range when falling back after the filter', async () => {
+		onRequestError(async () => {
+			throw new Error('boom');
+		});
+
+		const res = await runHandler(new RangeNotSatisfiableException({ start: 7136, end: undefined }, 7136));
+
+		expect(res.statusCode).toBe(500);
+		expect(res.headers['Content-Range']).toBeUndefined();
 	});
 });
 

@@ -137,9 +137,23 @@ describe('AssetsService.statAsset (GHSA-rv78-qqrq-73m5)', () => {
 
 			expect(result.file.id).toBe(VALID_UUID);
 			expect(result.stat).toEqual({ size: 1024, modified: new Date('2026-05-13T00:00:00.000Z') });
+			expect(result.transformed).toBe(false);
 			expect(storageStat).toHaveBeenCalledWith(FILE_DISK_NAME);
 			expect(storageRead).not.toHaveBeenCalled();
 		});
+	});
+
+	it.each([
+		['a cached transformation', true],
+		['an uncached transformation', false],
+	])('reports %s as transformed', async (_label, cached) => {
+		primeKnex(tracker);
+		storageExists.mockImplementation(async (name: string) => cached || name === FILE_DISK_NAME);
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.statAsset(VALID_UUID, { transformationParams: { width: 100 } });
+
+		expect(result.transformed).toBe(true);
 	});
 
 	describe('transformation requested, cached variant exists', () => {
@@ -241,17 +255,6 @@ describe('AssetsService.statAsset (GHSA-rv78-qqrq-73m5)', () => {
 			await expect(service.statAsset(VALID_UUID, { transformationParams: {} })).rejects.toBeInstanceOf(
 				ForbiddenException
 			);
-
-			expect(storageRead).not.toHaveBeenCalled();
-		});
-
-		it('throws RangeNotSatisfiableException for a malformed range', async () => {
-			primeKnex(tracker);
-			const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
-
-			await expect(
-				service.statAsset(VALID_UUID, { transformationParams: {} }, { start: undefined, end: undefined })
-			).rejects.toBeInstanceOf(RangeNotSatisfiableException);
 
 			expect(storageRead).not.toHaveBeenCalled();
 		});
@@ -369,6 +372,178 @@ describe('AssetsService.getAsset (regression — must still open a storage read)
 	});
 });
 
+describe('AssetsService.getAsset byte ranges', () => {
+	let db: MockedFunction<Knex>;
+	let tracker: Tracker;
+	const schema = { collections: {}, relations: [] } as unknown as SchemaOverview;
+
+	const adminAccountability: Accountability = {
+		user: 'admin-uuid',
+		role: 'role-uuid',
+		admin: true,
+		app: true,
+		ip: '127.0.0.1',
+		permissions: [],
+	};
+
+	beforeAll(() => {
+		db = vi.mocked(knex.default({ client: MockClient }));
+		tracker = createTracker(db);
+	});
+
+	beforeEach(() => {
+		storageRead.mockReset().mockResolvedValue(Readable.from([]));
+		storageStat.mockReset().mockResolvedValue({ size: 1024, modified: new Date('2026-05-13T00:00:00.000Z') });
+		storageExists.mockReset().mockResolvedValue(true);
+		checkAccessSpy.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		tracker.reset();
+	});
+
+	it.each([
+		['a bounded range', { start: 1, end: 4 }, { start: 1, end: 4 }],
+		['an open range', { start: 1000, end: undefined }, { start: 1000, end: 1023 }],
+		['a suffix', { start: undefined, end: 6 }, { start: 1018, end: 1023 }],
+		['a suffix longer than the file', { start: undefined, end: 5000 }, { start: 0, end: 1023 }],
+		['the first byte', { start: 0, end: 0 }, { start: 0, end: 0 }],
+		['a middle byte', { start: 5, end: 5 }, { start: 5, end: 5 }],
+		['the last byte', { start: 1023, end: 1023 }, { start: 1023, end: 1023 }],
+		['an end past the file', { start: 1000, end: 9999 }, { start: 1000, end: 1023 }],
+		['a negative start', { start: -1, end: 4 }, { start: 0, end: 4 }],
+	])('reads %s within the stored size', async (_label, requested, applied) => {
+		primeKnex(tracker, makeFileRow({ type: 'text/plain', filesize: null }));
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.getAsset(VALID_UUID, { transformationParams: {} }, Object.freeze({ ...requested }));
+
+		expect(result.range).toEqual(applied);
+		expect(result.transformed).toBe(false);
+		expect(storageRead).toHaveBeenCalledWith(FILE_DISK_NAME, applied);
+	});
+
+	it('serves a cached derivative whole whatever the range', async () => {
+		primeKnex(tracker);
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.getAsset(
+			VALID_UUID,
+			{ transformationParams: { width: 100 } },
+			{ start: 99999, end: undefined }
+		);
+
+		expect(result.range).toBeUndefined();
+		expect(result.transformed).toBe(true);
+		expect(storageRead).toHaveBeenCalledTimes(1);
+		expect(storageRead.mock.calls[0]![0]).not.toBe(FILE_DISK_NAME);
+		expect(storageRead.mock.calls[0]).toHaveLength(1);
+	});
+
+	it.each([
+		['a start at the end of the file', { start: 1024, end: undefined }],
+		['an empty suffix', { start: undefined, end: 0 }],
+		['a negative suffix', { start: undefined, end: -1 }],
+		['a negative end', { start: -5, end: -1 }],
+		['no bounds', { start: undefined, end: undefined }],
+		['an end before its start', { start: 5, end: 4 }],
+	])('refuses %s with the stored size and opens nothing', async (_label, requested) => {
+		primeKnex(tracker, makeFileRow({ type: 'text/plain' }));
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const failure = await service
+			.getAsset(VALID_UUID, { transformationParams: {} }, requested)
+			.catch((error: unknown) => error);
+
+		expect(failure).toBeInstanceOf(RangeNotSatisfiableException);
+		expect((failure as RangeNotSatisfiableException).extensions).toEqual({ size: 1024 });
+		expect(storageRead).not.toHaveBeenCalled();
+	});
+
+	it('serves an empty file whole', async () => {
+		primeKnex(tracker, makeFileRow({ type: 'text/plain', filesize: 0 }));
+		storageStat.mockResolvedValue({ size: 0, modified: new Date('2026-05-13T00:00:00.000Z') });
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.getAsset(VALID_UUID, { transformationParams: {} }, { start: undefined, end: 1 });
+
+		expect(result.range).toBeUndefined();
+		expect(storageRead).toHaveBeenCalledWith(FILE_DISK_NAME, undefined);
+	});
+});
+
+describe('AssetsService without a transformation', () => {
+	let db: MockedFunction<Knex>;
+	let tracker: Tracker;
+	const schema = { collections: {}, relations: [] } as unknown as SchemaOverview;
+
+	const adminAccountability: Accountability = {
+		user: 'admin-uuid',
+		role: 'role-uuid',
+		admin: true,
+		app: true,
+		ip: '127.0.0.1',
+		permissions: [],
+	};
+
+	beforeAll(() => {
+		db = vi.mocked(knex.default({ client: MockClient }));
+		tracker = createTracker(db);
+	});
+
+	beforeEach(() => {
+		storageRead.mockReset().mockResolvedValue(Readable.from([]));
+		storageStat.mockReset().mockResolvedValue({ size: 1024, modified: new Date('2026-05-13T00:00:00.000Z') });
+		storageExists.mockReset().mockResolvedValue(true);
+		checkAccessSpy.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		tracker.reset();
+	});
+
+	it('reads the original of an image', async () => {
+		primeKnex(tracker);
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.getAsset(VALID_UUID);
+
+		expect(result.transformed).toBe(false);
+		expect(storageRead.mock.calls).toEqual([[FILE_DISK_NAME, undefined]]);
+	});
+
+	it('stats the original of an image', async () => {
+		primeKnex(tracker);
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.statAsset(VALID_UUID);
+
+		expect(result.transformed).toBe(false);
+		expect(storageStat).toHaveBeenCalledWith(FILE_DISK_NAME);
+	});
+
+	it.each(['getAsset', 'statAsset'] as const)(
+		'refuses %s for a caller without read access before touching storage',
+		async (method) => {
+			primeKnex(tracker);
+			checkAccessSpy.mockRejectedValue(new ForbiddenException());
+
+			const service = new AssetsService({
+				knex: db,
+				accountability: { ...adminAccountability, user: 'user-uuid', admin: false },
+				schema,
+			});
+
+			await expect(service[method](VALID_UUID)).rejects.toBeInstanceOf(ForbiddenException);
+
+			expect(checkAccessSpy).toHaveBeenCalledWith('read', 'directus_files', VALID_UUID);
+			expect(storageExists).not.toHaveBeenCalled();
+			expect(storageStat).not.toHaveBeenCalled();
+			expect(storageRead).not.toHaveBeenCalled();
+		}
+	);
+});
+
 describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46mx)', () => {
 	let db: MockedFunction<Knex>;
 	let tracker: Tracker;
@@ -448,6 +623,21 @@ describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46m
 		await expect(requestTransform(service)).rejects.toThrow(/bad resize args/);
 
 		expect(storageRead).not.toHaveBeenCalled();
+	});
+
+	it('reads the source and the new derivative whole when a range is requested', async () => {
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.getAsset(
+			VALID_UUID,
+			{ transformationParams: { width: 100 } },
+			{ start: 99999, end: undefined }
+		);
+
+		expect(storageRead.mock.calls).toEqual([[FILE_DISK_NAME], [storageWrite.mock.calls[0]![0]]]);
+		expect(storageWrite.mock.calls[0]![0]).not.toBe(FILE_DISK_NAME);
+		expect(result.range).toBeUndefined();
+		expect(result.transformed).toBe(true);
 	});
 
 	it('transforms the whole source and writes the result (regression)', async () => {

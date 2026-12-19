@@ -205,7 +205,7 @@ GET /assets/<id>?download
 
 `HEAD /assets/<id>` returns the same headers without the body, useful for size checks and inspecting `Content-Type`, `Content-Length`, and `Last-Modified` before deciding whether to fetch.
 
-`Range` requests are supported. A request with `Range: bytes=0-1023` returns `206 Partial Content` with the requested byte range; the response includes `Content-Range` and `Content-Length` matching the slice. This is what video players use for seek-without-redownload.
+You can request part of an original file using the `Range` header. For example, `Range: bytes=0-1023` requests the first 1,024 bytes. The server responds with `206 Partial Content` and includes `Content-Range` and `Content-Length` for the bytes returned. Video players use this to seek without downloading the entire file. For transformed images, the server ignores `Range` and returns the complete image with `200 OK`.
 
 `Cache-Control` is set from `ASSETS_CACHE_TTL` (default `30d`). Asset URLs are immutable in practice — replacing a file's bytes via `PATCH /files/<id>` produces a new `filename_disk` but the asset URL stays the same, so cache invalidation has to come from the operator side.
 

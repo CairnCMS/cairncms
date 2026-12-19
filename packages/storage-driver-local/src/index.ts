@@ -30,11 +30,11 @@ export class DriverLocal implements Driver {
 	async read(filepath: string, range?: Range) {
 		const options: Parameters<typeof createReadStream>[1] = {};
 
-		if (range?.start) {
+		if (range?.start !== undefined) {
 			options.start = range.start;
 		}
 
-		if (range?.end) {
+		if (range?.end !== undefined) {
 			options.end = range.end;
 		}
 

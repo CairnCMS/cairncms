@@ -139,7 +139,17 @@ describe('GET/HEAD /assets/:pk (GHSA-rv78-qqrq-73m5)', () => {
 
 			expect(res.status).toBe(200);
 			expect(getAssetSpy).not.toHaveBeenCalled();
-			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything(), undefined);
+			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything());
+		});
+
+		it.each(['bytes=1-4', 'bytes=0-0', 'bytes=9999-'])('ignores Range: %s', async (header) => {
+			const res = await request(buildApp()).head(`/assets/${VALID_UUID}`).set('Range', header);
+
+			expect(res.status).toBe(200);
+			expect(res.headers['content-length']).toBe('1024');
+			expect(res.headers['content-range']).toBeUndefined();
+			expect(statAssetSpy.mock.calls[0]).toHaveLength(2);
+			expect(getAssetSpy).not.toHaveBeenCalled();
 		});
 
 		it('omits Content-Length when statAsset returns stat: null (uncached transform)', async () => {
@@ -181,7 +191,7 @@ describe('GET/HEAD /assets/:pk (GHSA-rv78-qqrq-73m5)', () => {
 
 			await request(app).head(`/assets/${VALID_UUID}?format=auto&width=100`).set('Accept', 'image/avif');
 
-			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expectedSet, undefined);
+			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expectedSet);
 		});
 
 		it('passes the identical TransformationSet to getAsset on GET', async () => {
@@ -556,5 +566,99 @@ describe('GET /assets/:pk Kanban card size', () => {
 			format: 'auto',
 			transforms: [['resize', { width: 250, height: 150, fit: 'cover' }]],
 		});
+	});
+});
+
+describe('GET /assets/:pk byte ranges', () => {
+	beforeEach(() => {
+		savedSettings.row = { storage_asset_presets: [], storage_asset_transform: 'all' };
+		getAssetSpy.mockReset();
+	});
+
+	afterEach(() => {
+		savedSettings.row = undefined;
+		vi.clearAllMocks();
+	});
+
+	it('reports a range that ends at the first byte', async () => {
+		getAssetSpy.mockResolvedValue({
+			stream: Readable.from(Buffer.from('0')),
+			file: fakeFile(),
+			stat: { size: 10 },
+			range: { start: 0, end: 0 },
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=0-0');
+
+		expect(res.status).toBe(206);
+		expect(res.headers['content-range']).toBe('bytes 0-0/10');
+		expect(res.headers['content-length']).toBe('1');
+	});
+
+	it('serves the whole file when the service applies no range', async () => {
+		getAssetSpy.mockResolvedValue({ stream: Readable.from(Buffer.alloc(0)), file: fakeFile(), stat: { size: 0 } });
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=-1');
+
+		expect(res.status).toBe(200);
+		expect(res.headers['content-range']).toBeUndefined();
+		expect(res.headers['content-length']).toBe('0');
+	});
+
+	it.each([
+		['an unknown unit that ends in bytes', 'kilobytes=0-0', undefined],
+		['the bytes unit in any letter case', 'ByTeS=0-0', { start: 0, end: 0 }],
+	])('parses %s', async (_label, header, range) => {
+		getAssetSpy.mockResolvedValue({ stream: Readable.from(Buffer.from('0')), file: fakeFile(), stat: { size: 1 } });
+
+		await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', header);
+
+		expect(getAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything(), range);
+	});
+
+	it.each([
+		['with a range', { Range: 'bytes=0-3' }],
+		['without a range', {}],
+	])('serves a transformation whole and says it takes no ranges, %s', async (_label, headers) => {
+		getAssetSpy.mockResolvedValue({
+			stream: Readable.from(Buffer.from('transformed')),
+			file: fakeFile(),
+			stat: { size: 11 },
+			range: undefined,
+			transformed: true,
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}?width=20`).set(headers);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['accept-ranges']).toBe('none');
+		expect(res.headers['content-range']).toBeUndefined();
+		expect(res.headers['content-length']).toBe('11');
+	});
+
+	it('says an original takes byte ranges', async () => {
+		getAssetSpy.mockResolvedValue({
+			stream: Readable.from(Buffer.from('original')),
+			file: fakeFile(),
+			stat: { size: 8 },
+			range: undefined,
+			transformed: false,
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`);
+
+		expect(res.headers['accept-ranges']).toBe('bytes');
+	});
+
+	it.each([
+		['a transformation', 'none', true, 'image/jpeg'],
+		['a file the transformation leaves unchanged', 'bytes', false, 'text/plain'],
+	])('answers HEAD for %s with Accept-Ranges: %s', async (_label, acceptRanges, transformed, type) => {
+		statAssetSpy.mockReset().mockResolvedValue({ file: { ...fakeFile(), type }, stat: { size: 255 }, transformed });
+
+		const res = await request(buildApp()).head(`/assets/${VALID_UUID}?width=20`);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['accept-ranges']).toBe(acceptRanges);
 	});
 });
