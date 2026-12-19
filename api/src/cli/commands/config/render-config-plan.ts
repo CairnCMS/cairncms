@@ -483,55 +483,55 @@ function renderChange(change: RenderableChange): string[] {
 }
 
 function renderIdentity(change: RenderableChange | RenderableDeletion): string {
-	if (change.kind === 'roles') {
-		return replaceControlCharacters(change.identity.key);
-	}
+	switch (change.kind) {
+		case 'roles':
+			return replaceControlCharacters(change.identity.key);
 
-	if (change.kind === 'permissions') {
-		const { role, collection, action } = change.identity;
-		return `${replaceControlCharacters(role)} / ${replaceControlCharacters(collection)} / ${replaceControlCharacters(
-			action
-		)}`;
-	}
+		case 'permissions': {
+			const { role, collection, action } = change.identity;
+			return `${replaceControlCharacters(role)} / ${replaceControlCharacters(collection)} / ${replaceControlCharacters(
+				action
+			)}`;
+		}
 
-	if (change.kind === 'folders') {
-		return replaceControlCharacters(change.identity.key);
-	}
+		case 'folders':
+			return replaceControlCharacters(change.identity.key);
 
-	if (change.kind === 'settings') {
-		return replaceControlCharacters(change.identity.key);
-	}
+		case 'settings':
+			return replaceControlCharacters(change.identity.key);
 
-	if (change.kind === 'extension-settings') {
-		const { subject, scope, scope_key, key } = change.identity;
-		const location = scope === 'collection' ? `${replaceControlCharacters(scope_key)} / ` : '';
-		return `${replaceControlCharacters(subject)} / ${location}${replaceControlCharacters(key)}`;
-	}
+		case 'extension-settings': {
+			const { subject, scope, scope_key, key } = change.identity;
+			const location = scope === 'collection' ? `${replaceControlCharacters(scope_key)} / ` : '';
+			return `${replaceControlCharacters(subject)} / ${location}${replaceControlCharacters(key)}`;
+		}
 
-	if (change.kind === 'translations') {
-		const { language, key } = change.identity;
-		return `${replaceControlCharacters(language)} / ${replaceControlCharacters(key)}`;
-	}
+		case 'translations': {
+			const { language, key } = change.identity;
+			return `${replaceControlCharacters(language)} / ${replaceControlCharacters(key)}`;
+		}
 
-	if (change.kind === 'collections' || change.kind === 'schema') {
-		return replaceControlCharacters(change.identity.collection);
-	}
+		case 'collections':
+		case 'schema':
+			return replaceControlCharacters(change.identity.collection);
 
-	if (change.kind === 'fields') {
-		return `${replaceControlCharacters(change.identity.collection)} / ${replaceControlCharacters(
-			change.identity.field
-		)}`;
-	}
+		case 'fields':
+			return `${replaceControlCharacters(change.identity.collection)} / ${replaceControlCharacters(
+				change.identity.field
+			)}`;
 
-	if (change.kind === 'relations') {
-		const target = change.relatedCollection ? ` -> ${replaceControlCharacters(change.relatedCollection)}` : '';
-		return `${replaceControlCharacters(change.identity.collection)} / ${replaceControlCharacters(
-			change.identity.field
-		)}${target}`;
-	}
+		case 'relations': {
+			const target = change.relatedCollection ? ` -> ${replaceControlCharacters(change.relatedCollection)}` : '';
+			return `${replaceControlCharacters(change.identity.collection)} / ${replaceControlCharacters(
+				change.identity.field
+			)}${target}`;
+		}
 
-	const unhandled: never = change;
-	throw new Error(`Unhandled config kind: ${JSON.stringify(unhandled)}`);
+		default: {
+			const unhandled: never = change;
+			throw new Error(`Unhandled config kind: ${JSON.stringify(unhandled)}`);
+		}
+	}
 }
 
 function renderValue(value: unknown): string {

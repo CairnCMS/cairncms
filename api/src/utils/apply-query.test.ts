@@ -130,7 +130,7 @@ describe('applySearch — field-permission scoping (GHSA-7wq3-jr35-275c)', () =>
 			const dbQuery = makeBuilder();
 			const accountability = makeAccountability({ permissions: [makePermission(['title', 'body'])] });
 
-			await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+			applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 			const { sql } = dbQuery.toSQL();
 
@@ -143,7 +143,7 @@ describe('applySearch — field-permission scoping (GHSA-7wq3-jr35-275c)', () =>
 			const dbQuery = makeBuilder();
 			const accountability = makeAccountability({ permissions: [makePermission([])] });
 
-			await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+			applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 			const { sql } = dbQuery.toSQL();
 
@@ -156,7 +156,7 @@ describe('applySearch — field-permission scoping (GHSA-7wq3-jr35-275c)', () =>
 			const dbQuery = makeBuilder();
 			const accountability = makeAccountability({ permissions: [] });
 
-			await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+			applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 			const { sql } = dbQuery.toSQL();
 
@@ -167,7 +167,7 @@ describe('applySearch — field-permission scoping (GHSA-7wq3-jr35-275c)', () =>
 			const dbQuery = makeBuilder();
 			const accountability = makeAccountability({ permissions: [makePermission(['id'])] });
 
-			await applySearch(makeSchema(), dbQuery, 'not-a-uuid', 'notes', accountability);
+			applySearch(makeSchema(), dbQuery, 'not-a-uuid', 'notes', accountability);
 
 			const { sql } = dbQuery.toSQL();
 
@@ -181,7 +181,7 @@ describe('applySearch — field-permission scoping (GHSA-7wq3-jr35-275c)', () =>
 			const dbQuery = makeBuilder();
 			const accountability = makeAccountability({ admin: true, permissions: [] });
 
-			await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+			applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 			const { sql } = dbQuery.toSQL();
 
@@ -193,7 +193,7 @@ describe('applySearch — field-permission scoping (GHSA-7wq3-jr35-275c)', () =>
 		it('null accountability bypasses the filter (internal/trusted-caller convention)', async () => {
 			const dbQuery = makeBuilder();
 
-			await applySearch(makeSchema(), dbQuery, 'foo', 'notes', null);
+			applySearch(makeSchema(), dbQuery, 'foo', 'notes', null);
 
 			const { sql } = dbQuery.toSQL();
 
@@ -205,7 +205,7 @@ describe('applySearch — field-permission scoping (GHSA-7wq3-jr35-275c)', () =>
 			const dbQuery = makeBuilder();
 			const accountability = makeAccountability({ permissions: [makePermission(['*'])] });
 
-			await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+			applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 			const { sql } = dbQuery.toSQL();
 
@@ -238,7 +238,7 @@ describe('applySearch — field-permission scoping (GHSA-7wq3-jr35-275c)', () =>
 				],
 			};
 
-			await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+			applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 			const { sql } = dbQuery.toSQL();
 
@@ -254,7 +254,7 @@ describe('applySearch — conceal-field exclusion (GHSA-8jpw-gpr4-8cmh)', () => 
 		const dbQuery = makeBuilder();
 		const accountability = makeAccountability({ permissions: [makePermission(['title', 'secret_token'])] });
 
-		await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+		applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 		const { sql } = dbQuery.toSQL();
 
@@ -266,7 +266,7 @@ describe('applySearch — conceal-field exclusion (GHSA-8jpw-gpr4-8cmh)', () => 
 		const dbQuery = makeBuilder();
 		const accountability = makeAccountability({ admin: true, permissions: [] });
 
-		await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+		applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 		const { sql } = dbQuery.toSQL();
 
@@ -278,7 +278,7 @@ describe('applySearch — conceal-field exclusion (GHSA-8jpw-gpr4-8cmh)', () => 
 	it('trusted/null-accountability caller does not search concealed fields', async () => {
 		const dbQuery = makeBuilder();
 
-		await applySearch(makeSchema(), dbQuery, 'foo', 'notes', null);
+		applySearch(makeSchema(), dbQuery, 'foo', 'notes', null);
 
 		const { sql } = dbQuery.toSQL();
 
@@ -290,7 +290,7 @@ describe('applySearch — conceal-field exclusion (GHSA-8jpw-gpr4-8cmh)', () => 
 		const dbQuery = makeBuilder();
 		const accountability = makeAccountability({ permissions: [makePermission(['*'])] });
 
-		await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+		applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 		const { sql } = dbQuery.toSQL();
 
@@ -303,7 +303,7 @@ describe('applySearch — conceal-field exclusion (GHSA-8jpw-gpr4-8cmh)', () => 
 		const dbQuery = makeBuilder();
 		const accountability = makeAccountability({ permissions: [makePermission(['title'])] });
 
-		await applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
+		applySearch(makeSchema(), dbQuery, 'foo', 'notes', accountability);
 
 		const { sql } = dbQuery.toSQL();
 
@@ -319,7 +319,7 @@ describe('applySearch — numeric field accepts only decimal values', () => {
 			const dbQuery = makeBuilder();
 			const accountability = makeAccountability({ permissions: [makePermission(['rank'])] });
 
-			await applySearch(makeSchema(), dbQuery, value, 'notes', accountability);
+			applySearch(makeSchema(), dbQuery, value, 'notes', accountability);
 
 			const { sql } = dbQuery.toSQL();
 
@@ -332,7 +332,7 @@ describe('applySearch — numeric field accepts only decimal values', () => {
 		const dbQuery = makeBuilder();
 		const accountability = makeAccountability({ permissions: [makePermission(['rank'])] });
 
-		await applySearch(makeSchema(), dbQuery, value, 'notes', accountability);
+		applySearch(makeSchema(), dbQuery, value, 'notes', accountability);
 
 		const { sql, bindings } = dbQuery.toSQL();
 
@@ -655,16 +655,38 @@ describe('applyQuery — explicit accountability required when search is present
 	}
 
 	describe('bug-exposing — missing accountability with a search throws', () => {
+		function thrownBy(run: () => unknown): unknown {
+			try {
+				run();
+			} catch (error) {
+				return error;
+			}
+
+			return undefined;
+		}
+
+		function expectMissingAccountabilityError(error: unknown) {
+			expect(error).toBeInstanceOf(Error);
+			expect((error as Error).constructor).toBe(Error);
+
+			expect((error as Error).message).toBe(
+				'applyQuery: query.search requires explicit accountability; pass null for trusted/system callers'
+			);
+		}
+
 		it('throws when options is undefined and query.search is present', () => {
-			expect(() => callApplyQuery({ search: 'foo' })).toThrow(InvalidQueryException);
+			expectMissingAccountabilityError(thrownBy(() => callApplyQuery({ search: 'foo' })));
 		});
 
 		it('throws when options is provided without an accountability key and query.search is present', () => {
-			expect(() => callApplyQuery({ search: 'foo' }, {})).toThrow(InvalidQueryException);
+			expectMissingAccountabilityError(thrownBy(() => callApplyQuery({ search: 'foo' }, {})));
 		});
 
-		it('error message names the accountability requirement', () => {
-			expect(() => callApplyQuery({ search: 'foo' })).toThrow(/accountability/);
+		it('reports the missing accountability as an internal error, not an invalid query', () => {
+			const error = thrownBy(() => callApplyQuery({ search: 'foo' }));
+
+			expect(error).toBeInstanceOf(Error);
+			expect(error).not.toBeInstanceOf(InvalidQueryException);
 		});
 	});
 

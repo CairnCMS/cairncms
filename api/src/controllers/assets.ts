@@ -12,7 +12,7 @@ import logger from '../logger.js';
 import extractCookieSession from '../middleware/extract-cookie-session.js';
 import useCollection from '../middleware/use-collection.js';
 import { AssetsService } from '../services/assets.js';
-import { PayloadService } from '../services/payload.js';
+import { NO_QUERY_ALIASES, PayloadService } from '../services/payload.js';
 import type { TransformationFormat, TransformationParams } from '../types/assets.js';
 import { TransformationMethods } from '../types/assets.js';
 import asyncHandler from '../utils/async-handler.js';
@@ -47,7 +47,7 @@ router.get(
 			.first();
 
 		if (savedAssetSettings) {
-			await payloadService.processValues('read', savedAssetSettings);
+			await payloadService.processValues('read', savedAssetSettings, NO_QUERY_ALIASES);
 		}
 
 		const assetSettings = savedAssetSettings || defaults;

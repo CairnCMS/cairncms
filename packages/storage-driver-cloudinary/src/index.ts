@@ -102,6 +102,7 @@ export class DriverCloudinary implements Driver {
 		try {
 			v2 = await this.sdk;
 		} catch (error) {
+			// eslint-disable-next-line preserve-caught-error -- The SDK load error can include credentials from CLOUDINARY_URL.
 			throw new Error(`Can't load the Cloudinary SDK: ${this.describeFailure(error).reason}`);
 		}
 

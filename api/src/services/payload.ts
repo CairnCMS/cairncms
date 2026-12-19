@@ -28,6 +28,11 @@ import { maskOperationOptions } from './operation-option-secrets.js';
 
 type Action = 'create' | 'read' | 'update';
 
+type AliasMap = Readonly<Record<string, string>>;
+
+/** The alias map for a read whose payload keys are all canonical field names. */
+export const NO_QUERY_ALIASES: AliasMap = Object.freeze({});
+
 type Transformers = {
 	[type: string]: (context: {
 		action: Action;
@@ -154,15 +159,31 @@ export class PayloadService {
 		},
 	};
 
-	processValues(action: Action, payloads: Partial<Item>[], aliasMap?: Record<string, string>): Promise<Partial<Item>[]>;
+	/**
+	 * A read takes the alias map of the query level that produced the payload, so aliased concealed fields are masked.
+	 * Pass `NO_QUERY_ALIASES` when every key is a canonical field name.
+	 */
+	processValues(action: 'read', payloads: Partial<Item>[], aliasMap: AliasMap): Promise<Partial<Item>[]>;
 
-	processValues(action: Action, payload: Partial<Item>, aliasMap?: Record<string, string>): Promise<Partial<Item>>;
+	processValues(action: 'read', payload: Partial<Item>, aliasMap: AliasMap): Promise<Partial<Item>>;
+
+	processValues(action: Exclude<Action, 'read'>, payloads: Partial<Item>[]): Promise<Partial<Item>[]>;
+
+	processValues(action: Exclude<Action, 'read'>, payload: Partial<Item>): Promise<Partial<Item>>;
 
 	async processValues(
 		action: Action,
 		payload: Partial<Item> | Partial<Item>[],
-		aliasMap?: Record<string, string>
+		...rest: [aliasMap: AliasMap] | []
 	): Promise<Partial<Item> | Partial<Item>[]> {
+		const aliasMap = rest[0];
+
+		if (action === 'read' && aliasMap == null) {
+			throw new Error(
+				'PayloadService.processValues requires an alias map for reads. Use NO_QUERY_ALIASES when the payload contains only canonical field names.'
+			);
+		}
+
 		const processedPayload = toArray(payload);
 
 		if (processedPayload.length === 0) return [];
@@ -170,7 +191,7 @@ export class PayloadService {
 		const fieldsInPayload = Object.keys(processedPayload[0]!);
 
 		let specialFieldsInCollection = Object.entries(this.schema.collections[this.collection]!.fields).filter(
-			([_name, field]) => field.special && field.special.length > 0
+			([_name, field]) => field.special.length > 0
 		);
 
 		if (action === 'read') {
@@ -207,7 +228,7 @@ export class PayloadService {
 
 		if (action === 'read') {
 			this.maskConcealedAggregates(processedPayload);
-			this.maskAliasedConcealedFields(processedPayload, aliasMap);
+			this.maskAliasedConcealedFields(processedPayload, aliasMap!);
 			this.processAggregates(processedPayload);
 
 			// Every generic read masks, REST, GraphQL, export, and revision deltas alike.
@@ -240,7 +261,7 @@ export class PayloadService {
 
 		const concealedFields = new Set(
 			Object.entries(this.schema.collections[this.collection]?.fields ?? {})
-				.filter(([_name, field]) => field.special?.includes('conceal'))
+				.filter(([_name, field]) => field.special.includes('conceal'))
 				.map(([name]) => name)
 		);
 
@@ -260,12 +281,12 @@ export class PayloadService {
 		}
 	}
 
-	private maskAliasedConcealedFields(payload: Partial<Item>[], aliasMap?: Record<string, string>): void {
-		if (!aliasMap || payload.length === 0) return;
+	private maskAliasedConcealedFields(payload: Partial<Item>[], aliasMap: AliasMap): void {
+		if (payload.length === 0 || Object.keys(aliasMap).length === 0) return;
 
 		const concealedFields = new Set(
 			Object.entries(this.schema.collections[this.collection]?.fields ?? {})
-				.filter(([_name, field]) => field.special?.includes('conceal'))
+				.filter(([_name, field]) => field.special.includes('conceal'))
 				.map(([name]) => name)
 		);
 
@@ -298,8 +319,7 @@ export class PayloadService {
 		action: Action,
 		accountability: Accountability | null
 	): Promise<any> {
-		if (!field.special) return payload[field.field];
-		const fieldSpecials = field.special ? toArray(field.special) : [];
+		const fieldSpecials = field.special;
 
 		let value = clone(payload[field.field]);
 
@@ -365,7 +385,7 @@ export class PayloadService {
 
 		for (const [name, dateColumn] of dateColumns) {
 			for (const payload of payloads) {
-				let value: number | string | Date = payload[name];
+				let value: number | string | Date | null | undefined = payload[name];
 
 				if (value === null || (typeof value === 'string' && /^[.0 :-]{10,}$/.test(value))) {
 					payload[name] = null;
@@ -484,7 +504,7 @@ export class PayloadService {
 
 		for (const relation of relationsToProcess) {
 			// If the required a2o configuration fields are missing, this is a m2o instead of an a2o
-			if (!relation.meta?.one_collection_field || !relation.meta?.one_allowed_collections) continue;
+			if (!relation.meta?.one_collection_field || !relation.meta.one_allowed_collections) continue;
 
 			const relatedCollection = payload[relation.meta.one_collection_field];
 
@@ -688,6 +708,7 @@ export class PayloadService {
 
 				for (let i = 0; i < updates.length; i++) {
 					const relatedRecord = updates[i];
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 					const resolvedParent = parent ?? payload[currentPrimaryKeyField];
 
 					if (typeof relatedRecord === 'string' || typeof relatedRecord === 'number') {
@@ -797,8 +818,10 @@ export class PayloadService {
 				const { error } = nestedUpdateSchema.validate(alterations);
 				if (error) throw new InvalidPayloadException(`Invalid one-to-many update structure: ${error.message}`);
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request's alterations object can omit create, update, or delete.
 				if (alterations.create) {
 					const sortField = relation.meta.sort_field;
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 					const resolvedParent = parent ?? payload[currentPrimaryKeyField];
 
 					for (const item of alterations.create) {
@@ -819,6 +842,7 @@ export class PayloadService {
 							const record = cloneDeep(item);
 
 							// add sort field value if it is not supplied in the item
+							// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 							if (parent !== null && record[sortField] === undefined) {
 								record[sortField] = highestOrderNumber?.max ? highestOrderNumber.max + index + 1 : index + 1;
 							}
@@ -844,10 +868,12 @@ export class PayloadService {
 					});
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request's alterations object can omit create, update, or delete.
 				if (alterations.update) {
 					const primaryKeyField = this.schema.collections[relation.collection]!.primary;
 
 					for (const item of alterations.update) {
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request can update by a null key, which reaches here as the parent.
 						const resolvedParent = parent ?? payload[currentPrimaryKeyField];
 						const content = omit(item, primaryKeyField);
 
@@ -874,6 +900,7 @@ export class PayloadService {
 					}
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A request's alterations object can omit create, update, or delete.
 				if (alterations.delete && alterations.delete.length > 0) {
 					const query: Query = {
 						filter: {
@@ -1069,7 +1096,7 @@ export class PayloadService {
 			}
 		}
 
-		payload = await this.processValues('read', payload);
+		payload = await this.processValues('read', payload, NO_QUERY_ALIASES);
 
 		if (Object.keys(payload).length === 0) return null;
 

@@ -97,10 +97,11 @@ export async function down(knex: Knex): Promise<void> {
 
 			const oldFilters: OldFilter[] = [];
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A stored preset filter is parsed JSON and may have no top-level _and.
 			for (const filter of newFilter._and ?? []) {
-				const field = Object.keys(filter)?.[0];
-				const operator = Object.keys(Object.values(filter)?.[0] ?? {})?.[0];
-				const value = Object.values(Object.values(filter)?.[0] ?? {})?.[0];
+				const field = Object.keys(filter)[0];
+				const operator = Object.keys(Object.values(filter)[0] ?? {})[0];
+				const value = Object.values(Object.values(filter)[0] ?? {})[0];
 
 				if (!field || !operator || !value) continue;
 

@@ -196,6 +196,7 @@ describe.each(Object.entries(formats))('ImportService %s import on a real SQLite
 
 		const input = source();
 		const run = format.run(service, 'parents', input);
+		// eslint-disable-next-line vitest/valid-expect -- The assertion starts before the input ends so the rejection is handled, and is awaited below.
 		const rejected = expect(run).rejects.toMatchObject({ code: 'SQLITE_CONSTRAINT' });
 
 		input.push(Buffer.from(format.encode([{ id: 1 }, { id: 1 }])));

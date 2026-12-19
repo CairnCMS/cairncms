@@ -96,6 +96,7 @@ export class ConnectionAuth {
 				expired = error instanceof TokenExpiredException;
 			}
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- close() can run during the await above and change this state.
 			if (this.closed || this.identityEpoch !== epoch) return { status: 'superseded' };
 
 			if (identity === null || identity.user === undefined) {
@@ -134,6 +135,7 @@ export class ConnectionAuth {
 
 		try {
 			const reval = await this.revalidateStaticIdentity();
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- close() can run during the await above and change this state.
 			if (this.closed || this.identityEpoch !== epoch) return false;
 
 			if (reval.status === 'invalid') {
@@ -145,6 +147,7 @@ export class ConnectionAuth {
 			const base = reval.status === 'valid' ? this.applyIdentity(current, reval.identity) : current;
 			const permissions = await getPermissions(base, schema);
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- close() can run during the await above and change this state.
 			if (this.closed || this.identityEpoch !== epoch) return false;
 
 			this.accountabilityValue = { ...base, permissions };
@@ -164,6 +167,7 @@ export class ConnectionAuth {
 
 		try {
 			const reval = await this.revalidateStaticIdentity();
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- close() can run during the await above and change this state.
 			if (this.closed || this.identityEpoch !== epoch) return null;
 
 			if (reval.status === 'invalid') {
@@ -175,6 +179,7 @@ export class ConnectionAuth {
 			const base = reval.status === 'valid' ? this.applyIdentity(current, reval.identity) : current;
 			const permissions = await getPermissions(base, schema);
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- close() can run during the await above and change this state.
 			if (this.closed || this.identityEpoch !== epoch) return null;
 
 			return { ...base, permissions };

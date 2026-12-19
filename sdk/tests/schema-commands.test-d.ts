@@ -37,6 +37,6 @@ describe('schema command types', () => {
 			relations: [],
 		};
 
-		schemaDiff(v2);
+		assertType(schemaDiff(v2));
 	});
 });

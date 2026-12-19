@@ -124,7 +124,7 @@ function expectOk(res: Response, label: string): Response {
 	try {
 		return assertSetupResponse(res);
 	} catch (error) {
-		throw new Error(`${label}: ${(error as Error).message}`);
+		throw new Error(`${label}: ${(error as Error).message}`, { cause: error });
 	}
 }
 

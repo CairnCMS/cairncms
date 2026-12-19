@@ -114,7 +114,7 @@ describe('reconcileDesiredSchema fills omitted inner properties', () => {
 
 		const result = reconcileDesiredSchema(current, desired);
 
-		expect(firstField(result).meta.options).toEqual({ folder: 'docs' });
+		expect(firstField(result).meta?.options).toEqual({ folder: 'docs' });
 	});
 
 	it('treats an empty meta or schema container as every direct property omitted', () => {
@@ -207,7 +207,7 @@ describe('reconcileDesiredSchema fills omitted inner properties', () => {
 
 		const result = reconcileDesiredSchema(current, desired);
 
-		expect(result.relations[0]!.meta.sort_field).toBe('position');
+		expect(result.relations[0]!.meta?.sort_field).toBe('position');
 		expect(result.relations[0]!.schema!.on_delete).toBe('SET NULL');
 	});
 });

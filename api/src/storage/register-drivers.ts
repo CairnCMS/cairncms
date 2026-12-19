@@ -15,8 +15,6 @@ export const registerDrivers = async (storage: StorageManager) => {
 	for (const driverName of usedDrivers) {
 		const storageDriver = await getStorageDriver(driverName);
 
-		if (storageDriver) {
-			storage.registerDriver(driverName, storageDriver);
-		}
+		storage.registerDriver(driverName, storageDriver);
 	}
 };

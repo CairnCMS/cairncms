@@ -517,8 +517,10 @@ function processValues(env: Record<string, any>) {
 		}
 
 		// Convert values where the key is defined in typeMap
-		if (typeMap[key]) {
-			switch (typeMap[key]) {
+		const type = typeMap[key];
+
+		if (type) {
+			switch (type) {
 				case 'number':
 					env[key] = toNumber(value);
 					break;

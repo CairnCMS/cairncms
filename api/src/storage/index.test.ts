@@ -27,7 +27,8 @@ afterEach(() => {
 
 test('Returns storage from cache immediately if cache has been filled', async () => {
 	_cache.storage = mockStorage;
-	expect(await getStorage());
+	expect(await getStorage()).toBe(mockStorage);
+	expect(StorageManager).not.toHaveBeenCalled();
 });
 
 test('Validates STORAGE_LOCATIONS to exist in env', async () => {

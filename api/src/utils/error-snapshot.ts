@@ -102,6 +102,8 @@ function toPlain(value: unknown, walk: Walk, fromToJSON = false): unknown {
 		case 'function':
 		case 'symbol':
 			return undefined;
+		case 'object':
+			break;
 	}
 
 	const object = value as object;
