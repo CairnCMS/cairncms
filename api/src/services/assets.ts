@@ -73,7 +73,7 @@ export class AssetsService {
 
 	async statAsset(
 		id: string,
-		transformation: TransformationSet
+		transformation: TransformationSet = { transformationParams: {} }
 	): Promise<{ file: any; stat: Stat | null; transformed: boolean }> {
 		const { file, storageLocation, sourceFilename, transformedFilename, transformedExists } = await this._resolveAsset(
 			id,
@@ -93,7 +93,7 @@ export class AssetsService {
 
 	async getAsset(
 		id: string,
-		transformation: TransformationSet,
+		transformation: TransformationSet = { transformationParams: {} },
 		range?: Range
 	): Promise<{ stream: Readable; file: any; stat: Stat; range: ByteRange | undefined; transformed: boolean }> {
 		const { file, storageLocation, sourceFilename, transforms, transformedFilename, transformedExists } =

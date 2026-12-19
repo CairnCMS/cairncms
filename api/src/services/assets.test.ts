@@ -472,6 +472,78 @@ describe('AssetsService.getAsset byte ranges', () => {
 	});
 });
 
+describe('AssetsService without a transformation', () => {
+	let db: MockedFunction<Knex>;
+	let tracker: Tracker;
+	const schema = { collections: {}, relations: [] } as unknown as SchemaOverview;
+
+	const adminAccountability: Accountability = {
+		user: 'admin-uuid',
+		role: 'role-uuid',
+		admin: true,
+		app: true,
+		ip: '127.0.0.1',
+		permissions: [],
+	};
+
+	beforeAll(() => {
+		db = vi.mocked(knex.default({ client: MockClient }));
+		tracker = createTracker(db);
+	});
+
+	beforeEach(() => {
+		storageRead.mockReset().mockResolvedValue(Readable.from([]));
+		storageStat.mockReset().mockResolvedValue({ size: 1024, modified: new Date('2026-05-13T00:00:00.000Z') });
+		storageExists.mockReset().mockResolvedValue(true);
+		checkAccessSpy.mockReset().mockResolvedValue(undefined);
+	});
+
+	afterEach(() => {
+		tracker.reset();
+	});
+
+	it('reads the original of an image', async () => {
+		primeKnex(tracker);
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.getAsset(VALID_UUID);
+
+		expect(result.transformed).toBe(false);
+		expect(storageRead.mock.calls).toEqual([[FILE_DISK_NAME, undefined]]);
+	});
+
+	it('stats the original of an image', async () => {
+		primeKnex(tracker);
+		const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+		const result = await service.statAsset(VALID_UUID);
+
+		expect(result.transformed).toBe(false);
+		expect(storageStat).toHaveBeenCalledWith(FILE_DISK_NAME);
+	});
+
+	it.each(['getAsset', 'statAsset'] as const)(
+		'refuses %s for a caller without read access before touching storage',
+		async (method) => {
+			primeKnex(tracker);
+			checkAccessSpy.mockRejectedValue(new ForbiddenException());
+
+			const service = new AssetsService({
+				knex: db,
+				accountability: { ...adminAccountability, user: 'user-uuid', admin: false },
+				schema,
+			});
+
+			await expect(service[method](VALID_UUID)).rejects.toBeInstanceOf(ForbiddenException);
+
+			expect(checkAccessSpy).toHaveBeenCalledWith('read', 'directus_files', VALID_UUID);
+			expect(storageExists).not.toHaveBeenCalled();
+			expect(storageStat).not.toHaveBeenCalled();
+			expect(storageRead).not.toHaveBeenCalled();
+		}
+	);
+});
+
 describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46mx)', () => {
 	let db: MockedFunction<Knex>;
 	let tracker: Tracker;
