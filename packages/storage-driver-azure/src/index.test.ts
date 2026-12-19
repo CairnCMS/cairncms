@@ -1,8 +1,7 @@
-import type { ContainerClient } from '@azure/storage-blob';
+import type { BlobUploadCommonResponse, ContainerClient, Pipeline } from '@azure/storage-blob';
 import type { Mock } from 'vitest';
-import { BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-blob';
+import { BlobServiceClient, BlockBlobClient, newPipeline, StorageSharedKeyCredential } from '@azure/storage-blob';
 import { normalizePath } from '@cairncms/utils';
-import { isReadableStream } from '@cairncms/utils/node';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, test, vi, beforeEach } from 'vitest';
@@ -23,7 +22,6 @@ import {
 	randGitShortSha as randUnique,
 } from '@ngneat/falso';
 
-vi.mock('@cairncms/utils/node');
 vi.mock('@cairncms/utils');
 vi.mock('@azure/storage-blob');
 vi.mock('node:path');
@@ -115,6 +113,10 @@ describe('#constructor', () => {
 			return mockSignedCredentials;
 		});
 
+		const mockPipeline = {} as Pipeline;
+
+		vi.mocked(newPipeline).mockReturnValueOnce(mockPipeline);
+
 		const mockContainerClient = {} as ContainerClient;
 
 		const mockBlobServiceClient = {
@@ -131,11 +133,13 @@ describe('#constructor', () => {
 			accountKey: sample.config.accountKey,
 		});
 
-		expect(BlobServiceClient).toHaveBeenCalledWith(
-			`https://${sample.config.accountName}.blob.core.windows.net`,
-			mockSignedCredentials
-		);
+		expect(vi.mocked(newPipeline).mock.lastCall![0]).toBe(mockSignedCredentials);
 
+		const [url, pipeline] = vi.mocked(BlobServiceClient).mock.lastCall!;
+
+		expect(url).toBe(`https://${sample.config.accountName}.blob.core.windows.net`);
+		expect(pipeline).toBe(mockPipeline);
+		expect(driver['pipeline']).toBe(mockPipeline);
 		expect(mockBlobServiceClient.getContainerClient).toHaveBeenCalledWith(sample.config.containerName);
 		expect(driver['containerClient']).toBe(mockContainerClient);
 	});
@@ -147,6 +151,10 @@ describe('#constructor', () => {
 			vi.mocked(StorageSharedKeyCredential).mockImplementationOnce(function () {
 				return mockSignedCredentials;
 			});
+
+			const mockPipeline = {} as Pipeline;
+
+			vi.mocked(newPipeline).mockReturnValueOnce(mockPipeline);
 
 			const mockContainerClient = {} as ContainerClient;
 
@@ -165,7 +173,13 @@ describe('#constructor', () => {
 				endpoint: sample.config.endpoint,
 			});
 
-			expect(BlobServiceClient).toHaveBeenCalledWith(sample.config.endpoint, mockSignedCredentials);
+			expect(vi.mocked(newPipeline).mock.lastCall![0]).toBe(mockSignedCredentials);
+
+			const [url, pipeline] = vi.mocked(BlobServiceClient).mock.lastCall!;
+
+			expect(url).toBe(sample.config.endpoint);
+			expect(pipeline).toBe(mockPipeline);
+			expect(driver['pipeline']).toBe(mockPipeline);
 
 			expect(mockBlobServiceClient.getContainerClient).toHaveBeenCalledWith(sample.config.containerName);
 			expect(driver['containerClient']).toBe(mockContainerClient);
@@ -282,41 +296,53 @@ describe('#read', () => {
 });
 
 describe('#write', () => {
-	let mockUploadStream: Mock;
+	const blobUrl = 'https://account.blob.core.windows.net/container/blob.png';
+
 	let mockBlockBlobClient: Mock;
+	let mockPipeline: Pipeline;
+	let source: PassThrough;
 
 	beforeEach(() => {
-		mockUploadStream = vi.fn();
-
-		mockBlockBlobClient = vi.fn().mockReturnValue({
-			uploadStream: mockUploadStream,
-		});
+		mockBlockBlobClient = vi.fn().mockReturnValue({ url: blobUrl });
+		mockPipeline = {} as Pipeline;
+		source = new PassThrough();
+		source.end(sample.text);
 
 		driver['containerClient'] = {
 			getBlockBlobClient: mockBlockBlobClient,
 		} as unknown as ContainerClient;
 
-		vi.mocked(isReadableStream).mockReturnValue(true);
+		driver['pipeline'] = mockPipeline;
+
+		vi.mocked(BlockBlobClient.prototype.uploadStream).mockImplementation(async (stream) => {
+			stream.resume();
+			return {} as BlobUploadCommonResponse;
+		});
 	});
 
-	test('Gets BlockBlobClient for file path', async () => {
-		await driver.write(sample.path.input, sample.stream);
+	test('Creates the upload client from the blob URL and the shared pipeline', async () => {
+		await driver.write(sample.path.input, source);
 
 		expect(mockBlockBlobClient).toHaveBeenCalledWith(sample.path.inputFull);
+
+		const [url, pipeline] = vi.mocked(BlockBlobClient).mock.lastCall!;
+
+		expect(url).toBe(blobUrl);
+		expect(pipeline).toBe(mockPipeline);
 	});
 
 	test('Uploads stream through uploadStream', async () => {
-		await driver.write(sample.path.input, sample.stream);
+		await driver.write(sample.path.input, source);
 
-		expect(mockUploadStream).toHaveBeenCalledWith(sample.stream, undefined, undefined, {
+		expect(BlockBlobClient.prototype.uploadStream).toHaveBeenCalledWith(source, undefined, undefined, {
 			blobHTTPHeaders: { blobContentType: 'application/octet-stream' },
 		});
 	});
 
 	test('Allows optional mime type to be set', async () => {
-		await driver.write(sample.path.input, sample.stream, sample.file.type);
+		await driver.write(sample.path.input, source, sample.file.type);
 
-		expect(mockUploadStream).toHaveBeenCalledWith(sample.stream, undefined, undefined, {
+		expect(BlockBlobClient.prototype.uploadStream).toHaveBeenCalledWith(source, undefined, undefined, {
 			blobHTTPHeaders: { blobContentType: sample.file.type },
 		});
 	});
