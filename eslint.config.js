@@ -4,6 +4,7 @@ const { defineConfig, includeIgnoreFile } = require('eslint/config');
 const js = require('@eslint/js');
 const tsPlugin = require('@typescript-eslint/eslint-plugin');
 const tsParser = require('@typescript-eslint/parser');
+const vitest = require('@vitest/eslint-plugin');
 const vue = require('eslint-plugin-vue');
 const vueParser = require('vue-eslint-parser');
 const prettierConfig = require('eslint-config-prettier');
@@ -11,6 +12,10 @@ const prettierPlugin = require('eslint-plugin-prettier');
 const globals = require('globals');
 
 const codeFiles = ['**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,vue}'];
+
+// Helpers named expect* or assert* count as assertions, as does supertest's request(...).expect(...).
+const testAssertionNames = ['expect*', 'assert*', 'request.**.expect'];
+const integrationTestFunctions = ['test', 'it', 'appTest', 'echoTest', 'identityTest'];
 
 // Project rules and options that differ from the recommended presets.
 const coreRules = {
@@ -249,6 +254,54 @@ module.exports = defineConfig([
 			'**/__fixtures__/**/*.{ts,cts,mts}',
 		],
 		rules: { '@typescript-eslint/no-unnecessary-condition': 'off' },
+	},
+	{
+		files: [
+			'{api,app,packages,sdk}/**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+			'{api,app,packages,sdk}/**/*.{test,spec}-d.{ts,cts,mts,tsx}',
+			'sdk/tests/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+			'tests/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+		],
+		ignores: ['packages/extensions-sdk/templates/**'],
+		plugins: { vitest },
+		rules: {
+			'vitest/no-focused-tests': 'error',
+			'vitest/no-disabled-tests': 'error',
+			'vitest/warn-todo': 'error',
+			'vitest/expect-expect': ['error', { assertFunctionNames: testAssertionNames }],
+			'vitest/valid-expect': ['error', { maxArgs: 2 }],
+		},
+	},
+	{
+		// Integration tests use test functions their fixtures build, which the Vitest plugin doesn't recognize.
+		files: ['tests/integration/**/*.test.ts'],
+		rules: {
+			'vitest/expect-expect': [
+				'error',
+				{ assertFunctionNames: testAssertionNames, additionalTestBlockFunctions: integrationTestFunctions },
+			],
+			'no-restricted-properties': [
+				'error',
+				...integrationTestFunctions.flatMap((object) =>
+					['only', 'skip', 'todo'].map((property) => ({
+						object,
+						property,
+						message: 'Remove `.only`, `.skip`, or `.todo`. Use `describeForVendors` for vendor-specific tests.',
+					}))
+				),
+			],
+		},
+	},
+	{
+		// Controls are deliberately invalid tests that check how the harness reports them.
+		files: ['tests/integration/harness/controls/**'],
+		rules: {
+			'vitest/no-focused-tests': 'off',
+			'vitest/no-disabled-tests': 'off',
+			'vitest/warn-todo': 'off',
+			'vitest/expect-expect': 'off',
+			'vitest/valid-expect': 'off',
+		},
 	},
 	{
 		// Flow execution in this file is being reworked separately.

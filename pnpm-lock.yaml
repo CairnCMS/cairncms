@@ -68,6 +68,9 @@ importers:
       '@typescript-eslint/parser':
         specifier: 8.73.0
         version: 8.73.0(eslint@10.15.0)(typescript@5.0.4)
+      '@vitest/eslint-plugin':
+        specifier: 1.6.27
+        version: 1.6.27(@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4)(vitest@4.1.12)
       eslint:
         specifier: 10.15.0
         version: 10.15.0
@@ -3674,6 +3677,22 @@ packages:
       vitest: 4.1.12
     peerDependenciesMeta:
       '@vitest/browser':
+        optional: true
+
+  '@vitest/eslint-plugin@1.6.27':
+    resolution: {integrity: sha512-X1RCAfwbatG4GFbJ/1PIHP9MSZMt0JJThqbYID+vS4L783k6QGlLPe421wQE8dHXuGCcenVLsydiM4qzsYWxhg==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      '@typescript-eslint/eslint-plugin': '*'
+      eslint: '>=8.57.0'
+      typescript: '>=5.0.0'
+      vitest: '*'
+    peerDependenciesMeta:
+      '@typescript-eslint/eslint-plugin':
+        optional: true
+      typescript:
+        optional: true
+      vitest:
         optional: true
 
   '@vitest/expect@4.1.12':
@@ -10779,7 +10798,20 @@ snapshots:
       obug: 2.2.1
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+
+  '@vitest/eslint-plugin@1.6.27(@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4)(vitest@4.1.12)':
+    dependencies:
+      '@typescript-eslint/scope-manager': 8.73.0
+      '@typescript-eslint/utils': 8.73.0(eslint@10.15.0)(typescript@5.0.4)
+      eslint: 10.15.0
+    optionalDependencies:
+      '@typescript-eslint/eslint-plugin': 8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4)
+      typescript: 5.0.4
+      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+    transitivePeerDependencies:
+      - '@typescript/native'
+      - supports-color
 
   '@vitest/expect@4.1.12':
     dependencies:
