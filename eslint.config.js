@@ -15,7 +15,7 @@ const codeFiles = ['**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,vue}'];
 
 // Helpers named expect* or assert* count as assertions, as does supertest's request(...).expect(...).
 const testAssertionNames = ['expect*', 'assert*', 'request.**.expect'];
-const integrationTestFunctions = ['test', 'it', 'appTest', 'echoTest', 'identityTest'];
+const integrationTestFunctions = ['test', 'it', 'appTest', 'echoTest', 'identityTest', 'schemaTest'];
 
 // Project rules and options that differ from the recommended presets.
 const coreRules = {
