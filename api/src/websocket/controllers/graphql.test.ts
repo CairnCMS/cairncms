@@ -289,7 +289,7 @@ function hasType(frames: Record<string, any>[], type: string): boolean {
 	return frames.some((frame) => frame['type'] === type);
 }
 
-function waitForAck(frames: Record<string, any>[]): Promise<void> {
+function expectAck(frames: Record<string, any>[]): Promise<void> {
 	return vi.waitFor(() => expect(hasType(frames, 'connection_ack')).toBe(true));
 }
 
@@ -318,21 +318,21 @@ describe('GraphQL connection_init authentication', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 	});
 
 	it('public acknowledges an anonymous init with a null payload', async () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init', payload: null });
-		await waitForAck(frames);
+		await expectAck(frames);
 	});
 
 	it('public elevates and acknowledges a valid-token init', async () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init', payload: { access_token: signUser('alice') } });
-		await waitForAck(frames);
+		await expectAck(frames);
 	});
 
 	it('public closes 4403 on an invalid-token init', async () => {
@@ -346,7 +346,7 @@ describe('GraphQL connection_init authentication', () => {
 		harness = await createHarness({ authMode: 'handshake' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init', payload: { access_token: signUser('alice') } });
-		await waitForAck(frames);
+		await expectAck(frames);
 	});
 
 	it('handshake closes 4403 on a token-less init', async () => {
@@ -360,7 +360,7 @@ describe('GraphQL connection_init authentication', () => {
 		harness = await createHarness({ authMode: 'strict' });
 		const { ws, frames } = await connect(harness, { authorization: `Bearer ${signUser('alice')}` });
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 	});
 
 	it('strict closes 4403 on a token-bearing init', async () => {
@@ -397,7 +397,7 @@ describe('GraphQL connection_init lifecycle', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames, closed } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 		send(ws, { type: 'connection_init' });
 		expect((await closed).code).toBe(4429);
 	});
@@ -412,13 +412,13 @@ describe('GraphQL connection_init lifecycle', () => {
 
 		const first = await connect(harness);
 		send(first.ws, { type: 'connection_init', payload: { access_token: initial } });
-		await waitForAck(first.frames);
+		await expectAck(first.frames);
 		first.ws.close();
 		await first.closed;
 
 		const second = await connect(harness);
 		send(second.ws, { type: 'connection_init', payload: { access_token: refreshed } });
-		await waitForAck(second.frames);
+		await expectAck(second.frames);
 
 		await vi.waitFor(() => expect(controller.clientSnapshot().size).toBe(1));
 		const client = [...controller.clientSnapshot()][0]!;
@@ -453,7 +453,7 @@ describe('GraphQL connection_init lifecycle', () => {
 			await acked;
 
 			vi.advanceTimersByTime(3_600_000);
-			await closed;
+			await expect(closed).resolves.toBeDefined();
 		});
 	}
 });
@@ -504,7 +504,7 @@ describe('GraphQL onSubscribe gate', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'big', payload: { query: 'subscription { articles_mutated }' } });
 		await waitForId(frames, 'error', 'big');
@@ -517,7 +517,7 @@ describe('GraphQL onSubscribe gate', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init', payload: { access_token: signAdmin('root') } });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'meta', payload: { query: 'query { __schema { queryType { name } } }' } });
 		await waitForId(frames, 'error', 'meta');
@@ -529,7 +529,7 @@ describe('GraphQL onSubscribe gate', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'bad', payload: { query: 'subscription {' } });
 		await waitForId(frames, 'error', 'bad');
@@ -541,7 +541,7 @@ describe('GraphQL onSubscribe gate', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'op', payload: { query: '{ ok }' } });
 		await waitForId(frames, 'error', 'op');
@@ -559,7 +559,7 @@ describe('GraphQL onSubscribe gate', () => {
 		harness = await createHarness({ authMode: 'public', controllerClass: RefreshFailController });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'auth', payload: { query: 'subscription { articles_mutated }' } });
 		await waitForId(frames, 'error', 'auth');
@@ -574,7 +574,7 @@ describe('GraphQL error redaction', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'e1', payload: { query: 'subscription { articles_mutate }' } });
 		await waitForId(frames, 'error', 'e1');
@@ -588,7 +588,7 @@ describe('GraphQL error redaction', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, {
 			type: 'subscribe',
@@ -611,7 +611,7 @@ describe('GraphQL subscribe', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'sub', payload: { query: 'subscription { articles_mutated }' } });
 		await waitForId(frames, 'next', 'sub');
@@ -627,7 +627,7 @@ describe('GraphQL subscribe', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		harness.getSchema.mockClear();
 
@@ -648,7 +648,7 @@ describe('GraphQL subscribe', () => {
 
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'sub', payload: { query: 'subscription { articles_mutated }' } });
 		await waitForId(frames, 'next', 'sub');
@@ -666,7 +666,7 @@ describe('GraphQL subscribe', () => {
 
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'sub', payload: { query: 'subscription { articles_mutated }' } });
 		await waitForId(frames, 'error', 'sub');
@@ -681,7 +681,7 @@ describe('GraphQL resource safety', () => {
 		harness = await createHarness({ authMode: 'public', admission });
 		const { ws, frames, closed } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		const id = 'x'.repeat(200);
 		send(ws, { type: 'subscribe', id, payload: { query: 'subscription { articles_mutated }' } });
@@ -707,7 +707,7 @@ describe('GraphQL resource safety', () => {
 		harness = await createHarness({ authMode: 'public' });
 		const { ws, frames } = await connect(harness);
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		send(ws, { type: 'subscribe', id: 'sub', payload: { query: 'subscription { articles_mutated }' } });
 		await waitForId(frames, 'next', 'sub');
@@ -761,7 +761,7 @@ describe('GraphQL heartbeat', () => {
 		const pinged = new Promise<void>((resolve) => ws.on('ping', () => resolve()));
 
 		send(ws, { type: 'connection_init' });
-		await waitForAck(frames);
+		await expectAck(frames);
 
 		expect(admission.reserve('graphql', '9.9.9.9')).toBeNull();
 
@@ -785,7 +785,7 @@ describe('GraphQL operation backpressure', () => {
 		try {
 			const { ws, frames, closed } = await connect(harness);
 			send(ws, { type: 'connection_init' });
-			await waitForAck(frames);
+			await expectAck(frames);
 
 			send(ws, { type: 'subscribe', id: 'X', payload: { query: 'subscription { articles_mutated }' } });
 			await controller.gateEntered.promise;
