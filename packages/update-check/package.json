@@ -32,6 +32,7 @@
 	},
 	"devDependencies": {
 		"@ngneat/falso": "6.4.0",
+		"@types/node": "22.19.17",
 		"@types/semver": "7.3.13",
 		"@vitest/coverage-v8": "4.1.12",
 		"typescript": "5.0.4",
