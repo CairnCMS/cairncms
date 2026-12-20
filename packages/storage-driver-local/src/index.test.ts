@@ -162,6 +162,12 @@ describe('#read', () => {
 
 		expect(createReadStream).toHaveBeenCalledWith(sample.path.inputFull, sample.range);
 	});
+
+	test('Keeps a range covering only the first byte', async () => {
+		await driver.read(sample.path.input, { start: 0, end: 0 });
+
+		expect(createReadStream).toHaveBeenCalledWith(sample.path.inputFull, { start: 0, end: 0 });
+	});
 });
 
 describe('#stat', () => {
