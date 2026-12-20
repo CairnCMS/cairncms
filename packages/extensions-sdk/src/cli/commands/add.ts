@@ -124,9 +124,11 @@ export async function runAdd(extensionPath: string): Promise<void> {
 
 		const newExtensionOptions: ExtensionOptions = { ...extensionOptions, entries: newEntries };
 
+		const languages = getLanguageFromEntries(newEntries);
+
 		const devDependencies = getExtensionDevDeps(
 			newEntries.map((entry) => entry.type),
-			getLanguageFromEntries(newEntries)
+			languages
 		);
 
 		// A confined bundle's server entries author against the server API package.
@@ -140,7 +142,7 @@ export async function runAdd(extensionPath: string): Promise<void> {
 			devDependencies: mergeDevDeps(extensionManifest, devDependencies),
 		};
 
-		ensureTypecheckScript(newExtensionManifest);
+		ensureTypecheckScript(newExtensionManifest, languages);
 
 		await fse.writeJSON(packagePath, newExtensionManifest, { spaces: indent ?? '\t' });
 
@@ -289,6 +291,8 @@ export async function runAdd(extensionPath: string): Promise<void> {
 			hidden: extensionOptions.hidden,
 		};
 
+		const languages = getLanguageFromEntries(entries);
+
 		const newExtensionManifest = {
 			...extensionManifest,
 			name: EXTENSION_NAME_REGEX.test(extensionName) ? extensionName : `cairncms-extension-${extensionName}`,
@@ -298,12 +302,12 @@ export async function runAdd(extensionPath: string): Promise<void> {
 				extensionManifest,
 				getExtensionDevDeps(
 					entries.map((entry) => entry.type),
-					getLanguageFromEntries(entries)
+					languages
 				)
 			),
 		};
 
-		ensureTypecheckScript(newExtensionManifest);
+		ensureTypecheckScript(newExtensionManifest, languages);
 
 		await fse.writeJSON(packagePath, newExtensionManifest, { spaces: indent ?? '\t' });
 

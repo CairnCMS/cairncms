@@ -64,26 +64,30 @@ test('TypeScript scaffold devDeps are exact, SDK-pinned versions', () => {
 	}
 });
 
-test('ensureTypecheckScript adds the typecheck script only when needed and never clobbers a custom one', () => {
-	const tsManifest: Record<string, any> = {
+test("ensureTypecheckScript follows the entries' languages and never clobbers a custom script", () => {
+	const tsManifest: Record<string, any> = { scripts: { build: 'cairncms-extension build' } };
+	ensureTypecheckScript(tsManifest, ['typescript']);
+	expect(tsManifest['scripts'].typecheck).toBe('tsc --noEmit');
+	expect(tsManifest['scripts'].build).toBe('cairncms-extension build');
+
+	const mixedManifest: Record<string, any> = { scripts: {} };
+	ensureTypecheckScript(mixedManifest, ['javascript', 'typescript']);
+	expect(mixedManifest['scripts'].typecheck).toBe('tsc --noEmit');
+
+	const jsWithToolingManifest: Record<string, any> = {
 		scripts: { build: 'cairncms-extension build' },
 		devDependencies: { typescript: '5.0.4' },
 	};
 
-	ensureTypecheckScript(tsManifest);
-	expect(tsManifest['scripts'].typecheck).toBe('tsc --noEmit');
-	expect(tsManifest['scripts'].build).toBe('cairncms-extension build');
+	ensureTypecheckScript(jsWithToolingManifest, ['javascript']);
+	expect(jsWithToolingManifest['scripts'].typecheck).toBeUndefined();
 
-	const jsManifest: Record<string, any> = { scripts: { build: 'cairncms-extension build' }, devDependencies: {} };
-	ensureTypecheckScript(jsManifest);
-	expect(jsManifest['scripts'].typecheck).toBeUndefined();
+	const emptyBundleManifest: Record<string, any> = { scripts: {} };
+	ensureTypecheckScript(emptyBundleManifest, []);
+	expect(emptyBundleManifest['scripts'].typecheck).toBeUndefined();
 
-	const customManifest: Record<string, any> = {
-		scripts: { typecheck: 'tsc --noEmit --strict' },
-		devDependencies: { typescript: '5.0.4' },
-	};
-
-	ensureTypecheckScript(customManifest);
+	const customManifest: Record<string, any> = { scripts: { typecheck: 'tsc --noEmit --strict' } };
+	ensureTypecheckScript(customManifest, ['typescript']);
 	expect(customManifest['scripts'].typecheck).toBe('tsc --noEmit --strict');
 });
 

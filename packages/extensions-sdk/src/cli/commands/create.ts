@@ -20,6 +20,7 @@ import { execa } from 'execa';
 import fse from 'fs-extra';
 import ora from 'ora';
 import path from 'path';
+import type { Language } from '../types.js';
 import getPackageManager from '../utils/get-package-manager.js';
 import getSdkVersion from '../utils/get-sdk-version.js';
 import { isLanguage, languageToShort } from '../utils/languages.js';
@@ -119,7 +120,7 @@ async function createPackageExtension({
 		? { ...getExtensionDevDeps(type), '@cairncms/extensions-server-api': getSdkVersion() }
 		: getExtensionDevDeps(type);
 
-	const packageManifest = getPackageManifest(name, options, devDeps);
+	const packageManifest = getPackageManifest(name, options, devDeps, []);
 
 	await fse.writeJSON(path.join(targetPath, 'package.json'), packageManifest, { spaces: '\t' });
 
@@ -224,7 +225,7 @@ async function createLocalExtension({
 		? { ...getExtensionDevDeps(type, language), '@cairncms/extensions-server-api': getSdkVersion() }
 		: getExtensionDevDeps(type, language);
 
-	const packageManifest = getPackageManifest(name, options, devDeps);
+	const packageManifest = getPackageManifest(name, options, devDeps, [language]);
 
 	await fse.writeJSON(path.join(targetPath, 'package.json'), packageManifest, { spaces: '\t' });
 
@@ -243,7 +244,12 @@ async function createLocalExtension({
 	log(getDoneMessage(type, targetDir, targetPath, packageManager));
 }
 
-function getPackageManifest(name: string, options: ExtensionOptions, deps: Record<string, string>) {
+function getPackageManifest(
+	name: string,
+	options: ExtensionOptions,
+	deps: Record<string, string>,
+	languages: Language[]
+) {
 	const packageManifest: Record<string, any> = {
 		name: EXTENSION_NAME_REGEX.test(name) ? name : `cairncms-extension-${name}`,
 		description: 'Please enter a description for your extension',
@@ -264,7 +270,7 @@ function getPackageManifest(name: string, options: ExtensionOptions, deps: Recor
 		packageManifest['scripts']['add'] = 'cairncms-extension add';
 	}
 
-	ensureTypecheckScript(packageManifest);
+	ensureTypecheckScript(packageManifest, languages);
 
 	return packageManifest;
 }

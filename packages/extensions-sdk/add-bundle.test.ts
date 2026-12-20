@@ -241,6 +241,88 @@ describe('add mutates the bundle manifest and scaffolds entry sources', () => {
 	});
 });
 
+describe("the typecheck script follows the resulting bundle's languages", () => {
+	async function writeManifestWith(options: Record<string, unknown>, name: string, fields: Record<string, unknown>) {
+		await writeManifest(options, name);
+		const manifest = await fse.readJson(resolve(dir, 'package.json'));
+		await fse.writeJson(resolve(dir, 'package.json'), { ...manifest, ...fields });
+	}
+
+	async function convertWithEntry(language: string) {
+		await fse.outputFile(resolve(dir, 'src', 'index.js'), 'export default {};\n');
+		prompt.mockResolvedValueOnce({ proceed: true });
+
+		prompt.mockResolvedValueOnce({
+			type: 'hook',
+			name: 'new-hook',
+			language,
+			convertName: 'solo',
+			extensionName: 'combined',
+		});
+
+		await runAdd(dir);
+	}
+
+	const jsTooling = { devDependencies: { typescript: '5.0.4' } };
+
+	test('no script when a JavaScript entry joins a JavaScript bundle that installs TypeScript for tooling', async () => {
+		await writeManifestWith(
+			{ type: 'bundle', path: { app: 'dist/app.js', api: 'dist/api.js' }, entries: [], host: '^1.0.0' },
+			'cairncms-extension-fixture',
+			jsTooling
+		);
+
+		prompt.mockResolvedValueOnce({ type: 'hook', name: 'js-hook', language: 'javascript' });
+		await runAdd(dir);
+
+		const manifest = await fse.readJson(resolve(dir, 'package.json'));
+
+		expect(manifest.devDependencies.typescript).toBe('5.0.4');
+		expect(manifest.scripts?.typecheck).toBeUndefined();
+	});
+
+	test('no script when converting a JavaScript extension that installs TypeScript for tooling', async () => {
+		await writeManifestWith(
+			{ type: 'interface', path: 'dist/index.js', source: 'src/index.js', host: '^1.0.0' },
+			'cairncms-extension-solo',
+			jsTooling
+		);
+
+		await convertWithEntry('javascript');
+
+		const manifest = await fse.readJson(resolve(dir, 'package.json'));
+
+		expect(manifest.devDependencies.typescript).toBe('5.0.4');
+		expect(manifest.scripts?.typecheck).toBeUndefined();
+	});
+
+	test('a script when a JavaScript entry joins a bundle with a TypeScript entry', async () => {
+		await writeManifest({
+			type: 'bundle',
+			path: { app: 'dist/app.js', api: 'dist/api.js' },
+			entries: [{ type: 'interface', name: 'ts-iface', source: 'src/ts-iface/index.ts' }],
+			host: '^1.0.0',
+		});
+
+		prompt.mockResolvedValueOnce({ type: 'hook', name: 'js-hook', language: 'javascript' });
+		await runAdd(dir);
+
+		expect((await fse.readJson(resolve(dir, 'package.json'))).scripts.typecheck).toBe('tsc --noEmit');
+	});
+
+	test('a custom script survives converting into a bundle with a TypeScript entry', async () => {
+		await writeManifestWith(
+			{ type: 'interface', path: 'dist/index.js', source: 'src/index.js', host: '^1.0.0' },
+			'cairncms-extension-solo',
+			{ scripts: { typecheck: 'vue-tsc --noEmit' } }
+		);
+
+		await convertWithEntry('typescript');
+
+		expect((await fse.readJson(resolve(dir, 'package.json'))).scripts.typecheck).toBe('vue-tsc --noEmit');
+	});
+});
+
 describe('add keeps the existing dev dependencies', () => {
 	const existingDevDependencies = { eslint: '9.0.0', typescript: '5.0.4' };
 
