@@ -13,7 +13,7 @@ vi.mock('../logger.js', () => ({
 	default: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn(), trace: vi.fn() },
 }));
 
-import { getStorage } from './index.js';
+import { _cache, getStorage } from './index.js';
 
 let root: string;
 
@@ -25,7 +25,10 @@ beforeAll(async () => {
 	await writeFile(keyFilename, JSON.stringify({ type: 'service_account', project_id: 'key-project' }));
 
 	Object.assign(hoisted.env, {
-		STORAGE_LOCATIONS: 'cloudinary,incomplete,gcs,local',
+		STORAGE_LOCATIONS: 'cloudinary,incomplete,gcs,broken,blank,local',
+		STORAGE_BROKEN_DRIVER: 'bogus',
+		STORAGE_BLANK_DRIVER: 'local',
+		STORAGE_BLANK_ROOT: '',
 		STORAGE_GCS_DRIVER: 'gcs',
 		STORAGE_GCS_BUCKET: 'media',
 		STORAGE_GCS_KEY_FILENAME: keyFilename,
@@ -50,6 +53,19 @@ afterAll(async () => {
 	vi.unstubAllEnvs();
 	delete process.env['CLOUDINARY_URL'];
 	await rm(root, { recursive: true, force: true });
+});
+
+describe('A caller that resumes while storage is being set up', () => {
+	test('gets the manager only after every location is registered', async () => {
+		_cache.storage = null;
+
+		const first = getStorage();
+		await import('@cairncms/storage');
+		const second = await getStorage();
+
+		expect(() => second.location('local')).not.toThrow();
+		expect(second).toBe(await first);
+	});
 });
 
 describe('Cloudinary locations ahead of a local one, with a malformed CLOUDINARY_URL', () => {
@@ -91,5 +107,34 @@ describe('A Google Cloud Storage location with an incomplete service account key
 		const storage = await getStorage();
 
 		await expect(storage.location('gcs').stat('a.txt')).rejects.toThrow('client_email');
+	});
+});
+
+describe('A location whose driver does not exist, ahead of a local one', () => {
+	test('registers the local one, which keeps working', async () => {
+		const storage = await getStorage();
+		const local = storage.location('local');
+
+		await local.write('broken-probe.txt', Readable.from(['local bytes']));
+
+		expect(await text(await local.read('broken-probe.txt'))).toBe('local bytes');
+	});
+
+	test('fails only the operations of the location without a driver', async () => {
+		const storage = await getStorage();
+
+		await expect(storage.location('broken').stat('a.txt')).rejects.toThrow(
+			`Storage location "broken" is unavailable: its driver "bogus" doesn't exist.`
+		);
+	});
+});
+
+describe('A local location with an empty root, ahead of a local one with its own root', () => {
+	test('is unavailable instead of using the working directory', async () => {
+		const storage = await getStorage();
+
+		await expect(storage.location('blank').stat('blank-probe.txt')).rejects.toThrow(
+			`Storage location "blank" is unavailable: the "local" driver rejected its STORAGE_BLANK_* settings (Error).`
+		);
 	});
 });

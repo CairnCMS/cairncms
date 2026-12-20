@@ -1,5 +1,4 @@
 import type { Accountability, SchemaOverview } from '@cairncms/types';
-import { toArray } from '@cairncms/utils';
 import type { Knex } from 'knex';
 import { merge } from 'lodash-es';
 import { Readable } from 'node:stream';
@@ -16,6 +15,7 @@ import getMailer from '../mailer.js';
 import { rateLimiterGlobal } from '../middleware/rate-limiter-global.js';
 import { rateLimiter } from '../middleware/rate-limiter-ip.js';
 import { SERVER_ONLINE } from '../server.js';
+import { getStorageLocations, INVALID_DEFAULT_LOCATION } from '../storage/get-storage-locations.js';
 import { getStorage } from '../storage/index.js';
 import type { AbstractServiceOptions } from '../types/index.js';
 import { version } from '../utils/package.js';
@@ -364,10 +364,17 @@ export class ServerService {
 
 		async function testStorage(): Promise<Record<string, HealthCheck[]>> {
 			const storage = await getStorage();
+			const { names, defaultLocation } = getStorageLocations();
 
 			const checks: Record<string, HealthCheck[]> = {};
 
-			for (const location of toArray(env['STORAGE_LOCATIONS'])) {
+			if (defaultLocation === undefined) {
+				checks['storage:locations'] = [
+					{ status: 'error', componentType: 'objectstore', output: INVALID_DEFAULT_LOCATION },
+				];
+			}
+
+			for (const location of names) {
 				const disk = storage.location(location);
 				const envThresholdKey = `STORAGE_${location}_HEALTHCHECK_THRESHOLD`.toUpperCase();
 

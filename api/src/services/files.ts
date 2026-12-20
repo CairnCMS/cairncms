@@ -6,7 +6,6 @@ import {
 } from '@cairncms/exceptions';
 import type { Query } from '@cairncms/types';
 import formatTitle from '@cairncms/format-title';
-import { toArray } from '@cairncms/utils';
 import encodeURL from 'encodeurl';
 import exif from 'exif-reader';
 import type { IccProfile } from 'icc';
@@ -23,6 +22,7 @@ import emitter from '../emitter.js';
 import env from '../env.js';
 import logger from '../logger.js';
 import { getAxios } from '../request/index.js';
+import { defaultStorageLocation } from '../storage/get-storage-locations.js';
 import { getStorage } from '../storage/index.js';
 import type { AbstractServiceOptions, File, Metadata, MutationOptions, PrimaryKey } from '../types/index.js';
 import { getMaxUploadSize } from '../utils/get-max-upload-size.js';
@@ -469,6 +469,7 @@ export class FilesService extends ItemsService {
 		}
 
 		let existingStorage: string | undefined;
+		let newFileStorage: string | undefined;
 
 		if (primaryKey !== undefined) {
 			const existingFile = await this.knex.select('storage').from('directus_files').where({ id: primaryKey }).first();
@@ -506,6 +507,8 @@ export class FilesService extends ItemsService {
 			if (this.accountability && this.accountability.admin !== true && !fileCreatePermissions) {
 				throw new ForbiddenException();
 			}
+
+			newFileStorage = importBody.storage ?? defaultStorageLocation();
 		}
 
 		let fileResponse;
@@ -543,7 +546,7 @@ export class FilesService extends ItemsService {
 
 				payload = {
 					filename_download: filename,
-					storage: toArray(env['STORAGE_LOCATIONS'])[0],
+					storage: newFileStorage!,
 					title: formatTitle(filename),
 					...importBody,
 					// Caller metadata must not override the checked MIME type.
