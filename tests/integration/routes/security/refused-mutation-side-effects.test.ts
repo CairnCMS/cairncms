@@ -13,7 +13,11 @@ import { initializeFixtures } from '../../harness/fixture-setup.mjs';
 initializeFixtures();
 
 const runId = randomUUID().slice(0, 8);
+const PUBLIC_ROLE = '00000000-0000-0000-0000-000000000000';
+const ALLOWED_INVITE_URL = 'https://invite.example.com/accept';
+const DISALLOWED_INVITE_URL = 'https://elsewhere.example.com/accept';
 const SENDER_DOMAIN = '@senders.example.com';
+const INVITE_DOMAIN = '@invite.example.com';
 
 const TOKENS = {
 	flowReader: `RseFlowReader_${runId}`,
@@ -21,9 +25,12 @@ const TOKENS = {
 	userReader: `RseUserReader_${runId}`,
 	userNarrowDeleter: `RseUserNarrowDeleter_${runId}`,
 	userDeleter: `RseUserDeleter_${runId}`,
+	inviter: `RseInviter_${runId}`,
+	updater: `RseUpdater_${runId}`,
 } as const;
 
 type Register = (cleanup: () => Promise<void>) => void;
+type Setup = { inviteeRole: string; otherInviteeRole: string; signupRole: string };
 type Mail = { to: string; subject: string; body: string };
 
 const admin = (api: Api) => `Bearer ${api.adminToken}`;
@@ -80,11 +87,12 @@ async function grant(
 	role: string,
 	collection: string,
 	action: string,
-	permissions: Record<string, unknown> = {}
+	permissions: Record<string, unknown> = {},
+	extra: Record<string, unknown> = {}
 ): Promise<number> {
 	const response = await setupRequest(api.url)
 		.post('/permissions')
-		.send({ role, collection, action, fields: ['*'], permissions })
+		.send({ role, collection, action, fields: ['*'], permissions, ...extra })
 		.set('Authorization', admin(api));
 
 	return response.body.data.id as number;
@@ -115,20 +123,23 @@ async function readMail(api: Api): Promise<Mail[]> {
 	return mail.sort((a, b) => a.to.localeCompare(b.to));
 }
 
+const mailTo = (mail: Mail[], to: string) => mail.find((message) => message.to === to);
+
 const test = createIdentityTest({
 	env: {
 		EMAIL_TRANSPORT: 'sendmail',
 		EMAIL_SENDMAIL_PATH: fileURLToPath(new URL('../../fixtures/capture-sendmail.mjs', import.meta.url)),
 		EMAIL_VERIFY_SETUP: 'false',
+		USER_INVITE_URL_ALLOW_LIST: ALLOWED_INVITE_URL,
 	},
-}).extend<{ setupState: Prerequisite<void>; setup: void; track: Register; mail: () => Promise<Mail[]> }>({
+}).extend<{ setupState: Prerequisite<Setup>; setup: Setup; track: Register; mail: () => Promise<Mail[]> }>({
 	setupState: [
 		async ({ apiState, identityState, teardownFailures }, use) => {
 			if (!apiState.ok) return use(apiState);
 			if (!identityState.ok) return use(identityState);
 			const api = apiState.value;
 
-			await capturePrerequisite<void>(
+			await capturePrerequisite<Setup>(
 				async (ready) => {
 					const cleanups: Array<() => Promise<void>> = [];
 					const register: Register = (fn) => cleanups.push(fn);
@@ -166,7 +177,18 @@ const test = createIdentityTest({
 						const userDeleter = await createRoleUser(api, `RSE User Deleter ${runId}`, TOKENS.userDeleter, register);
 						await grant(api, userDeleter, 'directus_users', 'delete', { email: { _ends_with: SENDER_DOMAIN } });
 
-						await ready();
+						const inviter = await createRoleUser(api, `RSE Inviter ${runId}`, TOKENS.inviter, register);
+						await grant(api, inviter, 'directus_users', 'create');
+						await grant(api, inviter, 'directus_roles', 'read');
+
+						const updater = await createRoleUser(api, `RSE Updater ${runId}`, TOKENS.updater, register);
+						await grant(api, updater, 'directus_users', 'update');
+
+						await ready({
+							inviteeRole: await createRole(api, `RSE Invitee ${runId}`, register),
+							otherInviteeRole: await createRole(api, `RSE Other Invitee ${runId}`, register),
+							signupRole: await createRole(api, `RSE Sign-up ${runId}`, register),
+						});
 					} finally {
 						if (api.available())
 							for (const cleanup of cleanups.reverse()) {
@@ -541,5 +563,237 @@ describe('Comment mentions notify only after the comment is saved', () => {
 		expect((await mail()).map(({ to, subject }) => ({ to, subject }))).toEqual([
 			{ to: USER.ADMIN!.EMAIL, subject: 'You were mentioned in directus_users' },
 		]);
+	});
+});
+
+type Account = { id: string; email: string };
+
+async function createAccount(
+	api: Api,
+	register: Register,
+	options: { status: 'invited' | 'active'; role: string }
+): Promise<Account> {
+	const email = `${options.status}-${randomUUID().slice(0, 8)}${INVITE_DOMAIN}`;
+
+	const user = await setupRequest(api.url)
+		.post('/users')
+		.send({
+			email,
+			status: options.status,
+			role: options.role,
+			...(options.status === 'active' ? { password: 'RsePassword1' } : {}),
+		})
+		.set('Authorization', admin(api));
+
+	const id = user.body.data.id as string;
+
+	register(async () => {
+		await request(api.url).delete(`/users/${id}`).set('Authorization', admin(api));
+	});
+
+	return { id, email };
+}
+
+function unknownAddress(api: Api, register: Register): string {
+	const email = `unknown-${randomUUID().slice(0, 8)}${INVITE_DOMAIN}`;
+
+	register(async () => {
+		await api.database('directus_users').where({ email }).delete();
+	});
+
+	return email;
+}
+
+function grantPublic(api: Api, register: Register, action: string, extra: Record<string, unknown> = {}) {
+	return grant(api, PUBLIC_ROLE, 'directus_users', action, {}, extra).then((id) => {
+		register(async () => {
+			await request(api.url).delete(`/permissions/${id}`).set('Authorization', admin(api)).expect(204);
+		});
+	});
+}
+
+const accountState = (api: Api, id: string) => api.database('directus_users').where({ id }).first('status', 'role');
+
+const invite = (api: Api, body: Record<string, unknown>, token?: string) => post(api, '/users/invite', body, token);
+
+const INVITE =
+	'mutation ($email: String!, $role: String!, $url: String) { users_invite(email: $email, role: $role, invite_url: $url) }';
+
+describe('Invites check permission and link before any lookup', () => {
+	test('refuses an unauthenticated re-send to an invited user', async ({ api, setup, track, mail }) => {
+		const invited = await createAccount(api, track, { status: 'invited', role: setup.inviteeRole });
+
+		expectForbidden(await invite(api, { email: invited.email, role: setup.inviteeRole }));
+
+		expect(await accountState(api, invited.id)).toEqual({ status: 'invited', role: setup.inviteeRole });
+		expect(await mail()).toEqual([]);
+	});
+
+	test('refuses a re-send from a role with no user permissions', async ({ api, setup, track, mail }) => {
+		const invited = await createAccount(api, track, { status: 'invited', role: setup.inviteeRole });
+
+		expectForbidden(await invite(api, { email: invited.email, role: setup.inviteeRole }, USER.API_ONLY!.TOKEN));
+
+		expect(await mail()).toEqual([]);
+	});
+
+	test('refuses a re-send with a link outside the allow list', async ({ api, setup, track, mail }) => {
+		const invited = await createAccount(api, track, { status: 'invited', role: setup.inviteeRole });
+
+		const response = await invite(
+			api,
+			{ email: invited.email, role: setup.inviteeRole, invite_url: DISALLOWED_INVITE_URL },
+			api.adminToken
+		);
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.errors[0].extensions.code).toBe('INVALID_PAYLOAD');
+		expect(await mail()).toEqual([]);
+	});
+
+	test('refuses a GraphQL re-send with a link outside the allow list', async ({ api, setup, track, mail }) => {
+		const invited = await createAccount(api, track, { status: 'invited', role: setup.inviteeRole });
+		const variables = { email: invited.email, role: setup.inviteeRole, url: DISALLOWED_INVITE_URL };
+
+		const response = await post(api, '/graphql/system', { query: INVITE, variables }, api.adminToken);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data?.users_invite ?? null).toBeNull();
+		expect(response.body.errors[0].extensions.code).toBe('INVALID_PAYLOAD');
+		expect(await mail()).toEqual([]);
+	});
+
+	test('answers every unauthenticated invite alike when the Public role has no user permission', async ({
+		api,
+		setup,
+		track,
+		mail,
+	}) => {
+		const invited = await createAccount(api, track, { status: 'invited', role: setup.inviteeRole });
+		const active = await createAccount(api, track, { status: 'active', role: setup.inviteeRole });
+		const unknown = unknownAddress(api, track);
+		const responses: Array<{ status: number; body: unknown }> = [];
+
+		for (const email of [unknown, invited.email, active.email]) {
+			const response = await invite(api, { email, role: setup.inviteeRole });
+			responses.push({ status: response.statusCode, body: response.body });
+		}
+
+		expect(responses[0]).toMatchObject({ status: 403, body: { errors: [{ extensions: { code: 'FORBIDDEN' } }] } });
+		expect(responses[1]).toEqual(responses[0]);
+		expect(responses[2]).toEqual(responses[0]);
+
+		expect(await api.database('directus_users').where({ email: unknown }).first('id')).toBeUndefined();
+		expect(await mail()).toEqual([]);
+	});
+
+	test('does not offer invites over GraphQL to anonymous callers without user create permission', async ({
+		api,
+		setup,
+		track,
+		mail,
+	}) => {
+		const unknown = unknownAddress(api, track);
+
+		const response = await post(api, '/graphql/system', {
+			query: INVITE,
+			variables: { email: unknown, role: setup.inviteeRole },
+		});
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body.errors[0].extensions.code).toBe('GRAPHQL_VALIDATION_EXCEPTION');
+		expect(await mail()).toEqual([]);
+	});
+
+	test('lets anonymous visitors sign up through the role the Public role may assign', async ({
+		api,
+		setup,
+		track,
+		mail,
+	}) => {
+		await grantPublic(api, track, 'create', { validation: { role: { _eq: setup.signupRole } } });
+
+		const signup = unknownAddress(api, track);
+		const elsewhere = unknownAddress(api, track);
+
+		expect((await invite(api, { email: signup, role: setup.signupRole })).statusCode).toBe(204);
+
+		expect(await api.database('directus_users').where({ email: signup }).first('status', 'role')).toEqual({
+			status: 'invited',
+			role: setup.signupRole,
+		});
+
+		const refused = await invite(api, { email: elsewhere, role: setup.inviteeRole });
+
+		expect(refused.statusCode).toBe(400);
+		expect(refused.body.errors[0].extensions.code).toBe('FAILED_VALIDATION');
+		expect(await api.database('directus_users').where({ email: elsewhere }).first('id')).toBeUndefined();
+
+		expect((await mail()).map(({ to }) => to)).toEqual([signup]);
+	});
+
+	test('lets a role that can create but not update users invite and re-send', async ({ api, setup, track, mail }) => {
+		const address = unknownAddress(api, track);
+
+		expect((await invite(api, { email: address, role: setup.inviteeRole }, TOKENS.inviter)).statusCode).toBe(204);
+		expect((await invite(api, { email: address, role: setup.inviteeRole }, TOKENS.inviter)).statusCode).toBe(204);
+
+		const sent = await mail();
+
+		expect(sent.map(({ to }) => to)).toEqual([address, address]);
+		expect(sent.every(({ body }) => body.includes('/admin/accept-invite?token'))).toBe(true);
+	});
+
+	test('lets a role that can update but not create users re-invite with another role', async ({
+		api,
+		setup,
+		track,
+		mail,
+	}) => {
+		const invited = await createAccount(api, track, { status: 'invited', role: setup.inviteeRole });
+
+		const response = await invite(api, { email: invited.email, role: setup.otherInviteeRole }, TOKENS.updater);
+
+		expect(response.statusCode).toBe(204);
+		expect(await accountState(api, invited.id)).toEqual({ status: 'invited', role: setup.otherInviteeRole });
+		expect((await mail()).map(({ to }) => to)).toEqual([invited.email]);
+	});
+
+	test('skips an active account without mail', async ({ api, setup, track, mail }) => {
+		const active = await createAccount(api, track, { status: 'active', role: setup.inviteeRole });
+
+		const response = await invite(api, { email: active.email, role: setup.otherInviteeRole }, TOKENS.inviter);
+
+		expect(response.statusCode).toBe(204);
+		expect(await accountState(api, active.id)).toEqual({ status: 'active', role: setup.inviteeRole });
+		expect(await mail()).toEqual([]);
+	});
+
+	test('invites new and invited addresses on the allowed link for an administrator', async ({
+		api,
+		setup,
+		track,
+		mail,
+	}) => {
+		const unknown = unknownAddress(api, track);
+		const invited = await createAccount(api, track, { status: 'invited', role: setup.inviteeRole });
+
+		const response = await invite(
+			api,
+			{ email: [unknown, invited.email], role: setup.inviteeRole, invite_url: ALLOWED_INVITE_URL },
+			api.adminToken
+		);
+
+		expect(response.statusCode).toBe(204);
+
+		expect(await api.database('directus_users').where({ email: unknown }).first('status')).toEqual({
+			status: 'invited',
+		});
+
+		const sent = await mail();
+
+		expect(sent.map(({ to }) => to)).toEqual([unknown, invited.email].sort());
+		expect(mailTo(sent, unknown)?.body).toContain(`${ALLOWED_INVITE_URL}?token`);
+		expect(mailTo(sent, invited.email)?.body).toContain(`${ALLOWED_INVITE_URL}?token`);
 	});
 });

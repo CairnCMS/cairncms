@@ -355,14 +355,18 @@ export class UsersService extends ItemsService {
 	}
 
 	async inviteUser(email: string | string[], role: string, url: string | null, subject?: string | null): Promise<void> {
-		const opts: MutationOptions = {};
+		if (this.accountability && this.accountability.admin !== true) {
+			const mayWriteUsers = this.accountability.permissions?.some(
+				(permission) =>
+					permission.collection === 'directus_users' &&
+					(permission.action === 'create' || permission.action === 'update')
+			);
 
-		try {
-			if (url && isUrlAllowed(url, env['USER_INVITE_URL_ALLOW_LIST']) === false) {
-				throw new InvalidPayloadException(`Url "${url}" can't be used to invite users.`);
-			}
-		} catch (err: any) {
-			opts.preMutationException = err;
+			if (!mayWriteUsers) throw new ForbiddenException();
+		}
+
+		if (url && isUrlAllowed(url, env['USER_INVITE_URL_ALLOW_LIST']) === false) {
+			throw new InvalidPayloadException(`Url "${url}" can't be used to invite users.`);
 		}
 
 		const emails = toArray(email);
@@ -373,19 +377,14 @@ export class UsersService extends ItemsService {
 		});
 
 		for (const email of emails) {
-			// Check if user is known
 			const user = await this.getUserByEmail(email);
 
-			// Create user first to verify uniqueness if unknown
 			if (isEmpty(user)) {
-				await this.createOne({ email, role, status: 'invited' }, opts);
-
-				// For known users update role if changed
+				await this.createOne({ email, role, status: 'invited' });
 			} else if (user.status === 'invited' && user.role !== role) {
-				await this.updateOne(user.id, { role }, opts);
+				await this.updateOne(user.id, { role });
 			}
 
-			// Send invite for new and already invited users
 			if (isEmpty(user) || user.status === 'invited') {
 				const targetEmail = user?.email ?? email;
 				const subjectLine = subject ?? "You've been invited";
