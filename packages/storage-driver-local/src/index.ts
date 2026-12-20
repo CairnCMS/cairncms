@@ -15,6 +15,10 @@ export class DriverLocal implements Driver {
 	private root: string;
 
 	constructor(config: DriverLocalConfig) {
+		if (typeof config.root !== 'string' || config.root === '') {
+			throw new Error('Local storage needs a root directory.');
+		}
+
 		this.root = resolve(config.root);
 	}
 

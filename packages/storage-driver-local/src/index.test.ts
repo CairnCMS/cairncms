@@ -103,6 +103,37 @@ describe('#constructor', () => {
 		const driver = new DriverLocal({ root: sample.config.root });
 		expect(driver['root']).toBe(mockResolved);
 	});
+
+	test.each([
+		['empty', ''],
+		['missing', undefined],
+		['a number', 123],
+		['zero', 0],
+	])('Rejects a root that is %s', (_kind, root) => {
+		expect(() => new DriverLocal({ root } as unknown as DriverLocalConfig)).toThrow(
+			'Local storage needs a root directory.'
+		);
+	});
+
+	test('Accepts "." as the working directory', () => {
+		vi.mocked(resolve).mockReturnValueOnce('/working/directory');
+
+		const driver = new DriverLocal({ root: '.' });
+
+		expect(resolve).toHaveBeenLastCalledWith('.');
+		expect(driver['root']).toBe('/working/directory');
+	});
+
+	test('Accepts a root whose directory does not exist yet, without touching the filesystem', () => {
+		vi.mocked(access).mockClear();
+		vi.mocked(stat).mockClear();
+		vi.mocked(mkdir).mockClear();
+
+		expect(() => new DriverLocal({ root: './not-created-yet' })).not.toThrow();
+		expect(access).not.toHaveBeenCalled();
+		expect(stat).not.toHaveBeenCalled();
+		expect(mkdir).not.toHaveBeenCalled();
+	});
 });
 
 describe('#fullPath', () => {

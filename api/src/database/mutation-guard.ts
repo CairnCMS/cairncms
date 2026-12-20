@@ -13,6 +13,15 @@ export function withMutationGuard<T extends object>(opts: T, guard: MutationGuar
 	return { ...opts, [MUTATION_GUARD]: guard };
 }
 
+/** Adds `guard` after any guard the options already carry, so an existing guard still runs first and can refuse. */
+export function appendMutationGuard<T extends object>(
+	opts: T,
+	guard: MutationGuard
+): T & Record<symbol, MutationGuard> {
+	const existing = getMutationGuard(opts);
+	return withMutationGuard(opts, existing ? composeMutationGuards([existing, guard]) : guard);
+}
+
 export function getMutationGuard(opts: unknown): MutationGuard | undefined {
 	if (opts && typeof opts === 'object' && MUTATION_GUARD in opts) {
 		return (opts as Record<symbol, MutationGuard>)[MUTATION_GUARD];

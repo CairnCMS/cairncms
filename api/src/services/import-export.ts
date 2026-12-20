@@ -5,7 +5,7 @@ import {
 	UnsupportedMediaTypeException,
 } from '@cairncms/exceptions';
 import type { Accountability, Query, SchemaOverview } from '@cairncms/types';
-import { parseJSON, toArray } from '@cairncms/utils';
+import { parseJSON } from '@cairncms/utils';
 import { queue } from 'async';
 import csv from 'csv-parser';
 import destroyStream from 'destroy';
@@ -25,6 +25,7 @@ import { isInternalTable } from '../database/internal-tables.js';
 import emitter from '../emitter.js';
 import env from '../env.js';
 import logger from '../logger.js';
+import { defaultStorageLocation } from '../storage/get-storage-locations.js';
 import type { AbstractServiceOptions, ActionEventParams, File } from '../types/index.js';
 import { getDateFormatted } from '../utils/get-date-formatted.js';
 import { setOwn } from '../utils/set-own.js';
@@ -246,6 +247,7 @@ export class ExportService {
 				yaml: 'text/yaml',
 			};
 
+			const storage = options?.file?.storage ?? defaultStorageLocation();
 			const database = getDatabase();
 
 			const { path, cleanup } = await createTmpFile();
@@ -309,8 +311,6 @@ export class ExportService {
 				schema: this.schema,
 			});
 
-			const storage: string = toArray(env['STORAGE_LOCATIONS'])[0];
-
 			const title = `export-${collection}-${getDateFormatted()}`;
 			const filename = `${title}.${format}`;
 
@@ -318,7 +318,7 @@ export class ExportService {
 				...(options?.file ?? {}),
 				title: options?.file?.title ?? title,
 				filename_download: options?.file?.filename_download ?? filename,
-				storage: options?.file?.storage ?? storage,
+				storage,
 				type: mimeTypes[format],
 			};
 

@@ -1734,6 +1734,106 @@ describe('Integration Tests', () => {
 			});
 		});
 
+		describe('importOne and the default storage location', () => {
+			const EXISTING_ID = '11111111-1111-4111-8111-111111111111';
+			const configured = env['STORAGE_LOCATIONS'];
+
+			const filesSchema = {
+				collections: {
+					directus_files: {
+						collection: 'directus_files',
+						primary: 'id',
+						singleton: false,
+						sortField: null,
+						note: null,
+						accountability: 'all',
+						fields: {
+							id: {
+								field: 'id',
+								defaultValue: null,
+								nullable: false,
+								generated: false,
+								type: 'uuid',
+								dbType: 'uuid',
+								precision: null,
+								scale: null,
+								special: [],
+								note: null,
+								validation: null,
+								alias: false,
+							},
+						},
+					},
+				},
+				relations: [],
+			} as unknown as SchemaOverview;
+
+			function axiosResponse() {
+				return {
+					data: Readable.from([Buffer.from('png-bytes')]),
+					headers: { 'content-type': 'image/png' },
+					request: { res: { responseUrl: 'https://example.com/import/photo.png' } },
+				};
+			}
+
+			function service() {
+				return new FilesService({ knex: db, schema: filesSchema });
+			}
+
+			beforeEach(() => {
+				env['STORAGE_LOCATIONS'] = ['', 'local'];
+				mockAxiosGet.mockReset();
+			});
+
+			afterEach(() => {
+				env['STORAGE_LOCATIONS'] = configured;
+				vi.restoreAllMocks();
+			});
+
+			it('refuses a new import that names no location before fetching the URL', async () => {
+				const uploadSpy = vi.spyOn(FilesService.prototype, 'uploadOne');
+
+				await expect(service().importOne('https://example.com/x.png', {})).rejects.toThrow(
+					'No default storage location is available.'
+				);
+
+				expect(mockAxiosGet).not.toHaveBeenCalled();
+				expect(uploadSpy).not.toHaveBeenCalled();
+			});
+
+			it('imports to the location a new import names', async () => {
+				mockAxiosGet.mockResolvedValue(axiosResponse());
+				const uploadSpy = vi.spyOn(FilesService.prototype, 'uploadOne').mockResolvedValue('new-key' as never);
+
+				await service().importOne('https://example.com/x.png', { storage: 'local' });
+
+				expect(uploadSpy.mock.calls[0]![1]).toMatchObject({ storage: 'local' });
+			});
+
+			it('imports to the trimmed default when a new import names no location', async () => {
+				env['STORAGE_LOCATIONS'] = [' s3 ', 'local'];
+				mockAxiosGet.mockResolvedValue(axiosResponse());
+				const uploadSpy = vi.spyOn(FilesService.prototype, 'uploadOne').mockResolvedValue('new-key' as never);
+
+				await service().importOne('https://example.com/x.png', {});
+
+				expect(uploadSpy.mock.calls[0]![1]).toMatchObject({ storage: 's3' });
+			});
+
+			it('replaces a file in its existing location without needing a default', async () => {
+				tracker.on.select(/directus_files/).response({ storage: 'secondary' });
+				mockAxiosGet.mockResolvedValue(axiosResponse());
+				const uploadSpy = vi.spyOn(FilesService.prototype, 'uploadOne').mockResolvedValue(EXISTING_ID as never);
+
+				await service().importOne('https://example.com/x.png', { id: EXISTING_ID });
+
+				const [, payload, key] = uploadSpy.mock.calls[0]!;
+
+				expect(key).toBe(EXISTING_ID);
+				expect(payload).toMatchObject({ storage: 'secondary' });
+			});
+		});
+
 		describe('updateByQuery', () => {
 			let service: FilesService;
 			let superUpdateByQuery: MockInstance<ItemsService['updateByQuery']>;

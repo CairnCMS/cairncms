@@ -178,8 +178,10 @@ If you are connecting to an existing MySQL database, also confirm at the server 
 
 CairnCMS supports multiple storage backends. The active backend list and per-backend config:
 
-- **`STORAGE_LOCATIONS`** — comma-separated list of storage locations. Each location's settings are scoped under `STORAGE_<LOCATION>_*` variables. Default `local`.
+- **`STORAGE_LOCATIONS`** — comma-separated list of storage locations. Each location's settings are scoped under `STORAGE_<LOCATION>_*` variables. Default `local`. The first location is the default for uploads, new files imported from URLs, and exports saved to the file library.
 - **`STORAGE_<LOCATION>_DRIVER`** — `local`, `s3`, `gcs`, `azure`, or `cloudinary`.
+
+If CairnCMS can't set up a storage location, file operations that use it fail. Other locations remain available. To identify the affected location, call `GET /server/health` as an administrator.
 
 Per-driver settings vary. For local disk:
 
