@@ -13,7 +13,7 @@ vi.mock('../logger.js', () => ({
 	default: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn(), trace: vi.fn() },
 }));
 
-import { getStorage } from './index.js';
+import { _cache, getStorage } from './index.js';
 
 let root: string;
 
@@ -50,6 +50,19 @@ afterAll(async () => {
 	vi.unstubAllEnvs();
 	delete process.env['CLOUDINARY_URL'];
 	await rm(root, { recursive: true, force: true });
+});
+
+describe('A caller that resumes while storage is being set up', () => {
+	test('gets the manager only after every location is registered', async () => {
+		_cache.storage = null;
+
+		const first = getStorage();
+		await import('@cairncms/storage');
+		const second = await getStorage();
+
+		expect(() => second.location('local')).not.toThrow();
+		expect(second).toBe(await first);
+	});
 });
 
 describe('Cloudinary locations ahead of a local one, with a malformed CLOUDINARY_URL', () => {
