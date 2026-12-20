@@ -7,6 +7,7 @@ import type { MockedFunction, MockInstance } from 'vitest';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordNotUniqueException } from '../exceptions/database/record-not-unique.js';
 import jwt from 'jsonwebtoken';
+import { withMutationGuard } from '../database/mutation-guard.js';
 import { ItemsService, MailService, UsersService } from './index.js';
 import { SettingsService } from './settings.js';
 
@@ -35,6 +36,7 @@ vi.mock('../env', () => {
 		SECRET: 'test-secret-for-jwt',
 		PUBLIC_URL: 'http://localhost:8055',
 		PASSWORD_RESET_URL_ALLOW_LIST: 'https://example.com',
+		USER_INVITE_URL_ALLOW_LIST: 'https://invite.example.com/accept',
 	};
 
 	return {
@@ -659,6 +661,21 @@ describe('Integration Tests', () => {
 
 				expect(checkRemainingAdminExistenceSpy).toBeCalledTimes(1);
 			});
+
+			it('leaves notification senders untouched when a mutation guard refuses the delete', async () => {
+				const service = new UsersService({
+					knex: db,
+					schema: testSchema,
+					accountability: { role: 'admin', admin: true },
+				});
+
+				const refusal = new ForbiddenException();
+				const opts = withMutationGuard({}, { beforeDelete: vi.fn().mockRejectedValue(refusal) });
+
+				await expect(service.deleteMany([1], opts)).rejects.toBe(refusal);
+
+				expect(tracker.history.update.filter(({ sql }) => sql.includes('directus_notifications'))).toEqual([]);
+			});
 		});
 
 		describe('deleteByQuery', () => {
@@ -707,6 +724,42 @@ describe('Integration Tests', () => {
 				]);
 
 				expect(mailService.send).toBeCalledTimes(1);
+			});
+
+			it('should refuse a caller without user write permission before looking up any address', async () => {
+				const service = new UsersService({
+					knex: db,
+					schema: testSchema,
+					accountability: { role: 'test', admin: false, user: 'caller', permissions: [] },
+				});
+
+				const lookup = vi.spyOn(UsersService.prototype as any, 'getUserByEmail');
+				lookup.mockClear();
+
+				await expect(service.inviteUser('user@example.com', 'invite-role', null)).rejects.toBeInstanceOf(
+					ForbiddenException
+				);
+
+				expect(lookup).not.toBeCalled();
+				expect(mailService.send).not.toBeCalled();
+			});
+
+			it('should refuse a link outside the allow list before looking up any address', async () => {
+				const service = new UsersService({
+					knex: db,
+					schema: testSchema,
+					accountability: { role: 'test', admin: true },
+				});
+
+				const lookup = vi.spyOn(UsersService.prototype as any, 'getUserByEmail');
+				lookup.mockClear();
+
+				await expect(
+					service.inviteUser('user@example.com', 'invite-role', 'https://elsewhere.example.com/accept')
+				).rejects.toBeInstanceOf(InvalidPayloadException);
+
+				expect(lookup).not.toBeCalled();
+				expect(mailService.send).not.toBeCalled();
 			});
 
 			it('should re-send invites for invited users', async () => {
