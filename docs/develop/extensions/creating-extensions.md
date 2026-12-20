@@ -157,6 +157,12 @@ The scaffold pins exact toolchain versions for reproducibility, so an extension 
 same later regardless of new `typescript` releases. To move to a newer toolchain, bump the versions in your
 `package.json`.
 
+TypeScript 6 no longer loads installed `@types` packages automatically. New full-authority hook, endpoint, and
+operation scaffolds start their server source with `/// <reference types="node" />`, which makes Node's types
+available to the whole extension. When you move an older full-authority server extension to TypeScript 6, add
+that line to the top of its server source, such as `src/index.ts`, and keep `@types/node` installed. The line
+adds Node's types without replacing the types your `tsconfig.json` lists or inherits.
+
 ## Live reloading during development
 
 CairnCMS can reload extensions when their files change on disk, with no manual restart. The API watcher is opt-in through an environment variable, off by default:
