@@ -34,6 +34,14 @@ The scaffolder always prompts interactively; CLI arguments are not read.
 
 If you want to combine several extensions into one distributable package, scaffold a [Bundle](/docs/develop/extensions/bundles/) instead and add entries to it.
 
+### If pnpm stops the install
+
+If pnpm reports `ERR_PNPM_IGNORED_BUILDS` while you create an extension or add to a bundle, run `pnpm approve-builds` in the extension's folder, or at the workspace root if the extension is part of a pnpm workspace.
+
+Choose which of the listed packages may run their install scripts. esbuild works without its install script unless you've turned off optional dependencies, so you can deny it.
+
+Then run `pnpm install` to finish. Your extension's files are already in place, so you don't need to create the extension again.
+
 ## Project structure
 
 The scaffolder creates an npm package that looks like this (for a non-bundle extension):

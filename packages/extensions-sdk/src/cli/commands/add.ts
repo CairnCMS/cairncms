@@ -16,7 +16,6 @@ import type {
 import { isIn, isTypeIn } from '@cairncms/utils';
 import { pathToRelativeUrl } from '@cairncms/utils/node';
 import chalk from 'chalk';
-import { execa } from 'execa';
 import fse from 'fs-extra';
 import inquirer from 'inquirer';
 import ora from 'ora';
@@ -31,6 +30,7 @@ import applyExtensionName from './helpers/apply-extension-name.js';
 import copyTemplate, { type TemplateName } from './helpers/copy-template.js';
 import ensureTypecheckScript from './helpers/ensure-typecheck-script.js';
 import getExtensionDevDeps from './helpers/get-extension-dev-deps.js';
+import installDependencies from './helpers/install-dependencies.js';
 import mergeDevDeps from './helpers/merge-dev-deps.js';
 
 // The bundle entry types that run server-side and so become confined under a confined
@@ -148,7 +148,7 @@ export async function runAdd(extensionPath: string): Promise<void> {
 
 		const packageManager = getPackageManager();
 
-		await execa(packageManager, ['install'], { cwd: extensionPath });
+		await installDependencies(packageManager, extensionPath, spinner);
 
 		spinner.succeed(chalk.bold('Done'));
 	} else {
@@ -313,7 +313,7 @@ export async function runAdd(extensionPath: string): Promise<void> {
 
 		const packageManager = getPackageManager();
 
-		await execa(packageManager, ['install'], { cwd: extensionPath });
+		await installDependencies(packageManager, extensionPath, spinner);
 
 		spinner.succeed(chalk.bold('Done'));
 	}
