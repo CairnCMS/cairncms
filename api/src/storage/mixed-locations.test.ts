@@ -25,8 +25,10 @@ beforeAll(async () => {
 	await writeFile(keyFilename, JSON.stringify({ type: 'service_account', project_id: 'key-project' }));
 
 	Object.assign(hoisted.env, {
-		STORAGE_LOCATIONS: 'cloudinary,incomplete,gcs,broken,local',
+		STORAGE_LOCATIONS: 'cloudinary,incomplete,gcs,broken,blank,local',
 		STORAGE_BROKEN_DRIVER: 'bogus',
+		STORAGE_BLANK_DRIVER: 'local',
+		STORAGE_BLANK_ROOT: '',
 		STORAGE_GCS_DRIVER: 'gcs',
 		STORAGE_GCS_BUCKET: 'media',
 		STORAGE_GCS_KEY_FILENAME: keyFilename,
@@ -123,6 +125,16 @@ describe('A location whose driver does not exist, ahead of a local one', () => {
 
 		await expect(storage.location('broken').stat('a.txt')).rejects.toThrow(
 			`Storage location "broken" is unavailable: its driver "bogus" doesn't exist.`
+		);
+	});
+});
+
+describe('A local location with an empty root, ahead of a local one with its own root', () => {
+	test('is unavailable instead of using the working directory', async () => {
+		const storage = await getStorage();
+
+		await expect(storage.location('blank').stat('blank-probe.txt')).rejects.toThrow(
+			`Storage location "blank" is unavailable: the "local" driver rejected its STORAGE_BLANK_* settings (Error).`
 		);
 	});
 });
