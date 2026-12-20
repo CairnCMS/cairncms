@@ -14,7 +14,9 @@
 		"types": ["vite/client"],
 		"paths": {
 			"@/*": ["./src/*"],
-			"preact/*": ["./stub/empty.d.ts"]
+			"preact/*": ["./stub/empty.d.ts"],
+			"mitt": ["./node_modules/mitt/index.d.ts"],
+			"@turf/meta": ["./node_modules/@turf/meta/index.d.ts"]
 		},
 		"lib": ["esnext", "dom", "dom.iterable", "scripthost"]
 	},
