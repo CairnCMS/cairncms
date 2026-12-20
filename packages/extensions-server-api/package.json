@@ -32,8 +32,8 @@
 		"access": "public"
 	},
 	"devDependencies": {
-		"@types/node": "22.19.17",
-		"typescript": "5.0.4",
+		"@types/node": "24.19.5",
+		"typescript": "6.0.3",
 		"vitest": "4.1.12"
 	}
 }

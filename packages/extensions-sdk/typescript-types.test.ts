@@ -64,26 +64,30 @@ test('TypeScript scaffold devDeps are exact, SDK-pinned versions', () => {
 	}
 });
 
-test('ensureTypecheckScript adds the typecheck script only when needed and never clobbers a custom one', () => {
-	const tsManifest: Record<string, any> = {
+test("ensureTypecheckScript follows the entries' languages and never clobbers a custom script", () => {
+	const tsManifest: Record<string, any> = { scripts: { build: 'cairncms-extension build' } };
+	ensureTypecheckScript(tsManifest, ['typescript']);
+	expect(tsManifest['scripts'].typecheck).toBe('tsc --noEmit');
+	expect(tsManifest['scripts'].build).toBe('cairncms-extension build');
+
+	const mixedManifest: Record<string, any> = { scripts: {} };
+	ensureTypecheckScript(mixedManifest, ['javascript', 'typescript']);
+	expect(mixedManifest['scripts'].typecheck).toBe('tsc --noEmit');
+
+	const jsWithToolingManifest: Record<string, any> = {
 		scripts: { build: 'cairncms-extension build' },
 		devDependencies: { typescript: '5.0.4' },
 	};
 
-	ensureTypecheckScript(tsManifest);
-	expect(tsManifest['scripts'].typecheck).toBe('tsc --noEmit');
-	expect(tsManifest['scripts'].build).toBe('cairncms-extension build');
+	ensureTypecheckScript(jsWithToolingManifest, ['javascript']);
+	expect(jsWithToolingManifest['scripts'].typecheck).toBeUndefined();
 
-	const jsManifest: Record<string, any> = { scripts: { build: 'cairncms-extension build' }, devDependencies: {} };
-	ensureTypecheckScript(jsManifest);
-	expect(jsManifest['scripts'].typecheck).toBeUndefined();
+	const emptyBundleManifest: Record<string, any> = { scripts: {} };
+	ensureTypecheckScript(emptyBundleManifest, []);
+	expect(emptyBundleManifest['scripts'].typecheck).toBeUndefined();
 
-	const customManifest: Record<string, any> = {
-		scripts: { typecheck: 'tsc --noEmit --strict' },
-		devDependencies: { typescript: '5.0.4' },
-	};
-
-	ensureTypecheckScript(customManifest);
+	const customManifest: Record<string, any> = { scripts: { typecheck: 'tsc --noEmit --strict' } };
+	ensureTypecheckScript(customManifest, ['typescript']);
 	expect(customManifest['scripts'].typecheck).toBe('tsc --noEmit --strict');
 });
 
@@ -109,6 +113,44 @@ test.each(['interface', 'display', 'layout', 'module', 'panel', 'item-view', 'ho
 
 		expect(result.output).not.toMatch(/error TS/);
 		expect(result.exitCode).toBe(0);
+	},
+	30_000
+);
+
+// Server code that uses Node APIs without importing the SDK. In this workspace the linked SDK's
+// declarations reach Node's types through their own dependencies, which a real install lacks.
+const NODE_API_SOURCE = "import { join } from 'node:path';\n\nexport const logs = join(process.cwd(), 'logs');\n";
+
+test.each([
+	["with the hook template's reference", true],
+	['without it, as the control', false],
+])(
+	'server code that uses Node APIs type-checks under the scaffold tsconfig %s',
+	async (_, withReference) => {
+		const hookTemplate = await fse.readFile(
+			resolve(sdkRoot, 'templates', 'hook', 'typescript', 'source', 'index.ts'),
+			'utf8'
+		);
+
+		const reference = hookTemplate.split('\n')[0]!;
+		expect(reference).toBe('/// <reference types="node" />');
+
+		const result = await withPinnedFixture(async (dir) => {
+			const source = withReference ? `${reference}\n\n${NODE_API_SOURCE}` : NODE_API_SOURCE;
+			await fse.outputFile(resolve(dir, 'src', 'index.ts'), source);
+
+			await fse.copy(
+				resolve(sdkRoot, 'templates', 'common', 'typescript', 'config', 'tsconfig.json'),
+				resolve(dir, 'tsconfig.json')
+			);
+		}, typecheck);
+
+		if (withReference) {
+			expect(result.output).not.toMatch(/error TS/);
+			expect(result.exitCode).toBe(0);
+		} else {
+			expect(result.output).toMatch(/error TS2591/);
+		}
 	},
 	30_000
 );

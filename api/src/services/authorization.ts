@@ -579,8 +579,7 @@ export class AuthorizationService {
 			.map((field) => field.validation)
 			.filter((v) => v) as Filter[];
 
-		const hasValidationRules =
-			isNil(permission.validation) === false && Object.keys(permission.validation ?? {}).length > 0;
+		const hasValidationRules = !isNil(permission.validation) && Object.keys(permission.validation).length > 0;
 
 		const hasFieldValidationRules = fieldValidationRules.length > 0;
 

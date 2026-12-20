@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 import type { Driver, Range } from '@cairncms/storage';
 import { normalizePath, safeLogFragment } from '@cairncms/utils';
 import { Buffer } from 'node:buffer';
