@@ -25,7 +25,8 @@ beforeAll(async () => {
 	await writeFile(keyFilename, JSON.stringify({ type: 'service_account', project_id: 'key-project' }));
 
 	Object.assign(hoisted.env, {
-		STORAGE_LOCATIONS: 'cloudinary,incomplete,gcs,local',
+		STORAGE_LOCATIONS: 'cloudinary,incomplete,gcs,broken,local',
+		STORAGE_BROKEN_DRIVER: 'bogus',
 		STORAGE_GCS_DRIVER: 'gcs',
 		STORAGE_GCS_BUCKET: 'media',
 		STORAGE_GCS_KEY_FILENAME: keyFilename,
@@ -104,5 +105,24 @@ describe('A Google Cloud Storage location with an incomplete service account key
 		const storage = await getStorage();
 
 		await expect(storage.location('gcs').stat('a.txt')).rejects.toThrow('client_email');
+	});
+});
+
+describe('A location whose driver does not exist, ahead of a local one', () => {
+	test('registers the local one, which keeps working', async () => {
+		const storage = await getStorage();
+		const local = storage.location('local');
+
+		await local.write('broken-probe.txt', Readable.from(['local bytes']));
+
+		expect(await text(await local.read('broken-probe.txt'))).toBe('local bytes');
+	});
+
+	test('fails only the operations of the location without a driver', async () => {
+		const storage = await getStorage();
+
+		await expect(storage.location('broken').stat('a.txt')).rejects.toThrow(
+			`Storage location "broken" is unavailable: its driver "bogus" doesn't exist.`
+		);
 	});
 });

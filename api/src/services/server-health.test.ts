@@ -57,6 +57,9 @@ vi.mock('./settings.js', () => ({
 	}),
 }));
 
+import type { StorageManager } from '@cairncms/storage';
+import { getStorage } from '../storage/index.js';
+import { UnavailableLocation } from '../storage/unavailable-location.js';
 import { ServerService } from './server.js';
 
 const schema = { collections: {}, relations: [] } as unknown as SchemaOverview;
@@ -256,6 +259,24 @@ describe('ServerService.health storage check', () => {
 		} finally {
 			now.mockRestore();
 		}
+	});
+
+	it('reports an unavailable location as an error while the others stay ok', async () => {
+		const broken = new UnavailableLocation({
+			message: `Storage location "broken" is unavailable: its driver "bogus" doesn't exist.`,
+		});
+
+		hoisted.env['STORAGE_LOCATIONS'] = 'local,broken';
+
+		vi.mocked(getStorage).mockResolvedValueOnce({
+			location: (name: string) => (name === 'broken' ? broken : hoisted.storage),
+		} as unknown as StorageManager);
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'ok' });
+		expect(data['checks']['storage:broken:responseTime'][0]).toMatchObject({ status: 'error' });
+		expect(data['status']).toBe('error');
 	});
 
 	it('reports an error without an unhandled rejection when removing the probe fails', async () => {

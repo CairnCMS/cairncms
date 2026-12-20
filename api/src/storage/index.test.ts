@@ -1,7 +1,7 @@
 import { StorageManager } from '@cairncms/storage';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { _cache, getStorage } from './index.js';
-import { registerDrivers } from './register-drivers.js';
+import { registerDrivers, type DriverFailure } from './register-drivers.js';
 import { registerLocations } from './register-locations.js';
 
 vi.mock('@cairncms/storage');
@@ -11,9 +11,11 @@ vi.mock('./register-drivers.js', () => ({ registerDrivers: vi.fn() }));
 vi.mock('./register-locations.js', () => ({ registerLocations: vi.fn() }));
 
 let managers: StorageManager[];
+let driverFailures: Map<string, DriverFailure>;
 
 beforeEach(() => {
 	managers = [];
+	driverFailures = new Map([['bogus', { reason: 'unknown' }]]);
 	_cache.storage = null;
 
 	vi.mocked(StorageManager).mockImplementation(function () {
@@ -21,6 +23,8 @@ beforeEach(() => {
 		managers.push(manager);
 		return manager;
 	});
+
+	vi.mocked(registerDrivers).mockResolvedValue(driverFailures);
 });
 
 afterEach(() => {
@@ -45,11 +49,11 @@ function track(promise: Promise<unknown>) {
 }
 
 /** A promise that the test resolves or rejects. */
-function deferred() {
-	let resolve!: () => void;
+function deferred<T = void>() {
+	let resolve!: (value: T) => void;
 	let reject!: (error: unknown) => void;
 
-	const promise = new Promise<void>((res, rej) => {
+	const promise = new Promise<T>((res, rej) => {
 		resolve = res;
 		reject = rej;
 	});
@@ -63,7 +67,7 @@ test('registers drivers and locations on a new manager, then returns it', async 
 	expect(managers).toHaveLength(1);
 	expect(storage).toBe(managers[0]);
 	expect(registerDrivers).toHaveBeenCalledWith(storage);
-	expect(registerLocations).toHaveBeenCalledWith(storage);
+	expect(registerLocations).toHaveBeenCalledWith(storage, driverFailures);
 });
 
 test('reuses the manager after a successful setup', async () => {
@@ -76,7 +80,7 @@ test('reuses the manager after a successful setup', async () => {
 });
 
 test('makes a caller that arrives during setup wait for the fully registered manager', async () => {
-	const registration = deferred();
+	const registration = deferred<Map<string, DriverFailure>>();
 	vi.mocked(registerDrivers).mockReturnValueOnce(registration.promise);
 
 	const first = getStorage();
@@ -89,7 +93,7 @@ test('makes a caller that arrives during setup wait for the fully registered man
 	expect(secondState.settled).toBe(false);
 	expect(registerLocations).not.toHaveBeenCalled();
 
-	registration.resolve();
+	registration.resolve(driverFailures);
 
 	const [firstStorage, secondStorage] = await Promise.all([first, second]);
 
@@ -97,7 +101,7 @@ test('makes a caller that arrives during setup wait for the fully registered man
 	expect(StorageManager).toHaveBeenCalledOnce();
 	expect(registerDrivers).toHaveBeenCalledOnce();
 	expect(registerLocations).toHaveBeenCalledOnce();
-	expect(registerLocations).toHaveBeenCalledWith(firstStorage);
+	expect(registerLocations).toHaveBeenCalledWith(firstStorage, driverFailures);
 });
 
 test('resolves only after location registration finishes', async () => {
@@ -129,7 +133,7 @@ test('resolves only after location registration finishes', async () => {
 });
 
 test('rejects every caller waiting on a failed setup, and runs setup again on the next call', async () => {
-	const registration = deferred();
+	const registration = deferred<Map<string, DriverFailure>>();
 	const failure = new Error('registration failed');
 	vi.mocked(registerDrivers).mockReturnValueOnce(registration.promise);
 
@@ -148,11 +152,11 @@ test('rejects every caller waiting on a failed setup, and runs setup again on th
 
 	expect(managers).toHaveLength(2);
 	expect(retried).toBe(managers[1]);
-	expect(registerLocations).toHaveBeenCalledWith(retried);
+	expect(registerLocations).toHaveBeenCalledWith(retried, driverFailures);
 });
 
 test('keeps a newer setup cached when an earlier one fails', async () => {
-	const registration = deferred();
+	const registration = deferred<Map<string, DriverFailure>>();
 	vi.mocked(registerDrivers).mockReturnValueOnce(registration.promise);
 
 	const abandoned = getStorage();

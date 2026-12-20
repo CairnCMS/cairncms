@@ -31,8 +31,8 @@ async function createStorage(): Promise<StorageManager> {
 
 	const storage = new StorageManager();
 
-	await registerDrivers(storage);
-	await registerLocations(storage);
+	const driverFailures = await registerDrivers(storage);
+	await registerLocations(storage, driverFailures);
 
 	return storage;
 }
