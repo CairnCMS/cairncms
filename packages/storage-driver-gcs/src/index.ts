@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 import type { Driver, Range } from '@cairncms/storage';
 import { normalizePath } from '@cairncms/utils';
 import type { Bucket, CreateReadStreamOptions, File, GetFilesOptions, StorageOptions } from '@google-cloud/storage';

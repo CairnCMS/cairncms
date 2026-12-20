@@ -109,7 +109,7 @@
 		"react-dom": "18",
 		"sass": "1.62.0",
 		"tinymce": "8.10.1",
-		"typescript": "5.0.4",
+		"typescript": "6.0.3",
 		"vite": "6.4.5",
 		"vitest": "4.1.12",
 		"vue": "3.5.43",

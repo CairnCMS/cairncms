@@ -38,7 +38,7 @@
 		"geojson": "0.5.0",
 		"knex": "3.3.0",
 		"pino": "8.11.0",
-		"typescript": "5.0.4",
+		"typescript": "6.0.3",
 		"vue": "3.5.43",
 		"vue-router": "4.6.4",
 		"zod": "4.6.7"

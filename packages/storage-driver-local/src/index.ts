@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 import type { Driver, Range } from '@cairncms/storage';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { access, copyFile, mkdir, opendir, rename, rm, stat } from 'node:fs/promises';

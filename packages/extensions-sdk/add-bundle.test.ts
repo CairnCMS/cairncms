@@ -293,3 +293,97 @@ describe('add keeps the existing dev dependencies', () => {
 		expect(devDependencies['@cairncms/extensions-sdk']).toBeDefined();
 	});
 });
+
+describe('new full-authority server entries reference Node types without editing the tsconfig', () => {
+	const NODE_REFERENCE = '/// <reference types="node" />';
+
+	const bundleOptions = {
+		type: 'bundle',
+		path: { app: 'dist/app.js', api: 'dist/api.js' },
+		entries: [],
+		host: '^1.0.0',
+	};
+
+	async function readSource(...segments: string[]): Promise<string> {
+		return fse.readFile(resolve(dir, 'src', ...segments), 'utf8');
+	}
+
+	test.each([
+		['an inherited types list', { extends: './tsconfig.base.json' }],
+		['automatically loaded types', { compilerOptions: { strict: true } }],
+	])('keeps %s and references Node from the new entry', async (_, tsconfig) => {
+		await writeManifest(bundleOptions);
+		await fse.writeJson(resolve(dir, 'tsconfig.base.json'), { compilerOptions: { types: ['vite/client'] } });
+		await fse.writeJson(resolve(dir, 'tsconfig.json'), tsconfig);
+		const before = await fse.readFile(resolve(dir, 'tsconfig.json'), 'utf8');
+
+		prompt.mockResolvedValueOnce({ type: 'hook', name: 'my-hook', language: 'typescript' });
+		await runAdd(dir);
+
+		expect(await fse.readFile(resolve(dir, 'tsconfig.json'), 'utf8')).toBe(before);
+		expect(await readSource('my-hook', 'index.ts')).toMatch(new RegExp(`^${NODE_REFERENCE}\n`));
+	});
+
+	test('references Node from the API source of a full-authority operation', async () => {
+		await writeManifest(bundleOptions);
+
+		prompt.mockResolvedValueOnce({ type: 'operation', name: 'my-op', language: 'typescript' });
+		await runAdd(dir);
+
+		expect(await readSource('my-op', 'api.ts')).toMatch(new RegExp(`^${NODE_REFERENCE}\n`));
+		expect(await readSource('my-op', 'app.ts')).not.toContain(NODE_REFERENCE);
+	});
+
+	test('references Node from an entry added while converting an extension into a bundle', async () => {
+		await writeManifest(
+			{ type: 'interface', path: 'dist/index.js', source: 'src/index.js', host: '^1.0.0' },
+			'cairncms-extension-solo'
+		);
+
+		await fse.outputFile(resolve(dir, 'src', 'index.js'), 'export default {};\n');
+
+		prompt.mockResolvedValueOnce({ proceed: true });
+
+		prompt.mockResolvedValueOnce({
+			type: 'endpoint',
+			name: 'ts-ep',
+			language: 'typescript',
+			convertName: 'solo',
+			extensionName: 'combined',
+		});
+
+		await runAdd(dir);
+
+		expect(await readSource('ts-ep', 'index.ts')).toMatch(new RegExp(`^${NODE_REFERENCE}\n`));
+	});
+
+	test.each([
+		['a hook', 'hook', 'index.ts'],
+		['an operation', 'operation', 'api.ts'],
+	])("leaves %s's existing source file unchanged", async (_, type, file) => {
+		await writeManifest(bundleOptions);
+		const authored = 'export default {};\n';
+		await fse.outputFile(resolve(dir, 'src', 'entry', file), authored);
+
+		prompt.mockResolvedValueOnce({ type, name: 'entry', language: 'typescript' });
+		await runAdd(dir);
+
+		expect(await readSource('entry', file)).toBe(authored);
+	});
+
+	test.each([
+		['an app entry', bundleOptions, 'interface'],
+		['a confined server entry', { ...bundleOptions, runtime: 'confined-server' }, 'endpoint'],
+	])('does not reference Node from %s', async (_, options, type) => {
+		await writeManifest(options);
+
+		prompt.mockResolvedValueOnce({ type, name: 'entry', language: 'typescript' });
+		await runAdd(dir);
+
+		const files = await fse.readdir(resolve(dir, 'src', 'entry'));
+
+		for (const file of files) {
+			expect(await readSource('entry', file)).not.toContain(NODE_REFERENCE);
+		}
+	});
+});
