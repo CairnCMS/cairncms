@@ -64,13 +64,13 @@ importers:
         version: 10.0.1(eslint@10.15.0)
       '@typescript-eslint/eslint-plugin':
         specifier: 8.73.0
-        version: 8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4)
+        version: 8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(typescript@6.0.3)
       '@typescript-eslint/parser':
         specifier: 8.73.0
-        version: 8.73.0(eslint@10.15.0)(typescript@5.0.4)
+        version: 8.73.0(eslint@10.15.0)(typescript@6.0.3)
       '@vitest/eslint-plugin':
         specifier: 1.6.27
-        version: 1.6.27(@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4)(vitest@4.1.12)
+        version: 1.6.27(@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(typescript@6.0.3)(vitest@4.1.12)
       eslint:
         specifier: 10.15.0
         version: 10.15.0
@@ -82,7 +82,7 @@ importers:
         version: 4.2.1(eslint-config-prettier@10.1.8(eslint@10.15.0))(eslint@10.15.0)(prettier@2.8.7)
       eslint-plugin-vue:
         specifier: 10.12.1
-        version: 10.12.1(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(vue-eslint-parser@10.4.2(eslint@10.15.0))
+        version: 10.12.1(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(vue-eslint-parser@10.4.2(eslint@10.15.0))
       globals:
         specifier: 13.24.0
         version: 13.24.0
@@ -90,8 +90,8 @@ importers:
         specifier: 2.8.7
         version: 2.8.7
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vue-eslint-parser:
         specifier: 10.4.2
         version: 10.4.2(eslint@10.15.0)
@@ -169,7 +169,7 @@ importers:
         version: 3.0.1(rollup@4.60.1)
       '@sebastianwessel/quickjs':
         specifier: 3.0.1
-        version: 3.0.1(tslib@2.8.1)(typescript@5.0.4)
+        version: 3.0.1(tslib@2.8.1)(typescript@6.0.3)
       argon2:
         specifier: 0.40.3
         version: 0.40.3
@@ -289,7 +289,7 @@ importers:
         version: 4.5.2
       knex:
         specifier: 3.3.0
-        version: 3.3.0(mysql2@3.24.6(@types/node@22.19.17))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
+        version: 3.3.0(mysql2@3.24.6(@types/node@24.19.5))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
       ldapjs:
         specifier: 2.3.3
         version: 2.3.3
@@ -376,7 +376,7 @@ importers:
         version: 2.18.1
       sharp:
         specifier: 0.35.5
-        version: 0.35.5(@types/node@22.19.17)
+        version: 0.35.5(@types/node@24.19.5)
       snappy:
         specifier: 7.2.2
         version: 7.2.2
@@ -487,8 +487,8 @@ importers:
         specifier: 0.7.31
         version: 0.7.31
       '@types/node':
-        specifier: 22.19.17
-        version: 22.19.17
+        specifier: 24.19.5
+        version: 24.19.5
       '@types/object-hash':
         specifier: 3.0.2
         version: 3.0.2
@@ -530,16 +530,16 @@ importers:
         version: 4.0.6
       knex-mock-client:
         specifier: 2.0.1
-        version: 2.0.1(knex@3.3.0(mysql2@3.24.6(@types/node@22.19.17))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1)))
+        version: 2.0.1(knex@3.3.0(mysql2@3.24.6(@types/node@24.19.5))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1)))
       supertest:
         specifier: 6.3.3
         version: 6.3.3
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
     optionalDependencies:
       '@keyv/redis':
         specifier: 2.5.7
@@ -552,7 +552,7 @@ importers:
         version: 2.2.2
       mysql2:
         specifier: 3.24.6
-        version: 3.24.6(@types/node@22.19.17)
+        version: 3.24.6(@types/node@24.19.5)
       nodemailer-mailgun-transport:
         specifier: 2.1.5
         version: 2.1.5(lodash@4.18.1)(underscore@1.13.8)
@@ -624,7 +624,7 @@ importers:
         version: 5.1.2
       '@pinia/testing':
         specifier: 0.1.7
-        version: 0.1.7(pinia@2.3.1(typescript@5.0.4)(vue@3.5.43(typescript@5.0.4)))(vue@3.5.43(typescript@5.0.4))
+        version: 0.1.7(pinia@2.3.1(typescript@6.0.3)(vue@3.5.43(typescript@6.0.3)))(vue@3.5.43(typescript@6.0.3))
       '@popperjs/core':
         specifier: 2.11.7
         version: 2.11.7
@@ -636,7 +636,7 @@ importers:
         version: 2.2.1
       '@tinymce/tinymce-vue':
         specifier: 6.3.0
-        version: 6.3.0(tinymce@8.10.1)(vue@3.5.43(typescript@5.0.4))
+        version: 6.3.0(tinymce@8.10.1)(vue@3.5.43(typescript@6.0.3))
       '@turf/meta':
         specifier: 6.5.0
         version: 6.5.0
@@ -685,6 +685,9 @@ importers:
       '@types/mime':
         specifier: 3.0.1
         version: 3.0.1
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
       '@types/qrcode':
         specifier: 1.5.0
         version: 1.5.0
@@ -693,13 +696,13 @@ importers:
         version: 0.5.4
       '@vitejs/plugin-vue':
         specifier: 5.2.4
-        version: 5.2.4(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))(vue@3.5.43(typescript@5.0.4))
+        version: 5.2.4(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))(vue@3.5.43(typescript@6.0.3))
       '@vue/test-utils':
         specifier: 2.4.11
-        version: 2.4.11(@vue/compiler-dom@3.5.43)(@vue/server-renderer@3.5.43)(vue@3.5.43(typescript@5.0.4))
+        version: 2.4.11(@vue/compiler-dom@3.5.43)(@vue/server-renderer@3.5.43)(vue@3.5.43(typescript@6.0.3))
       '@vueuse/core':
         specifier: 10.9.0
-        version: 10.9.0(vue@3.5.43(typescript@5.0.4))
+        version: 10.9.0(vue@3.5.43(typescript@6.0.3))
       apexcharts:
         specifier: 3.39.0
         version: 3.39.0
@@ -798,7 +801,7 @@ importers:
         version: 7.3.4
       pinia:
         specifier: 2.3.1
-        version: 2.3.1(typescript@5.0.4)(vue@3.5.43(typescript@5.0.4))
+        version: 2.3.1(typescript@6.0.3)(vue@3.5.43(typescript@6.0.3))
       pretty-ms:
         specifier: 8.0.0
         version: 8.0.0
@@ -818,26 +821,26 @@ importers:
         specifier: 8.10.1
         version: 8.10.1
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vite:
         specifier: 6.4.5
-        version: 6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)
+        version: 6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
       vue:
         specifier: 3.5.43
-        version: 3.5.43(typescript@5.0.4)
+        version: 3.5.43(typescript@6.0.3)
       vue-i18n:
         specifier: 11.4.18
-        version: 11.4.18(vue@3.5.43(typescript@5.0.4))
+        version: 11.4.18(vue@3.5.43(typescript@6.0.3))
       vue-router:
         specifier: 4.6.4
-        version: 4.6.4(vue@3.5.43(typescript@5.0.4))
+        version: 4.6.4(vue@3.5.43(typescript@6.0.3))
       vuedraggable:
         specifier: 4.1.0
-        version: 4.1.0(vue@3.5.43(typescript@5.0.4))
+        version: 4.1.0(vue@3.5.43(typescript@6.0.3))
       wellknown:
         specifier: 0.5.0
         version: 0.5.0
@@ -870,7 +873,7 @@ importers:
         version: 5.1.16
       vue:
         specifier: 3.5.43
-        version: 3.5.43(typescript@5.0.4)
+        version: 3.5.43(typescript@6.0.3)
     devDependencies:
       '@cairncms/types':
         specifier: workspace:*
@@ -878,18 +881,21 @@ importers:
       '@types/lodash-es':
         specifier: 4.17.7
         version: 4.17.7
+      '@types/node':
+        specifier: 22.19.17
+        version: 22.19.17
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       '@vue/test-utils':
         specifier: 2.4.11
-        version: 2.4.11(@vue/compiler-dom@3.5.43)(@vue/server-renderer@3.5.43)(vue@3.5.43(typescript@5.0.4))
+        version: 2.4.11(@vue/compiler-dom@3.5.43)(@vue/server-renderer@3.5.43)(vue@3.5.43(typescript@6.0.3))
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/constants:
     dependencies:
@@ -898,8 +904,8 @@ importers:
         version: 4.6.7
     devDependencies:
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
@@ -925,8 +931,8 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
@@ -938,14 +944,14 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: 22.19.17
-        version: 22.19.17
+        specifier: 24.19.5
+        version: 24.19.5
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/extensions-sdk:
     dependencies:
@@ -981,7 +987,7 @@ importers:
         version: 3.0.1(rollup@4.60.1)
       '@vitejs/plugin-vue':
         specifier: 5.2.4
-        version: 5.2.4(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))(vue@3.5.43(typescript@5.0.4))
+        version: 5.2.4(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))(vue@3.5.43(typescript@6.0.3))
       chalk:
         specifier: 5.2.0
         version: 5.2.0
@@ -1017,7 +1023,7 @@ importers:
         version: 6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)
       vue:
         specifier: 3.5.43
-        version: 3.5.43(typescript@5.0.4)
+        version: 3.5.43(typescript@6.0.3)
     devDependencies:
       '@cairncms/extensions-server-api':
         specifier: workspace:*
@@ -1035,8 +1041,8 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
@@ -1044,14 +1050,14 @@ importers:
   packages/extensions-server-api:
     devDependencies:
       '@types/node':
-        specifier: 22.19.17
-        version: 22.19.17
+        specifier: 24.19.5
+        version: 24.19.5
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/format-title:
     devDependencies:
@@ -1059,8 +1065,8 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
@@ -1074,25 +1080,28 @@ importers:
       '@types/express':
         specifier: 4.17.17
         version: 4.17.17
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/schema:
     dependencies:
       knex:
         specifier: 3.3.0
-        version: 3.3.0(mysql2@3.24.6(@types/node@22.19.17))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
+        version: 3.3.0(mysql2@3.24.6(@types/node@24.19.5))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
     devDependencies:
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
 
   packages/specs:
     dependencies:
@@ -1116,17 +1125,17 @@ importers:
   packages/storage:
     devDependencies:
       '@types/node':
-        specifier: 22.19.17
-        version: 22.19.17
+        specifier: 24.19.5
+        version: 24.19.5
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/storage-driver-azure:
     dependencies:
@@ -1143,15 +1152,18 @@ importers:
       '@ngneat/falso':
         specifier: 6.4.0
         version: 6.4.0
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/storage-driver-cloudinary:
     dependencies:
@@ -1168,15 +1180,18 @@ importers:
       '@ngneat/falso':
         specifier: 6.4.0
         version: 6.4.0
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/storage-driver-gcs:
     dependencies:
@@ -1196,15 +1211,18 @@ importers:
       '@ngneat/falso':
         specifier: 6.4.0
         version: 6.4.0
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/storage-driver-local:
     dependencies:
@@ -1218,15 +1236,18 @@ importers:
       '@ngneat/falso':
         specifier: 6.4.0
         version: 6.4.0
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/storage-driver-s3:
     dependencies:
@@ -1246,15 +1267,18 @@ importers:
       '@ngneat/falso':
         specifier: 6.4.0
         version: 6.4.0
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/types:
     dependencies:
@@ -1274,6 +1298,9 @@ importers:
       '@types/geojson':
         specifier: 7946.0.10
         version: 7946.0.10
+      '@types/node':
+        specifier: 22.19.17
+        version: 22.19.17
       express:
         specifier: 4.22.3
         version: 4.22.3
@@ -1282,19 +1309,19 @@ importers:
         version: 0.5.0
       knex:
         specifier: 3.3.0
-        version: 3.3.0(mysql2@3.24.6(@types/node@22.19.17))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
+        version: 3.3.0(mysql2@3.24.6(@types/node@24.19.5))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
       pino:
         specifier: 8.11.0
         version: 8.11.0
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vue:
         specifier: 3.5.43
-        version: 3.5.43(typescript@5.0.4)
+        version: 3.5.43(typescript@6.0.3)
       vue-router:
         specifier: 4.6.4
-        version: 4.6.4(vue@3.5.43(typescript@5.0.4))
+        version: 4.6.4(vue@3.5.43(typescript@6.0.3))
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -1311,6 +1338,9 @@ importers:
       '@ngneat/falso':
         specifier: 6.4.0
         version: 6.4.0
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
       '@types/semver':
         specifier: 7.3.13
         version: 7.3.13
@@ -1318,11 +1348,11 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   packages/utils:
     dependencies:
@@ -1349,7 +1379,7 @@ importers:
         version: 0.2.7
       vue:
         specifier: 3.5.43
-        version: 3.5.43(typescript@5.0.4)
+        version: 3.5.43(typescript@6.0.3)
     devDependencies:
       '@cairncms/types':
         specifier: workspace:*
@@ -1373,14 +1403,17 @@ importers:
         specifier: 8.0.1
         version: 8.0.1
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   sdk:
     devDependencies:
+      '@types/node':
+        specifier: 22.19.17
+        version: 22.19.17
       '@types/node-fetch':
         specifier: 2.6.11
         version: 2.6.11
@@ -1389,13 +1422,13 @@ importers:
         version: 1.4.0
       tsup:
         specifier: 9.0.0
-        version: 9.0.0(postcss@8.5.26)(tsx@4.20.6)(typescript@5.4.5)(yaml@2.8.3)
+        version: 9.0.0(postcss@8.5.26)(tsx@4.20.6)(typescript@6.0.3)(yaml@2.8.3)
       typescript:
-        specifier: 5.4.5
-        version: 5.4.5
+        specifier: 6.0.3
+        version: 6.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
   tests/integration:
     devDependencies:
@@ -1424,8 +1457,8 @@ importers:
         specifier: 4.14.194
         version: 4.14.194
       '@types/node':
-        specifier: 22.19.17
-        version: 22.19.17
+        specifier: 24.19.5
+        version: 24.19.5
       '@types/seedrandom':
         specifier: 3.0.5
         version: 3.0.5
@@ -1455,13 +1488,13 @@ importers:
         version: 2.2.5
       knex:
         specifier: 3.3.0
-        version: 3.3.0(mysql2@3.24.6(@types/node@22.19.17))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
+        version: 3.3.0(mysql2@3.24.6(@types/node@24.19.5))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
       lodash:
         specifier: 4.18.1
         version: 4.18.1
       mysql2:
         specifier: 3.24.6
-        version: 3.24.6(@types/node@22.19.17)
+        version: 3.24.6(@types/node@24.19.5)
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -1475,14 +1508,14 @@ importers:
         specifier: 11.14.0
         version: 11.14.0
       typescript:
-        specifier: 5.0.4
-        version: 5.0.4
+        specifier: 6.0.3
+        version: 6.0.3
       uuid:
         specifier: 11.1.1
         version: 11.1.1
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.17)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
       ws:
         specifier: 8.21.0
         version: 8.21.0
@@ -3504,6 +3537,9 @@ packages:
 
   '@types/node@22.19.17':
     resolution: {integrity: sha512-wGdMcf+vPYM6jikpS/qhg6WiqSV/OhG+jeeHT/KlVqxYfD40iYJf9/AE1uQxVWFvU7MipKRkRv8NSHiCGgPr8Q==}
+
+  '@types/node@24.19.5':
+    resolution: {integrity: sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==}
 
   '@types/node@25.9.13':
     resolution: {integrity: sha512-vzPPlEs2Veumo9M6+khDmALe3ToEonwvctSNFye/nwEFS3KhUzyxCKfZkbZLnDi03qF4PfUiB81X7thgjAbntg==}
@@ -8170,13 +8206,8 @@ packages:
   typedarray@0.0.7:
     resolution: {integrity: sha512-ueeb9YybpjhivjbHP2LdFDAjbS948fGEPj+ACAMs4xCMmh72OCOMQWBQKlaN4ZNQ04yfLSDLSx1tGRIoWimObQ==}
 
-  typescript@5.0.4:
-    resolution: {integrity: sha512-cW9T5W9xY37cc+jfEnaUvX91foxtHkza3Nw3wkoF4sSlKn0MONdkdEndig/qPBWXNkmplh3NzayQzCiHM4/hqw==}
-    engines: {node: '>=12.20'}
-    hasBin: true
-
-  typescript@5.4.5:
-    resolution: {integrity: sha512-vcI4UpRgg81oIRUFwR0WSIHKt11nJ7SAVlYNIu+QpqeyXP+gpQJy/Z4+F0aGxSE4MqwjyXvW/TzgkLAx2AGHwQ==}
+  typescript@6.0.3:
+    resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
     hasBin: true
 
@@ -9974,10 +10005,10 @@ snapshots:
 
   '@phc/format@1.0.0': {}
 
-  '@pinia/testing@0.1.7(pinia@2.3.1(typescript@5.0.4)(vue@3.5.43(typescript@5.0.4)))(vue@3.5.43(typescript@5.0.4))':
+  '@pinia/testing@0.1.7(pinia@2.3.1(typescript@6.0.3)(vue@3.5.43(typescript@6.0.3)))(vue@3.5.43(typescript@6.0.3))':
     dependencies:
-      pinia: 2.3.1(typescript@5.0.4)(vue@3.5.43(typescript@5.0.4))
-      vue-demi: 0.14.10(vue@3.5.43(typescript@5.0.4))
+      pinia: 2.3.1(typescript@6.0.3)(vue@3.5.43(typescript@6.0.3))
+      vue-demi: 0.14.10(vue@3.5.43(typescript@6.0.3))
     transitivePeerDependencies:
       - '@vue/composition-api'
       - vue
@@ -10232,13 +10263,13 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.68.2':
     optional: true
 
-  '@sebastianwessel/quickjs@3.0.1(tslib@2.8.1)(typescript@5.0.4)':
+  '@sebastianwessel/quickjs@3.0.1(tslib@2.8.1)(typescript@6.0.3)':
     dependencies:
       memfs: 4.57.6(tslib@2.8.1)
       quickjs-emscripten-core: 0.31.0
       rate-limiter-flexible: 9.1.1
     optionalDependencies:
-      typescript: 5.0.4
+      typescript: 6.0.3
     transitivePeerDependencies:
       - tslib
 
@@ -10325,9 +10356,9 @@ snapshots:
     dependencies:
       defer-to-connect: 2.0.1
 
-  '@tinymce/tinymce-vue@6.3.0(tinymce@8.10.1)(vue@3.5.43(typescript@5.0.4))':
+  '@tinymce/tinymce-vue@6.3.0(tinymce@8.10.1)(vue@3.5.43(typescript@6.0.3))':
     dependencies:
-      vue: 3.5.43(typescript@5.0.4)
+      vue: 3.5.43(typescript@6.0.3)
     optionalDependencies:
       tinymce: 8.10.1
 
@@ -10369,11 +10400,11 @@ snapshots:
   '@types/body-parser@1.19.6':
     dependencies:
       '@types/connect': 3.4.38
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/busboy@1.5.0':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/bytes@3.1.1': {}
 
@@ -10381,7 +10412,7 @@ snapshots:
     dependencies:
       '@types/http-cache-semantics': 4.2.0
       '@types/keyv': 3.1.4
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       '@types/responselike': 1.0.3
 
   '@types/chai@5.2.3':
@@ -10405,7 +10436,7 @@ snapshots:
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/content-disposition@0.5.5': {}
 
@@ -10417,7 +10448,7 @@ snapshots:
 
   '@types/cors@2.8.13':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/cssnano@5.1.3(postcss@8.5.26)':
     dependencies:
@@ -10431,7 +10462,7 @@ snapshots:
 
   '@types/destroy@1.0.0':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/diacritics@1.3.1': {}
 
@@ -10439,13 +10470,13 @@ snapshots:
 
   '@types/docker-modem@3.0.6':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       '@types/ssh2': 1.15.6
 
   '@types/dockerode@4.0.1':
     dependencies:
       '@types/docker-modem': 3.0.6
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       '@types/ssh2': 1.15.6
 
   '@types/dompurify@3.0.2':
@@ -10464,11 +10495,11 @@ snapshots:
 
   '@types/exif-reader@1.0.0':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/express-serve-static-core@4.17.33':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       '@types/qs': 6.9.7
       '@types/range-parser': 1.2.7
 
@@ -10486,7 +10517,7 @@ snapshots:
   '@types/fs-extra@11.0.1':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/geojson@7946.0.10': {}
 
@@ -10509,19 +10540,19 @@ snapshots:
 
   '@types/json2csv@5.0.3':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/jsonwebtoken@9.0.1':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/keyv@3.1.4':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/keyv@4.2.0':
     dependencies:
@@ -10529,7 +10560,7 @@ snapshots:
 
   '@types/ldapjs@2.2.5':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/lodash-es@4.17.7':
     dependencies:
@@ -10561,7 +10592,7 @@ snapshots:
 
   '@types/node-fetch@2.6.11':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       form-data: 4.0.6
 
   '@types/node@18.19.130':
@@ -10571,6 +10602,10 @@ snapshots:
   '@types/node@22.19.17':
     dependencies:
       undici-types: 6.21.0
+
+  '@types/node@24.19.5':
+    dependencies:
+      undici-types: 7.24.6
 
   '@types/node@25.9.13':
     dependencies:
@@ -10584,15 +10619,15 @@ snapshots:
 
   '@types/parseurl@1.3.3':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/proxy-addr@2.0.3':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/qrcode@1.5.0':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/qs@6.9.7': {}
 
@@ -10602,7 +10637,7 @@ snapshots:
 
   '@types/responselike@1.0.3':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/sanitize-html@2.9.0':
     dependencies:
@@ -10615,15 +10650,15 @@ snapshots:
   '@types/serve-static@2.2.0':
     dependencies:
       '@types/http-errors': 2.0.5
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/ssh2-streams@0.1.13':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/ssh2@0.5.52':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       '@types/ssh2-streams': 0.1.13
 
   '@types/ssh2@1.15.6':
@@ -10634,7 +10669,7 @@ snapshots:
     dependencies:
       '@types/cookiejar': 2.1.5
       '@types/methods': 1.1.4
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       form-data: 4.0.6
 
   '@types/supertest@2.0.12':
@@ -10647,7 +10682,7 @@ snapshots:
 
   '@types/through@0.0.33':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   '@types/tmp@0.2.6': {}
 
@@ -10663,44 +10698,44 @@ snapshots:
 
   '@types/ws@8.18.1':
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
-  '@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4)':
+  '@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(typescript@6.0.3)':
     dependencies:
       '@eslint-community/regexpp': 4.12.2
-      '@typescript-eslint/parser': 8.73.0(eslint@10.15.0)(typescript@5.0.4)
+      '@typescript-eslint/parser': 8.73.0(eslint@10.15.0)(typescript@6.0.3)
       '@typescript-eslint/scope-manager': 8.73.0
-      '@typescript-eslint/type-utils': 8.73.0(eslint@10.15.0)(typescript@5.0.4)
-      '@typescript-eslint/utils': 8.73.0(eslint@10.15.0)(typescript@5.0.4)
+      '@typescript-eslint/type-utils': 8.73.0(eslint@10.15.0)(typescript@6.0.3)
+      '@typescript-eslint/utils': 8.73.0(eslint@10.15.0)(typescript@6.0.3)
       '@typescript-eslint/visitor-keys': 8.73.0
       eslint: 10.15.0
       ignore: 7.0.16
       natural-compare: 1.4.0
-      ts-api-utils: 2.5.0(typescript@5.0.4)
-      typescript: 5.0.4
+      ts-api-utils: 2.5.0(typescript@6.0.3)
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
 
-  '@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4)':
+  '@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@6.0.3)':
     dependencies:
       '@typescript-eslint/scope-manager': 8.73.0
       '@typescript-eslint/types': 8.73.0
-      '@typescript-eslint/typescript-estree': 8.73.0(typescript@5.0.4)
+      '@typescript-eslint/typescript-estree': 8.73.0(typescript@6.0.3)
       '@typescript-eslint/visitor-keys': 8.73.0
       debug: 4.4.3
       eslint: 10.15.0
-      typescript: 5.0.4
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
 
-  '@typescript-eslint/project-service@8.73.0(typescript@5.0.4)':
+  '@typescript-eslint/project-service@8.73.0(typescript@6.0.3)':
     dependencies:
-      '@typescript-eslint/tsconfig-utils': 8.73.0(typescript@5.0.4)
+      '@typescript-eslint/tsconfig-utils': 8.73.0(typescript@6.0.3)
       '@typescript-eslint/types': 8.73.0
       debug: 4.4.3
-      typescript: 5.0.4
+      typescript: 6.0.3
     transitivePeerDependencies:
       - supports-color
 
@@ -10709,48 +10744,48 @@ snapshots:
       '@typescript-eslint/types': 8.73.0
       '@typescript-eslint/visitor-keys': 8.73.0
 
-  '@typescript-eslint/tsconfig-utils@8.73.0(typescript@5.0.4)':
+  '@typescript-eslint/tsconfig-utils@8.73.0(typescript@6.0.3)':
     dependencies:
-      typescript: 5.0.4
+      typescript: 6.0.3
 
-  '@typescript-eslint/type-utils@8.73.0(eslint@10.15.0)(typescript@5.0.4)':
+  '@typescript-eslint/type-utils@8.73.0(eslint@10.15.0)(typescript@6.0.3)':
     dependencies:
       '@typescript-eslint/types': 8.73.0
-      '@typescript-eslint/typescript-estree': 8.73.0(typescript@5.0.4)
-      '@typescript-eslint/utils': 8.73.0(eslint@10.15.0)(typescript@5.0.4)
+      '@typescript-eslint/typescript-estree': 8.73.0(typescript@6.0.3)
+      '@typescript-eslint/utils': 8.73.0(eslint@10.15.0)(typescript@6.0.3)
       debug: 4.4.3
       eslint: 10.15.0
-      ts-api-utils: 2.5.0(typescript@5.0.4)
-      typescript: 5.0.4
+      ts-api-utils: 2.5.0(typescript@6.0.3)
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
 
   '@typescript-eslint/types@8.73.0': {}
 
-  '@typescript-eslint/typescript-estree@8.73.0(typescript@5.0.4)':
+  '@typescript-eslint/typescript-estree@8.73.0(typescript@6.0.3)':
     dependencies:
-      '@typescript-eslint/project-service': 8.73.0(typescript@5.0.4)
-      '@typescript-eslint/tsconfig-utils': 8.73.0(typescript@5.0.4)
+      '@typescript-eslint/project-service': 8.73.0(typescript@6.0.3)
+      '@typescript-eslint/tsconfig-utils': 8.73.0(typescript@6.0.3)
       '@typescript-eslint/types': 8.73.0
       '@typescript-eslint/visitor-keys': 8.73.0
       debug: 4.4.3
       minimatch: 11.0.9
       semver: 7.8.5
       tinyglobby: 0.2.17
-      ts-api-utils: 2.5.0(typescript@5.0.4)
-      typescript: 5.0.4
+      ts-api-utils: 2.5.0(typescript@6.0.3)
+      typescript: 6.0.3
     transitivePeerDependencies:
       - supports-color
 
-  '@typescript-eslint/utils@8.73.0(eslint@10.15.0)(typescript@5.0.4)':
+  '@typescript-eslint/utils@8.73.0(eslint@10.15.0)(typescript@6.0.3)':
     dependencies:
       '@eslint-community/eslint-utils': 4.9.1(eslint@10.15.0)
       '@typescript-eslint/scope-manager': 8.73.0
       '@typescript-eslint/types': 8.73.0
-      '@typescript-eslint/typescript-estree': 8.73.0(typescript@5.0.4)
+      '@typescript-eslint/typescript-estree': 8.73.0(typescript@6.0.3)
       eslint: 10.15.0
-      typescript: 5.0.4
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@typescript/native'
       - supports-color
@@ -10776,15 +10811,15 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@vitejs/plugin-vue@5.2.4(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))(vue@3.5.43(typescript@5.0.4))':
+  '@vitejs/plugin-vue@5.2.4(vite@6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))(vue@3.5.43(typescript@6.0.3))':
     dependencies:
       vite: 6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)
-      vue: 3.5.43(typescript@5.0.4)
+      vue: 3.5.43(typescript@6.0.3)
 
-  '@vitejs/plugin-vue@5.2.4(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))(vue@3.5.43(typescript@5.0.4))':
+  '@vitejs/plugin-vue@5.2.4(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))(vue@3.5.43(typescript@6.0.3))':
     dependencies:
-      vite: 6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)
-      vue: 3.5.43(typescript@5.0.4)
+      vite: 6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)
+      vue: 3.5.43(typescript@6.0.3)
 
   '@vitest/coverage-v8@4.1.12(vitest@4.1.12)':
     dependencies:
@@ -10798,16 +10833,16 @@ snapshots:
       obug: 2.2.1
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
 
-  '@vitest/eslint-plugin@1.6.27(@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4)(vitest@4.1.12)':
+  '@vitest/eslint-plugin@1.6.27(@typescript-eslint/eslint-plugin@8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(typescript@6.0.3)(vitest@4.1.12)':
     dependencies:
       '@typescript-eslint/scope-manager': 8.73.0
-      '@typescript-eslint/utils': 8.73.0(eslint@10.15.0)(typescript@5.0.4)
+      '@typescript-eslint/utils': 8.73.0(eslint@10.15.0)(typescript@6.0.3)
       eslint: 10.15.0
     optionalDependencies:
-      '@typescript-eslint/eslint-plugin': 8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(typescript@5.0.4)
-      typescript: 5.0.4
+      '@typescript-eslint/eslint-plugin': 8.73.0(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(typescript@6.0.3)
+      typescript: 6.0.3
       vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
     transitivePeerDependencies:
       - '@typescript/native'
@@ -10829,6 +10864,14 @@ snapshots:
       magic-string: 0.30.21
     optionalDependencies:
       vite: 6.4.5(@types/node@22.19.17)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)
+
+  '@vitest/mocker@4.1.12(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))':
+    dependencies:
+      '@vitest/spy': 4.1.12
+      estree-walker: 3.0.3
+      magic-string: 0.30.21
+    optionalDependencies:
+      vite: 6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)
 
   '@vitest/mocker@4.1.12(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))':
     dependencies:
@@ -10918,30 +10961,30 @@ snapshots:
 
   '@vue/shared@3.5.43': {}
 
-  '@vue/test-utils@2.4.11(@vue/compiler-dom@3.5.43)(@vue/server-renderer@3.5.43)(vue@3.5.43(typescript@5.0.4))':
+  '@vue/test-utils@2.4.11(@vue/compiler-dom@3.5.43)(@vue/server-renderer@3.5.43)(vue@3.5.43(typescript@6.0.3))':
     dependencies:
       '@vue/compiler-dom': 3.5.43
       js-beautify: 1.15.4
-      vue: 3.5.43(typescript@5.0.4)
+      vue: 3.5.43(typescript@6.0.3)
       vue-component-type-helpers: 3.3.5
     optionalDependencies:
       '@vue/server-renderer': 3.5.43
 
-  '@vueuse/core@10.9.0(vue@3.5.43(typescript@5.0.4))':
+  '@vueuse/core@10.9.0(vue@3.5.43(typescript@6.0.3))':
     dependencies:
       '@types/web-bluetooth': 0.0.20
       '@vueuse/metadata': 10.9.0
-      '@vueuse/shared': 10.9.0(vue@3.5.43(typescript@5.0.4))
-      vue-demi: 0.14.10(vue@3.5.43(typescript@5.0.4))
+      '@vueuse/shared': 10.9.0(vue@3.5.43(typescript@6.0.3))
+      vue-demi: 0.14.10(vue@3.5.43(typescript@6.0.3))
     transitivePeerDependencies:
       - '@vue/composition-api'
       - vue
 
   '@vueuse/metadata@10.9.0': {}
 
-  '@vueuse/shared@10.9.0(vue@3.5.43(typescript@5.0.4))':
+  '@vueuse/shared@10.9.0(vue@3.5.43(typescript@6.0.3))':
     dependencies:
-      vue-demi: 0.14.10(vue@3.5.43(typescript@5.0.4))
+      vue-demi: 0.14.10(vue@3.5.43(typescript@6.0.3))
     transitivePeerDependencies:
       - '@vue/composition-api'
       - vue
@@ -11306,7 +11349,7 @@ snapshots:
 
   buffer-image-size@0.6.4:
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   buffer@5.6.0:
     dependencies:
@@ -12016,7 +12059,7 @@ snapshots:
   engine.io@6.6.10:
     dependencies:
       '@types/cors': 2.8.13
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       '@types/ws': 8.18.1
       accepts: 1.3.8
       cookie: 0.7.2
@@ -12223,7 +12266,7 @@ snapshots:
     optionalDependencies:
       eslint-config-prettier: 10.1.8(eslint@10.15.0)
 
-  eslint-plugin-vue@10.12.1(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@5.0.4))(eslint@10.15.0)(vue-eslint-parser@10.4.2(eslint@10.15.0)):
+  eslint-plugin-vue@10.12.1(@typescript-eslint/parser@8.73.0(eslint@10.15.0)(typescript@6.0.3))(eslint@10.15.0)(vue-eslint-parser@10.4.2(eslint@10.15.0)):
     dependencies:
       '@eslint-community/eslint-utils': 4.9.1(eslint@10.15.0)
       eslint: 10.15.0
@@ -12234,7 +12277,7 @@ snapshots:
       vue-eslint-parser: 10.4.2(eslint@10.15.0)
       xml-name-validator: 5.0.0
     optionalDependencies:
-      '@typescript-eslint/parser': 8.73.0(eslint@10.15.0)(typescript@5.0.4)
+      '@typescript-eslint/parser': 8.73.0(eslint@10.15.0)(typescript@6.0.3)
 
   eslint-scope@9.1.2:
     dependencies:
@@ -12763,7 +12806,7 @@ snapshots:
 
   happy-dom@21.0.4:
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       '@types/whatwg-mimetype': 3.0.2
       '@types/ws': 8.18.1
       buffer-image-size: 0.6.4
@@ -13413,12 +13456,12 @@ snapshots:
 
   kind-of@6.0.3: {}
 
-  knex-mock-client@2.0.1(knex@3.3.0(mysql2@3.24.6(@types/node@22.19.17))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))):
+  knex-mock-client@2.0.1(knex@3.3.0(mysql2@3.24.6(@types/node@24.19.5))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))):
     dependencies:
-      knex: 3.3.0(mysql2@3.24.6(@types/node@22.19.17))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
+      knex: 3.3.0(mysql2@3.24.6(@types/node@24.19.5))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1))
       lodash.clonedeep: 4.5.0
 
-  knex@3.3.0(mysql2@3.24.6(@types/node@22.19.17))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1)):
+  knex@3.3.0(mysql2@3.24.6(@types/node@24.19.5))(pg@8.23.1)(tedious@16.0.0(@azure/core-client@1.10.1)):
     dependencies:
       colorette: 2.0.19
       commander: 10.0.1
@@ -13435,7 +13478,7 @@ snapshots:
       tarn: 3.1.2
       tildify: 2.0.0
     optionalDependencies:
-      mysql2: 3.24.6(@types/node@22.19.17)
+      mysql2: 3.24.6(@types/node@24.19.5)
       pg: 8.23.1
       tedious: 16.0.0(@azure/core-client@1.10.1)
     transitivePeerDependencies:
@@ -13755,9 +13798,9 @@ snapshots:
 
   mute-stream@1.0.0: {}
 
-  mysql2@3.24.6(@types/node@22.19.17):
+  mysql2@3.24.6(@types/node@24.19.5):
     dependencies:
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       aws-ssl-profiles: 1.1.2
       generate-function: 2.3.1
       iconv-lite: 0.7.3
@@ -14219,13 +14262,13 @@ snapshots:
 
   picomatch@4.0.7: {}
 
-  pinia@2.3.1(typescript@5.0.4)(vue@3.5.43(typescript@5.0.4)):
+  pinia@2.3.1(typescript@6.0.3)(vue@3.5.43(typescript@6.0.3)):
     dependencies:
       '@vue/devtools-api': 6.6.4
-      vue: 3.5.43(typescript@5.0.4)
-      vue-demi: 0.14.10(vue@3.5.43(typescript@5.0.4))
+      vue: 3.5.43(typescript@6.0.3)
+      vue-demi: 0.14.10(vue@3.5.43(typescript@6.0.3))
     optionalDependencies:
-      typescript: 5.0.4
+      typescript: 6.0.3
     transitivePeerDependencies:
       - '@vue/composition-api'
 
@@ -14599,7 +14642,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.2
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
       long: 5.3.2
 
   protocol-buffers-schema@3.6.1: {}
@@ -15077,7 +15120,7 @@ snapshots:
 
   setprototypeof@1.2.0: {}
 
-  sharp@0.35.5(@types/node@22.19.17):
+  sharp@0.35.5(@types/node@24.19.5):
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
@@ -15108,7 +15151,7 @@ snapshots:
       '@img/sharp-win32-arm64': 0.35.5
       '@img/sharp-win32-ia32': 0.35.5
       '@img/sharp-win32-x64': 0.35.5
-      '@types/node': 22.19.17
+      '@types/node': 24.19.5
 
   shebang-command@2.0.0:
     dependencies:
@@ -15768,15 +15811,15 @@ snapshots:
 
   trim-newlines@3.0.1: {}
 
-  ts-api-utils@2.5.0(typescript@5.0.4):
+  ts-api-utils@2.5.0(typescript@6.0.3):
     dependencies:
-      typescript: 5.0.4
+      typescript: 6.0.3
 
   ts-interface-checker@0.1.13: {}
 
   tslib@2.8.1: {}
 
-  tsup@9.0.0(postcss@8.5.26)(tsx@4.20.6)(typescript@5.4.5)(yaml@2.8.3):
+  tsup@9.0.0(postcss@8.5.26)(tsx@4.20.6)(typescript@6.0.3)(yaml@2.8.3):
     dependencies:
       bundle-require: 5.1.0(esbuild@0.28.2)
       cac: 7.1.0
@@ -15797,7 +15840,7 @@ snapshots:
       tree-kill: 1.2.2
     optionalDependencies:
       postcss: 8.5.26
-      typescript: 5.4.5
+      typescript: 6.0.3
     transitivePeerDependencies:
       - jiti
       - tsx
@@ -15877,9 +15920,7 @@ snapshots:
 
   typedarray@0.0.7: {}
 
-  typescript@5.0.4: {}
-
-  typescript@5.4.5: {}
+  typescript@6.0.3: {}
 
   ufo@1.6.3: {}
 
@@ -15985,6 +16026,22 @@ snapshots:
       tsx: 4.20.6
       yaml: 2.8.3
 
+  vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3):
+    dependencies:
+      esbuild: 0.25.12
+      fdir: 6.5.0(picomatch@4.0.7)
+      picomatch: 4.0.7
+      postcss: 8.5.26
+      rollup: 4.60.1
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 24.19.5
+      fsevents: 2.3.3
+      sass: 1.62.0
+      terser: 5.51.2
+      tsx: 4.20.6
+      yaml: 2.8.3
+
   vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3):
     dependencies:
       esbuild: 0.25.12
@@ -16032,6 +16089,37 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
+  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)):
+    dependencies:
+      '@vitest/expect': 4.1.12
+      '@vitest/mocker': 4.1.12(vite@6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
+      '@vitest/pretty-format': 4.1.12
+      '@vitest/runner': 4.1.12
+      '@vitest/snapshot': 4.1.12
+      '@vitest/spy': 4.1.12
+      '@vitest/utils': 4.1.12
+      es-module-lexer: 2.3.2
+      expect-type: 1.4.0
+      magic-string: 0.30.21
+      obug: 2.2.1
+      pathe: 2.0.3
+      picomatch: 4.0.7
+      std-env: 4.3.0
+      tinybench: 2.9.0
+      tinyexec: 1.3.1
+      tinyglobby: 0.2.17
+      tinyrainbow: 3.2.0
+      vite: 6.4.5(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)
+      why-is-node-running: 2.3.0
+    optionalDependencies:
+      '@opentelemetry/api': 1.9.1
+      '@types/node': 24.19.5
+      '@vitest/coverage-v8': 4.1.12(vitest@4.1.12)
+      happy-dom: 21.0.4
+      jsdom: 26.1.0
+    transitivePeerDependencies:
+      - msw
+
   vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.13)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0)(vite@6.4.5(@types/node@25.9.13)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3)):
     dependencies:
       '@vitest/expect': 4.1.12
@@ -16071,9 +16159,9 @@ snapshots:
 
   vue-component-type-helpers@3.3.5: {}
 
-  vue-demi@0.14.10(vue@3.5.43(typescript@5.0.4)):
+  vue-demi@0.14.10(vue@3.5.43(typescript@6.0.3)):
     dependencies:
-      vue: 3.5.43(typescript@5.0.4)
+      vue: 3.5.43(typescript@6.0.3)
 
   vue-eslint-parser@10.4.2(eslint@10.15.0):
     dependencies:
@@ -16087,20 +16175,20 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  vue-i18n@11.4.18(vue@3.5.43(typescript@5.0.4)):
+  vue-i18n@11.4.18(vue@3.5.43(typescript@6.0.3)):
     dependencies:
       '@intlify/core-base': 11.4.18
       '@intlify/devtools-types': 11.4.18
       '@intlify/shared': 11.4.18
       '@vue/devtools-api': 6.6.4
-      vue: 3.5.43(typescript@5.0.4)
+      vue: 3.5.43(typescript@6.0.3)
 
-  vue-router@4.6.4(vue@3.5.43(typescript@5.0.4)):
+  vue-router@4.6.4(vue@3.5.43(typescript@6.0.3)):
     dependencies:
       '@vue/devtools-api': 6.6.4
-      vue: 3.5.43(typescript@5.0.4)
+      vue: 3.5.43(typescript@6.0.3)
 
-  vue@3.5.43(typescript@5.0.4):
+  vue@3.5.43(typescript@6.0.3):
     dependencies:
       '@vue/compiler-dom': 3.5.43
       '@vue/compiler-sfc': 3.5.43
@@ -16108,12 +16196,12 @@ snapshots:
       '@vue/server-renderer': 3.5.43
       '@vue/shared': 3.5.43
     optionalDependencies:
-      typescript: 5.0.4
+      typescript: 6.0.3
 
-  vuedraggable@4.1.0(vue@3.5.43(typescript@5.0.4)):
+  vuedraggable@4.1.0(vue@3.5.43(typescript@6.0.3)):
     dependencies:
       sortablejs: 1.14.0
-      vue: 3.5.43(typescript@5.0.4)
+      vue: 3.5.43(typescript@6.0.3)
 
   w3c-xmlserializer@5.0.0:
     dependencies:

@@ -33,10 +33,11 @@
 		"test:integration": "vitest --config vitest.integration.config.ts --run"
 	},
 	"devDependencies": {
+		"@types/node": "22.19.17",
 		"@types/node-fetch": "2.6.11",
 		"esbuild-plugin-replace": "1.4.0",
 		"tsup": "9.0.0",
-		"typescript": "5.4.5",
+		"typescript": "6.0.3",
 		"vitest": "4.1.12"
 	},
 	"engines": {
