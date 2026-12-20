@@ -44,11 +44,11 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"zod": "4.6.7"
+		"zod": "catalog:"
 	},
 	"devDependencies": {
-		"@types/node": "24.19.5",
-		"typescript": "6.0.3",
-		"vitest": "4.1.12"
+		"@types/node": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	}
 }

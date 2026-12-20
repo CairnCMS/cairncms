@@ -41,10 +41,10 @@
 		"dev": "tsc --watch --project tsconfig.prod.json"
 	},
 	"dependencies": {
-		"knex": "3.3.0"
+		"knex": "catalog:"
 	},
 	"devDependencies": {
-		"typescript": "6.0.3"
+		"typescript": "catalog:"
 	},
 	"publishConfig": {
 		"access": "public"
