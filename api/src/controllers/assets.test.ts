@@ -1,6 +1,11 @@
 import type { Request, Response, NextFunction } from 'express';
 import express from 'express';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import http, { type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { PassThrough, Readable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -307,6 +312,149 @@ describe('GET /assets/:pk stream ownership', () => {
 
 		expect(res.status).toBe(200);
 		expect(res.text).toBe('test-body');
+	});
+
+	it('serves a ranged download through the same stream', async () => {
+		getAssetSpy.mockReset().mockResolvedValue({
+			stream: Readable.from(Buffer.from('BCDE')),
+			file: { ...fakeFile(), type: 'text/plain' },
+			stat: { size: 9 },
+			range: { start: 1, end: 4 },
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=1-4');
+
+		expect(res.status).toBe(206);
+		expect(res.headers['content-range']).toBe('bytes 1-4/9');
+		expect(res.text).toBe('BCDE');
+	});
+});
+
+describe('GET /assets/:pk streaming to a client over a real connection', () => {
+	const TOTAL = 64 * 1024 * 1024;
+	const CHUNK = 64 * 1024;
+	const pattern = Buffer.from(Array.from({ length: CHUNK + 251 }, (_, index) => index % 251));
+
+	/** A 64 MiB source of a known byte pattern that counts the bytes it has produced. */
+	function countingSource() {
+		const state = { produced: 0 };
+
+		const stream = new Readable({
+			read() {
+				if (state.produced >= TOTAL) {
+					this.push(null);
+					return;
+				}
+
+				const size = Math.min(CHUNK, TOTAL - state.produced);
+				const offset = state.produced % 251;
+				state.produced += size;
+				this.push(pattern.subarray(offset, offset + size));
+			},
+		});
+
+		return { stream, state };
+	}
+
+	function expectedDigest() {
+		const hash = createHash('sha256');
+
+		for (let produced = 0; produced < TOTAL; produced += CHUNK) {
+			const offset = produced % 251;
+			hash.update(pattern.subarray(offset, offset + Math.min(CHUNK, TOTAL - produced)));
+		}
+
+		return hash.digest('hex');
+	}
+
+	/** Resolves with the value once it has stopped changing for the given time. */
+	async function settled(read: () => number, quietMs: number) {
+		let last = read();
+		let since = Date.now();
+
+		while (Date.now() - since < quietMs) {
+			await sleep(25);
+			const now = read();
+
+			if (now !== last) {
+				last = now;
+				since = Date.now();
+			}
+		}
+
+		return last;
+	}
+
+	let server: Server | undefined;
+
+	async function listen() {
+		server = buildApp().listen(0, '127.0.0.1');
+		await once(server, 'listening');
+		return `http://127.0.0.1:${(server.address() as AddressInfo).port}/assets/${VALID_UUID}`;
+	}
+
+	function get(url: string) {
+		const req = http.get(url);
+		req.on('error', () => undefined);
+		return { req, response: once(req, 'response').then(([response]) => response as IncomingMessage) };
+	}
+
+	beforeEach(() => {
+		savedSettings.row = { storage_asset_presets: [], storage_asset_transform: 'all' };
+	});
+
+	afterEach(async () => {
+		savedSettings.row = undefined;
+		vi.clearAllMocks();
+		server?.closeAllConnections();
+		await new Promise((resolve) => server?.close(resolve) ?? resolve(undefined));
+		server = undefined;
+	});
+
+	it('stops reading the source when the client disconnects', async () => {
+		const { stream, state } = countingSource();
+
+		getAssetSpy.mockReset().mockResolvedValue({
+			stream,
+			file: { ...fakeFile(), type: 'application/octet-stream' },
+			stat: { size: TOTAL },
+		});
+
+		const { req, response } = get(await listen());
+		const res = await response;
+
+		await once(res, 'data');
+		req.destroy();
+
+		await vi.waitFor(() => expect(stream.destroyed).toBe(true), { timeout: 500 });
+		expect(state.produced).toBeLessThan(TOTAL);
+	});
+
+	it('reads the source only as fast as the client takes it, then sends every byte', async () => {
+		const { stream, state } = countingSource();
+
+		getAssetSpy.mockReset().mockResolvedValue({
+			stream,
+			file: { ...fakeFile(), type: 'application/octet-stream' },
+			stat: { size: TOTAL },
+		});
+
+		const { response } = get(await listen());
+		const res = await response;
+
+		const pausedAt = await settled(() => state.produced, 250);
+		await sleep(500);
+
+		expect(state.produced).toBe(pausedAt);
+		expect(pausedAt).toBeLessThan(TOTAL);
+		expect(stream.readableFlowing).toBe(false);
+
+		const hash = createHash('sha256');
+		res.on('data', (chunk: Buffer) => hash.update(chunk));
+		await once(res, 'end');
+
+		expect(state.produced).toBe(TOTAL);
+		expect(hash.digest('hex')).toBe(expectedDigest());
 	});
 });
 
