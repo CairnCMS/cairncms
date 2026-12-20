@@ -240,3 +240,56 @@ describe('add mutates the bundle manifest and scaffolds entry sources', () => {
 		expect(manifest.scripts.typecheck).toBe('tsc --noEmit');
 	});
 });
+
+describe('add keeps the existing dev dependencies', () => {
+	const existingDevDependencies = { eslint: '9.0.0', typescript: '5.0.4' };
+
+	async function writeManifestWithDevDependencies(options: Record<string, unknown>, name: string) {
+		await writeManifest(options, name);
+		const manifest = await fse.readJson(resolve(dir, 'package.json'));
+		await fse.writeJson(resolve(dir, 'package.json'), { ...manifest, devDependencies: existingDevDependencies });
+	}
+
+	test('when adding a TypeScript entry to a bundle', async () => {
+		await writeManifestWithDevDependencies(
+			{ type: 'bundle', path: { app: 'dist/app.js', api: 'dist/api.js' }, entries: [], host: '^1.0.0' },
+			'cairncms-extension-fixture'
+		);
+
+		prompt.mockResolvedValueOnce({ type: 'endpoint', name: 'ts-ep', language: 'typescript' });
+		await runAdd(dir);
+
+		const { devDependencies } = await fse.readJson(resolve(dir, 'package.json'));
+
+		expect(devDependencies).toMatchObject(existingDevDependencies);
+		expect(devDependencies['@types/node']).toBeDefined();
+		expect(devDependencies['@cairncms/extensions-sdk']).toBeDefined();
+	});
+
+	test('when converting an extension into a bundle with a TypeScript entry', async () => {
+		await writeManifestWithDevDependencies(
+			{ type: 'interface', path: 'dist/index.js', source: 'src/index.js', host: '^1.0.0' },
+			'cairncms-extension-solo'
+		);
+
+		await fse.outputFile(resolve(dir, 'src', 'index.js'), 'export default {};\n');
+
+		prompt.mockResolvedValueOnce({ proceed: true });
+
+		prompt.mockResolvedValueOnce({
+			type: 'endpoint',
+			name: 'ts-ep',
+			language: 'typescript',
+			convertName: 'solo',
+			extensionName: 'combined',
+		});
+
+		await runAdd(dir);
+
+		const { devDependencies } = await fse.readJson(resolve(dir, 'package.json'));
+
+		expect(devDependencies).toMatchObject(existingDevDependencies);
+		expect(devDependencies['@types/node']).toBeDefined();
+		expect(devDependencies['@cairncms/extensions-sdk']).toBeDefined();
+	});
+});
