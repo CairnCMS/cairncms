@@ -376,6 +376,59 @@ describe('add keeps the existing dev dependencies', () => {
 	});
 });
 
+describe('add keeps a compiler the extension declares in dependencies', () => {
+	async function writeManifestWithRuntimeCompiler(options: Record<string, unknown>, name: string) {
+		await writeManifest(options, name);
+		const manifest = await fse.readJson(resolve(dir, 'package.json'));
+		await fse.writeJson(resolve(dir, 'package.json'), { ...manifest, dependencies: { typescript: '5.0.4' } });
+	}
+
+	async function expectPinKept() {
+		const { dependencies, devDependencies, scripts } = await fse.readJson(resolve(dir, 'package.json'));
+
+		expect(dependencies).toEqual({ typescript: '5.0.4' });
+		expect(devDependencies.typescript).toBeUndefined();
+		expect(devDependencies['@types/node']).toBeDefined();
+		expect(devDependencies['@cairncms/extensions-sdk']).toBeDefined();
+		expect(scripts.typecheck).toBe('tsc --noEmit');
+	}
+
+	test('when adding a TypeScript entry to a bundle', async () => {
+		await writeManifestWithRuntimeCompiler(
+			{ type: 'bundle', path: { app: 'dist/app.js', api: 'dist/api.js' }, entries: [], host: '^1.0.0' },
+			'cairncms-extension-fixture'
+		);
+
+		prompt.mockResolvedValueOnce({ type: 'hook', name: 'ts-hook', language: 'typescript' });
+		await runAdd(dir);
+
+		await expectPinKept();
+	});
+
+	test('when converting an extension into a bundle with a TypeScript entry', async () => {
+		await writeManifestWithRuntimeCompiler(
+			{ type: 'interface', path: 'dist/index.js', source: 'src/index.js', host: '^1.0.0' },
+			'cairncms-extension-solo'
+		);
+
+		await fse.outputFile(resolve(dir, 'src', 'index.js'), 'export default {};\n');
+
+		prompt.mockResolvedValueOnce({ proceed: true });
+
+		prompt.mockResolvedValueOnce({
+			type: 'hook',
+			name: 'ts-hook',
+			language: 'typescript',
+			convertName: 'solo',
+			extensionName: 'combined',
+		});
+
+		await runAdd(dir);
+
+		await expectPinKept();
+	});
+});
+
 describe('new full-authority server entries reference Node types without editing the tsconfig', () => {
 	const NODE_REFERENCE = '/// <reference types="node" />';
 
