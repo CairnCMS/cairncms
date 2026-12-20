@@ -301,6 +301,32 @@ describe('GET /assets/:pk stream ownership', () => {
 		expect(res.body.errors[0].extensions.code).toBe('INTERNAL_SERVER_ERROR');
 	});
 
+	it('drops the range and download headers from the error when a ranged stream fails before any data', async () => {
+		const stream = new Readable({
+			read() {
+				this.destroy(new Error('storage read failed'));
+			},
+		});
+
+		getAssetSpy.mockReset().mockResolvedValue({
+			stream,
+			file: fakeFile(),
+			stat: { size: 1024 },
+			range: { start: 0, end: 99 },
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=0-99');
+
+		expect(res.status).toBe(500);
+		expect(res.body.errors[0].extensions.code).toBe('INTERNAL_SERVER_ERROR');
+		expect(res.headers['content-type']).toBe('application/json; charset=utf-8');
+		expect(res.headers['content-length']).toBe(String(Buffer.byteLength(res.text)));
+		expect(res.headers).not.toHaveProperty('content-range');
+		expect(res.headers).not.toHaveProperty('content-disposition');
+		expect(res.headers).not.toHaveProperty('cache-control');
+		expect(res.headers['accept-ranges']).toBe('bytes');
+	});
+
 	it('serves the asset body on success', async () => {
 		getAssetSpy.mockReset().mockResolvedValue({
 			stream: Readable.from(Buffer.from('test-body')),

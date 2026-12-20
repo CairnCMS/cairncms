@@ -276,6 +276,7 @@ router.get(
 				res.removeHeader('Content-Type');
 				res.removeHeader('Content-Disposition');
 				res.removeHeader('Cache-Control');
+				res.removeHeader('Content-Range');
 
 				res.status(500).json({
 					errors: [
