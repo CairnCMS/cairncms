@@ -1,17 +1,16 @@
 import { ForbiddenException, InvalidPayloadException } from '@cairncms/exceptions';
 import formatTitle from '@cairncms/format-title';
-import { toArray } from '@cairncms/utils';
 import Busboy from 'busboy';
 import type { RequestHandler } from 'express';
 import express from 'express';
 import Joi from 'joi';
 import path from 'path';
-import env from '../env.js';
 import { respond } from '../middleware/respond.js';
 import useCollection from '../middleware/use-collection.js';
 import { validateBatch } from '../middleware/validate-batch.js';
 import { FilesService } from '../services/files.js';
 import { MetaService } from '../services/meta.js';
+import { defaultStorageLocation } from '../storage/get-storage-locations.js';
 import type { PrimaryKey } from '../types/index.js';
 import asyncHandler from '../utils/async-handler.js';
 import { dataOrNull } from '../utils/data-or-null.js';
@@ -58,7 +57,7 @@ export const multipartHandler: RequestHandler = (req, res, next) => {
 	 * the row in directus_files async during the upload of the actual file.
 	 */
 
-	let disk: string = toArray(env['STORAGE_LOCATIONS'])[0];
+	let disk: string | undefined;
 	let payload: any = {};
 	let fileCount = 0;
 	let done = false;
@@ -97,6 +96,15 @@ export const multipartHandler: RequestHandler = (req, res, next) => {
 				return fail(new InvalidPayloadException(`File is of invalid content type`));
 			}
 
+			let storage: string;
+
+			try {
+				storage = payload.storage || (disk ?? defaultStorageLocation());
+			} catch (error: any) {
+				fileStream.resume();
+				return fail(error);
+			}
+
 			fileCount++;
 
 			if (!existingPrimaryKey) {
@@ -110,7 +118,7 @@ export const multipartHandler: RequestHandler = (req, res, next) => {
 			const payloadWithRequiredFields = {
 				...payload,
 				type: normalizedMimeType,
-				storage: payload.storage || disk,
+				storage,
 			};
 
 			// Clear the payload for the next to-be-uploaded file

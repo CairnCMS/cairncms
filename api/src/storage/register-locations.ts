@@ -1,9 +1,8 @@
 import type { StorageManager } from '@cairncms/storage';
-import { toArray } from '@cairncms/utils';
-import { getEnv } from '../env.js';
 import logger from '../logger.js';
 import { getConfigFromEnv } from '../utils/get-config-from-env.js';
 import { safeLogFragment } from '../utils/safe-log-fragment.js';
+import { getStorageLocations } from './get-storage-locations.js';
 import type { DriverFailure } from './register-drivers.js';
 import { UnavailableLocation } from './unavailable-location.js';
 
@@ -17,19 +16,9 @@ export const registerLocations = async (
 	storage: StorageManager,
 	driverFailures: ReadonlyMap<string, DriverFailure>
 ) => {
-	const env = getEnv();
-
 	storage.registerDriver(UNAVAILABLE_DRIVER, UnavailableLocation);
 
-	const registered = new Set<string>();
-
-	for (const listed of toArray(env['STORAGE_LOCATIONS'])) {
-		const location = String(listed).trim();
-
-		if (registered.has(location)) continue;
-
-		registered.add(location);
-
+	for (const location of getStorageLocations().names) {
 		const prefix = `STORAGE_${location.toUpperCase()}_`;
 		const { driver, ...options } = getConfigFromEnv(prefix);
 		const driverSetting = safeLogFragment(`${prefix}DRIVER`);

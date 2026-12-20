@@ -195,6 +195,41 @@ test('keeps the SQLite and extensions warnings to one bounded line each', async 
 	}
 });
 
+test.each([
+	[
+		'an invalid first entry',
+		[{ secret: 'canary-entry-value' }, 'local'],
+		[
+			"STORAGE_LOCATIONS entry 1 isn't a location name.",
+			"STORAGE_LOCATIONS doesn't start with a valid storage location.",
+		],
+	],
+	[
+		'an empty first entry',
+		['', 'local'],
+		[
+			"STORAGE_LOCATIONS entry 1 isn't a location name.",
+			"STORAGE_LOCATIONS doesn't start with a valid storage location.",
+		],
+	],
+	['a trailing empty entry', ['local', ''], ["STORAGE_LOCATIONS entry 2 isn't a location name."]],
+	[
+		'an empty list',
+		'',
+		[
+			"STORAGE_LOCATIONS entry 1 isn't a location name.",
+			"STORAGE_LOCATIONS doesn't start with a valid storage location.",
+		],
+	],
+])('warns about %s by position, never by value', async (_case, locations, warnings) => {
+	configure({ STORAGE_LOCATIONS: locations, STORAGE_LOCAL_DRIVER: 'local', STORAGE_LOCAL_ROOT: writable });
+
+	await validateStorage();
+
+	expect(vi.mocked(logger.warn).mock.calls).toStrictEqual(warnings.map((warning) => [warning]));
+	expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toContain('canary-entry-value');
+});
+
 test('starts with a spaced location name and a numeric STORAGE_LOCAL_ROOT', async () => {
 	configure({
 		STORAGE_LOCATIONS: ' spare ',

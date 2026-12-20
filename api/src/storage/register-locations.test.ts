@@ -90,6 +90,14 @@ describe.each([
 	});
 });
 
+test('registers only the valid names, leaving invalid entries to the startup check', async () => {
+	const storage = await register(['', 'local', '  ', null as unknown as string, 'local']);
+
+	expect(storage.location('local')).toBeInstanceOf(LocalStub);
+	expect(() => storage.location('')).toThrow(`Location "" doesn't exist.`);
+	expect(logger.error).not.toHaveBeenCalled();
+});
+
 describe('A listed location that cannot be set up', () => {
 	test.each([
 		[

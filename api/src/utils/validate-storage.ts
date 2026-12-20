@@ -3,13 +3,14 @@ import logger from '../logger.js';
 import { access, stat } from 'node:fs/promises';
 import { constants } from 'fs';
 import path from 'path';
-import { toArray } from '@cairncms/utils';
+import { getStorageLocations, INVALID_DEFAULT_LOCATION } from '../storage/get-storage-locations.js';
 import { getConfigFromEnv } from './get-config-from-env.js';
 import { safeLogFragment } from './safe-log-fragment.js';
 
 /**
- * Warns at startup about the SQLite, upload and extension directories CairnCMS can't use. It only
- * warns, so startup continues.
+ * Warns at startup about STORAGE_LOCATIONS entries that aren't location names, a missing default
+ * location, and SQLite, upload and extension directories CairnCMS can't use. It only warns, so
+ * startup continues.
  */
 export async function validateStorage(): Promise<void> {
 	if (env['DB_CLIENT'] === 'sqlite3') {
@@ -21,8 +22,16 @@ export async function validateStorage(): Promise<void> {
 		}
 	}
 
-	for (const location of toArray(env['STORAGE_LOCATIONS'])) {
-		const prefix = `STORAGE_${String(location).toUpperCase()}_`;
+	const { names, defaultLocation, invalidEntries } = getStorageLocations();
+
+	for (const position of invalidEntries) {
+		logger.warn(`STORAGE_LOCATIONS entry ${position} isn't a location name.`);
+	}
+
+	if (defaultLocation === undefined) logger.warn(INVALID_DEFAULT_LOCATION);
+
+	for (const location of names) {
+		const prefix = `STORAGE_${location.toUpperCase()}_`;
 		const { driver, root } = getConfigFromEnv(prefix);
 
 		if (driver !== 'local') continue;

@@ -195,6 +195,60 @@ describe('ServerService.health email check', () => {
 	});
 });
 
+describe('ServerService.health storage location list', () => {
+	it('checks each name of a spaced list by its trimmed name', async () => {
+		hoisted.env['STORAGE_LOCATIONS'] = ['local', ' second'];
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'ok' });
+		expect(data['checks']['storage:second:responseTime'][0]).toMatchObject({ status: 'ok' });
+		expect(data['checks']).not.toHaveProperty('storage: second:responseTime');
+		expect(data['status']).toBe('ok');
+	});
+
+	it.each([
+		['an empty list', ''],
+		['a list of empty entries', ['', '', '']],
+	])('reports %s as a failed storage check, and still answers', async (_case, locations) => {
+		hoisted.env['STORAGE_LOCATIONS'] = locations;
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:locations']).toStrictEqual([
+			{
+				status: 'error',
+				componentType: 'objectstore',
+				output: "STORAGE_LOCATIONS doesn't start with a valid storage location.",
+			},
+		]);
+
+		expect(data['status']).toBe('error');
+	});
+
+	it.each([
+		['an empty first entry', ['', 'local']],
+		['a null first entry', [null, 'local']],
+	])('reports %s as a failed storage check while still checking the valid names', async (_case, locations) => {
+		hoisted.env['STORAGE_LOCATIONS'] = locations;
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:locations'][0]).toMatchObject({ status: 'error' });
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'ok' });
+		expect(data['status']).toBe('error');
+	});
+
+	it('ignores a trailing empty entry', async () => {
+		hoisted.env['STORAGE_LOCATIONS'] = ['local', ''];
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']).not.toHaveProperty('storage:locations');
+		expect(data['status']).toBe('ok');
+	});
+});
+
 describe('ServerService.health storage check', () => {
 	it('reports ok and removes the probe after reading it', async () => {
 		const data = await healthFor(admin);

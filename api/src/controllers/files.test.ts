@@ -1,8 +1,9 @@
-import { InvalidPayloadException } from '@cairncms/exceptions';
+import { InvalidPayloadException, ServiceUnavailableException } from '@cairncms/exceptions';
 import type { Request, Response } from 'express';
 import FormData from 'form-data';
+import { type EventEmitter, once } from 'node:events';
 import { PassThrough } from 'stream';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import env from '../env.js';
 import { FilesService } from '../services/files.js';
 import { multipartHandler } from './files.js';
@@ -123,5 +124,107 @@ describe('multipartHandler', () => {
 		});
 
 		expect(FilesService.prototype.uploadOne).toHaveBeenCalledOnce();
+	});
+});
+
+describe('multipartHandler and the default storage location', () => {
+	const configuredLocations = env['STORAGE_LOCATIONS'];
+	const configuredMimeTypes = env['FILES_MIME_TYPE_ALLOW_LIST'];
+
+	/** A request whose body ends, with a promise for the parser it's piped into. */
+	function completeRequest(fakeForm: FormData, primaryKey?: string) {
+		const body = new PassThrough();
+		let attach!: (parser: EventEmitter) => void;
+		const parser = new Promise<EventEmitter>((resolve) => (attach = resolve));
+
+		const req = {
+			headers: fakeForm.getHeaders(),
+			is: vi.fn().mockReturnValue(true),
+			params: primaryKey === undefined ? {} : { pk: primaryKey },
+			pipe: (input: NodeJS.WritableStream) => {
+				attach(input as unknown as EventEmitter);
+				return body.pipe(input);
+			},
+		} as unknown as Request;
+
+		body.end(fakeForm.getBuffer());
+
+		return { req, parser };
+	}
+
+	/** Sends one 1 MiB file, after the given fields, and resolves once the parser has closed. */
+	async function send(fields: Record<string, string>, primaryKey?: string) {
+		const fakeForm = new FormData();
+
+		for (const [name, value] of Object.entries(fields)) fakeForm.append(name, value);
+
+		fakeForm.append('file', Buffer.alloc(1024 * 1024, 0x61), {
+			filename: 'large.bin',
+			contentType: 'application/octet-stream',
+		});
+
+		const { req, parser } = completeRequest(fakeForm, primaryKey);
+		const next = vi.fn();
+
+		multipartHandler(req, { locals: {} } as unknown as Response, next);
+		await once(await parser, 'close');
+		await vi.waitFor(() => expect(next).toHaveBeenCalledOnce());
+
+		return next.mock.calls[0]![0] as Error | undefined;
+	}
+
+	function uploadedStorage() {
+		return (vi.mocked(FilesService.prototype.uploadOne).mock.calls[0]![1] as { storage: unknown }).storage;
+	}
+
+	beforeEach(() => {
+		env['FILES_MIME_TYPE_ALLOW_LIST'] = '*/*';
+
+		vi.mocked(FilesService.prototype.uploadOne).mockImplementation(async (stream) => {
+			(stream as PassThrough).resume();
+			await once(stream as PassThrough, 'end');
+			return 'new-key';
+		});
+	});
+
+	afterEach(() => {
+		env['STORAGE_LOCATIONS'] = configuredLocations;
+		env['FILES_MIME_TYPE_ALLOW_LIST'] = configuredMimeTypes;
+		vi.mocked(FilesService.prototype.uploadOne).mockReset();
+	});
+
+	it('refuses a file that names no location when there is no default, and lets the parser finish', async () => {
+		env['STORAGE_LOCATIONS'] = ['', 'local'];
+
+		const error = await send({});
+
+		expect(error).toBeInstanceOf(ServiceUnavailableException);
+		expect(error?.message).toBe('No default storage location is available.');
+		expect(FilesService.prototype.uploadOne).not.toHaveBeenCalled();
+	});
+
+	it('uploads a file to the location the request names when there is no default', async () => {
+		env['STORAGE_LOCATIONS'] = ['', 'local'];
+
+		expect(await send({ storage: 'local' })).toBeUndefined();
+		expect(uploadedStorage()).toBe('local');
+	});
+
+	it('uploads a file that names no location to the trimmed default', async () => {
+		env['STORAGE_LOCATIONS'] = [' s3 ', 'local'];
+
+		expect(await send({})).toBeUndefined();
+		expect(uploadedStorage()).toBe('s3');
+	});
+
+	it.each([
+		['a new upload', undefined],
+		['a replacement', 'existing-key'],
+	])('keeps an explicitly empty location on %s instead of using the default', async (_case, primaryKey) => {
+		env['STORAGE_LOCATIONS'] = ['local'];
+
+		await send({ storage: '' }, primaryKey);
+
+		expect(uploadedStorage()).toBe('');
 	});
 });
