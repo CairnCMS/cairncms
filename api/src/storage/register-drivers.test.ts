@@ -6,7 +6,9 @@ import { registerDrivers } from './register-drivers.js';
 import type { Driver, StorageManager } from '@cairncms/storage';
 
 vi.mock('./get-storage-driver.js');
-vi.mock('../env');
+
+// A factory prevents the real env module from processing the developer's .env during test setup.
+vi.mock('../env.js', () => ({ getEnv: vi.fn() }));
 
 let mockStorage: StorageManager;
 let mockDriver: typeof Driver;

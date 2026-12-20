@@ -1,88 +1,74 @@
-import { toArray } from '@cairncms/utils';
-import type { StorageManager } from '@cairncms/storage';
-import { randNumber, randWord } from '@ngneat/falso';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { StorageManager, type Driver } from '@cairncms/storage';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { getEnv } from '../env.js';
-import { getConfigFromEnv } from '../utils/get-config-from-env.js';
 import { registerLocations } from './register-locations.js';
 
-// A factory, not an automock: automocking evaluates the real module, which processes
-// the developer's actual .env at import and fails on any type-prefixed value there.
+// A factory prevents the real env module from processing the developer's .env during test setup.
 vi.mock('../env.js', () => ({ getEnv: vi.fn() }));
-vi.mock('@cairncms/utils');
-vi.mock('../utils/get-config-from-env.js');
 
-let sample: {
-	options: {
-		[location: string]: {
-			[key: string]: string;
-		};
-	};
-	locations: string[];
+class LocalStub {
+	constructor(readonly options: Record<string, unknown>) {}
+}
+
+class S3Stub {
+	constructor(readonly options: Record<string, unknown>) {}
+}
+
+const settings = {
+	STORAGE_LOCAL_DRIVER: 'local',
+	STORAGE_LOCAL_ROOT: './uploads',
+	STORAGE_S3_DRIVER: 's3',
+	STORAGE_S3_BUCKET: 'media',
+	STORAGE_S3_FORCE_PATH_STYLE: true,
+	STORAGE_S3_TAGS__TEAM: 'content',
+	STORAGE_BACKUP_DRIVER: 's3',
+	STORAGE_BACKUP_BUCKET: 'archive',
 };
 
-let mockStorage: StorageManager;
+async function register(locations: string | string[]) {
+	vi.mocked(getEnv).mockReturnValue({ ...settings, STORAGE_LOCATIONS: locations });
 
-beforeEach(() => {
-	sample = {
-		options: {},
-		locations: randWord({ length: randNumber({ min: 1, max: 10 }) }),
-	};
+	const storage = new StorageManager();
+	storage.registerDriver('local', LocalStub as unknown as typeof Driver);
+	storage.registerDriver('s3', S3Stub as unknown as typeof Driver);
 
-	sample.locations.forEach((location) => {
-		const keys = randWord({ length: randNumber({ min: 1, max: 10 }) });
-		const values = randWord({ length: keys.length });
+	await registerLocations(storage);
 
-		sample.options[`STORAGE_${location.toUpperCase()}_`] = {
-			driver: randWord(),
-		};
+	return storage;
+}
 
-		keys.forEach((key, index) => (sample.options[`STORAGE_${location.toUpperCase()}_`]![key] = values[index]!));
-	});
-
-	mockStorage = {
-		registerLocation: vi.fn(),
-	} as unknown as StorageManager;
-
-	vi.mocked(getConfigFromEnv).mockImplementation((name) => sample.options[name]!);
-
-	vi.mocked(getEnv).mockReturnValue({
-		STORAGE_LOCATIONS: sample.locations.join(', '),
-	});
-
-	vi.mocked(toArray).mockReturnValue(sample.locations);
-});
+function optionsOf(storage: StorageManager, location: string) {
+	return (storage.location(location) as unknown as LocalStub | S3Stub).options;
+}
 
 afterEach(() => {
 	vi.resetAllMocks();
 });
 
-test('Converts storage locations env var to array', async () => {
-	await registerLocations(mockStorage);
-	expect(toArray).toHaveBeenCalledWith(sample.locations.join(', '));
-});
+describe.each([
+	['a string', 'local, s3 ,backup'],
+	['the array env.ts makes of a comma-separated value', ['local', ' s3 ', 'backup']],
+])('STORAGE_LOCATIONS as %s', (_form, locations) => {
+	test('registers each listed location under its trimmed name', async () => {
+		const storage = await register(locations);
 
-test('Gets config for each location', async () => {
-	await registerLocations(mockStorage);
+		expect(storage.location('local')).toBeInstanceOf(LocalStub);
+		expect(storage.location('s3')).toBeInstanceOf(S3Stub);
+		expect(storage.location('backup')).toBeInstanceOf(S3Stub);
+		expect(() => storage.location(' s3 ')).toThrow(`Location " s3 " doesn't exist.`);
+	});
 
-	expect(getConfigFromEnv).toHaveBeenCalledTimes(sample.locations.length);
+	test('gives each location only its own settings, without the driver key', async () => {
+		const storage = await register(locations);
 
-	sample.locations.forEach((location) =>
-		expect(getConfigFromEnv).toHaveBeenCalledWith(`STORAGE_${location.toUpperCase()}_`)
-	);
-});
+		expect(optionsOf(storage, 'local')).toStrictEqual({ root: './uploads' });
 
-test('Registers location with driver options for each location', async () => {
-	await registerLocations(mockStorage);
-
-	expect(mockStorage.registerLocation).toHaveBeenCalledTimes(sample.locations.length);
-
-	sample.locations.forEach((location) => {
-		const { driver, ...options } = sample.options[`STORAGE_${location.toUpperCase()}_`]!;
-
-		expect(mockStorage.registerLocation).toHaveBeenCalledWith(location, {
-			driver,
-			options,
+		expect(optionsOf(storage, 's3')).toStrictEqual({
+			bucket: 'media',
+			forcePathStyle: true,
+			tags: { team: 'content' },
 		});
+
+		expect(optionsOf(storage, 'backup')).toStrictEqual({ bucket: 'archive' });
 	});
 });
