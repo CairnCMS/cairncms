@@ -207,7 +207,7 @@ describe('snapshotError', () => {
 
 		values[Symbol.iterator] = function* () {
 			yield {};
-		};
+		} as unknown as unknown[][typeof Symbol.iterator];
 
 		expect(toPlainData({ values })).toEqual({ values: [{ password: 'kept' }] });
 		expect(JSON.parse(JSON.stringify({ values }))).toEqual({ values: [{ password: 'kept' }] });
@@ -219,7 +219,7 @@ describe('snapshotError', () => {
 
 		errors[Symbol.iterator] = function* () {
 			yield {};
-		};
+		} as unknown as unknown[][typeof Symbol.iterator];
 
 		aggregate.errors = errors;
 
