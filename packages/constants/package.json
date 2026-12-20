@@ -5,7 +5,7 @@
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc --project tsconfig.prod.json",
-		"dev": "tsc --watch",
+		"dev": "tsc --watch --project tsconfig.prod.json",
 		"test": "vitest --watch=false"
 	},
 	"description": "Shared constants for CairnCMS",
@@ -28,10 +28,10 @@
 		"access": "public"
 	},
 	"devDependencies": {
-		"typescript": "6.0.3",
-		"vitest": "4.1.12"
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	},
 	"dependencies": {
-		"zod": "4.6.7"
+		"zod": "catalog:"
 	}
 }

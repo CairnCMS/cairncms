@@ -5,7 +5,7 @@
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc --project tsconfig.prod.json",
-		"dev": "tsc --watch",
+		"dev": "tsc --watch --project tsconfig.prod.json",
 		"test": "vitest --watch=false"
 	},
 	"description": "Shared exceptions in CairnCMS",
@@ -29,9 +29,9 @@
 		"access": "public"
 	},
 	"devDependencies": {
-		"@ngneat/falso": "6.4.0",
-		"@vitest/coverage-v8": "4.1.12",
-		"typescript": "6.0.3",
-		"vitest": "4.1.12"
+		"@ngneat/falso": "catalog:",
+		"@vitest/coverage-v8": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	}
 }

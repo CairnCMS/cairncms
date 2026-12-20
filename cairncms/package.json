@@ -39,6 +39,9 @@
 	"bin": {
 		"cairncms": "cli.js"
 	},
+	"files": [
+		"cli.js"
+	],
 	"dependencies": {
 		"@cairncms/api": "workspace:*",
 		"@cairncms/update-check": "workspace:*"

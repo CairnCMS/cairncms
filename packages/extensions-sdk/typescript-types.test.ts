@@ -60,7 +60,7 @@ test('TypeScript scaffold devDeps are exact, SDK-pinned versions', () => {
 	expect(deps['@types/node']).toBe(getPinnedVersion('@types/node'));
 
 	for (const name of ['typescript', 'vue', '@types/node']) {
-		expect(deps[name]).not.toMatch(/^[\^~]/);
+		expect(deps[name]).toMatch(/^\d+\.\d+\.\d+$/);
 	}
 });
 

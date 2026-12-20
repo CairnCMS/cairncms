@@ -5,7 +5,7 @@
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc --project tsconfig.prod.json",
-		"dev": "tsc --watch",
+		"dev": "tsc --watch --project tsconfig.prod.json",
 		"test": "vitest --watch=false"
 	},
 	"description": "Shared Vue composables for CairnCMS use",
@@ -29,19 +29,19 @@
 	},
 	"devDependencies": {
 		"@cairncms/types": "workspace:*",
-		"@types/lodash-es": "4.17.7",
-		"@types/node": "22.19.17",
-		"@vitest/coverage-v8": "4.1.12",
-		"@vue/test-utils": "2.4.11",
-		"typescript": "6.0.3",
-		"vitest": "4.1.12"
+		"@types/lodash-es": "catalog:",
+		"@types/node": "catalog:node22",
+		"@vitest/coverage-v8": "catalog:",
+		"@vue/test-utils": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	},
 	"dependencies": {
 		"@cairncms/constants": "workspace:*",
 		"@cairncms/utils": "workspace:*",
-		"axios": "1.20.0",
-		"lodash-es": "4.18.1",
-		"nanoid": "5.1.16",
-		"vue": "3.5.43"
+		"axios": "catalog:",
+		"lodash-es": "catalog:",
+		"nanoid": "catalog:",
+		"vue": "catalog:"
 	}
 }
