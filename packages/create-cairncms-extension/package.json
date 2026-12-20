@@ -30,6 +30,6 @@
 	"dependencies": {
 		"@cairncms/constants": "workspace:*",
 		"@cairncms/extensions-sdk": "workspace:*",
-		"inquirer": "9.1.5"
+		"inquirer": "catalog:"
 	}
 }
