@@ -1,8 +1,10 @@
 {
-	"extends": "../../tsconfig.node22-esm.json",
+	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
 		"outDir": "dist",
-		"lib": ["es2022", "DOM"]
+		"rootDir": "./src",
+		"lib": ["es2022", "DOM"],
+		"types": ["node"]
 	},
 	"include": ["src"]
 }

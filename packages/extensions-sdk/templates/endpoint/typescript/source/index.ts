@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 import { defineEndpoint } from '@cairncms/extensions-sdk';
 
 export default defineEndpoint((router) => {

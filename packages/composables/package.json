@@ -30,9 +30,10 @@
 	"devDependencies": {
 		"@cairncms/types": "workspace:*",
 		"@types/lodash-es": "4.17.7",
+		"@types/node": "22.19.17",
 		"@vitest/coverage-v8": "4.1.12",
 		"@vue/test-utils": "2.4.11",
-		"typescript": "5.0.4",
+		"typescript": "6.0.3",
 		"vitest": "4.1.12"
 	},
 	"dependencies": {
