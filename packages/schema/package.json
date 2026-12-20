@@ -38,7 +38,7 @@
 	],
 	"scripts": {
 		"build": "tsc --project tsconfig.prod.json",
-		"dev": "tsc --watch"
+		"dev": "tsc --watch --project tsconfig.prod.json"
 	},
 	"dependencies": {
 		"knex": "3.3.0"

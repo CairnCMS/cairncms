@@ -5,7 +5,7 @@
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc --project tsconfig.prod.json",
-		"dev": "tsc --watch",
+		"dev": "tsc --watch --project tsconfig.prod.json",
 		"test": "vitest --watch=false"
 	},
 	"description": "Portable public API for CairnCMS server extensions",

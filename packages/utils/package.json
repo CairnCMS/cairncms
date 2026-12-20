@@ -5,7 +5,7 @@
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc --project browser/tsconfig.prod.json && tsc --project node/tsconfig.prod.json && tsc --project shared/tsconfig.prod.json",
-		"dev": "concurrently \"tsc --watch --project browser/tsconfig.json\" \"tsc --watch --project node/tsconfig.json\" \"tsc --watch --project shared/tsconfig.json\"",
+		"dev": "concurrently \"tsc --watch --project browser/tsconfig.prod.json\" \"tsc --watch --project node/tsconfig.prod.json\" \"tsc --watch --project shared/tsconfig.prod.json\"",
 		"test": "vitest --watch=false"
 	},
 	"description": "Utilities shared between the CairnCMS packages",
