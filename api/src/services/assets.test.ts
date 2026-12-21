@@ -582,6 +582,23 @@ describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46m
 		});
 	}
 
+	/** A source that sends one chunk, then fails. */
+	function partlyFailingStream(error: Error): Readable {
+		let sent = false;
+
+		return new Readable({
+			read() {
+				if (sent) {
+					this.destroy(error);
+					return;
+				}
+
+				sent = true;
+				this.push(Buffer.from('partial source'));
+			},
+		});
+	}
+
 	function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 		let resolve!: (value: T) => void;
 		const promise = new Promise<T>((done) => (resolve = done));
@@ -972,6 +989,61 @@ describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46m
 			env['ASSETS_TRANSFORM_MAX_CONCURRENT'] = configuredLimit;
 		});
 
+		/** Returns whether the source stream of the first transformation was released. */
+		async function firstSourceReleased() {
+			return (await storageRead.mock.results[0]!.value).destroyed;
+		}
+
+		it('reports a timed-out transformation as unavailable, caches nothing, and admits the next transformation', async () => {
+			sharpInstance.toBuffer.mockRejectedValueOnce(
+				new Error('timeout: 25% complete\nVipsImage: killed for image "temp-1"')
+			);
+
+			const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+			const failure = await requestTransform(service).catch((error: unknown) => error);
+
+			expect(failure).toBeInstanceOf(ServiceUnavailableException);
+
+			expect(failure).toMatchObject({
+				message: 'The image transformation took too long.',
+				status: 503,
+				extensions: { service: 'files' },
+			});
+
+			expect(storageWrite).not.toHaveBeenCalled();
+			expect(await firstSourceReleased()).toBe(true);
+			await expect(requestTransform(service)).resolves.toBeDefined();
+		});
+
+		it.each<[string, () => Error]>([
+			[
+				'an image that sharp cannot read',
+				() => {
+					const error = new Error('Input buffer contains unsupported image format');
+					sharpInstance.toBuffer.mockRejectedValueOnce(error);
+					return error;
+				},
+			],
+			[
+				'a source read that fails partway',
+				() => {
+					const error = new Error('source read failed');
+					storageRead.mockResolvedValueOnce(partlyFailingStream(error));
+					return error;
+				},
+			],
+		])('passes %s through unchanged, caches nothing, and admits the next transformation', async (_kind, fail) => {
+			const failure = fail();
+			const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+			await expect(requestTransform(service)).rejects.toBe(failure);
+
+			expect(storageWrite).not.toHaveBeenCalled();
+			expect(await firstSourceReleased()).toBe(true);
+			await expect(requestTransform(service)).resolves.toBeDefined();
+		});
+
 		it.each([
 			['writing', (error: Error) => storageWrite.mockRejectedValueOnce(error)],
 			['moving', (error: Error) => storageMove.mockRejectedValueOnce(error)],
@@ -993,6 +1065,7 @@ describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46m
 				expect(storageDelete.mock.calls).toEqual([[temporary]]);
 				expect(loggerWarnSpy).toHaveBeenCalledWith(cleanupFailure, expect.stringContaining(temporary));
 				expect(storageStat).not.toHaveBeenCalledWith(expect.stringContaining('__'));
+				expect(await firstSourceReleased()).toBe(true);
 
 				await expect(requestTransform(service)).resolves.toBeDefined();
 				expect(storageDelete).toHaveBeenCalledTimes(1);
@@ -1009,6 +1082,7 @@ describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46m
 			await expect(requestTransform(service)).rejects.toBe(failure);
 
 			expect(storageDelete).not.toHaveBeenCalled();
+			expect(await firstSourceReleased()).toBe(true);
 			await expect(requestTransform(service)).resolves.toBeDefined();
 		});
 	});

@@ -202,7 +202,18 @@ export class AssetsService {
 				throw new IllegalAssetTransformation(`Transformed image would exceed the maximum dimension.`);
 			}
 
-			const output = await configure(sharp(source, options)).toBuffer();
+			let output: Buffer;
+
+			try {
+				output = await configure(sharp(source, options)).toBuffer();
+			} catch (error) {
+				// libvips reports its timeout as "timeout: <percent> complete", and sharp gives it no error code.
+				if (error instanceof Error && error.message.startsWith('timeout: ')) {
+					throw new ServiceUnavailableException('The image transformation took too long.', { service: 'files' });
+				}
+
+				throw error;
+			}
 
 			await publishPreview(file, storageLocation, transformedFilename, output);
 		} finally {
