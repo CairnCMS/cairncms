@@ -352,8 +352,8 @@ catalogs:
       specifier: 0.5.0
       version: 0.5.0
     ws:
-      specifier: 8.21.0
-      version: 8.21.0
+      specifier: 8.23.4
+      version: 8.23.4
     zod:
       specifier: 4.6.7
       version: 4.6.7
@@ -371,7 +371,7 @@ overrides:
   '@babel/traverse@<7.23.2': 7.23.2
   '@babel/core@<7.29.6': 7.29.6
   body-parser@<1.20.9: 1.20.9
-  ws@>=8.0.0 <8.21.0: 8.21.0
+  ws@>=8.0.0 <8.23.4: 8.23.4
   flatted: 3.4.2
   tar: 7.5.22
   happy-dom: 21.0.4
@@ -761,7 +761,7 @@ importers:
         version: 0.5.0
       ws:
         specifier: 'catalog:'
-        version: 8.21.0
+        version: 8.23.4
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -1876,7 +1876,7 @@ importers:
         version: 4.1.12(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@26.1.0(supports-color@8.1.1))(vite@6.4.6(@types/node@24.19.5)(sass@1.62.0)(terser@5.51.2)(tsx@4.20.6)(yaml@2.8.3))
       ws:
         specifier: 'catalog:'
-        version: 8.21.0
+        version: 8.23.4
 
   tests/shared:
     dependencies:
@@ -8918,18 +8918,6 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   ws@8.23.4:
     resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
@@ -13337,7 +13325,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.21.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -13859,7 +13847,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.21.0
+      ws: 8.23.4
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -15863,7 +15851,7 @@ snapshots:
   socket.io-adapter@2.5.6(supports-color@5.5.0):
     dependencies:
       debug: 4.4.3(supports-color@5.5.0)
-      ws: 8.21.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -16932,8 +16920,6 @@ snapshots:
       strip-ansi: 7.2.0
 
   wrappy@1.0.2: {}
-
-  ws@8.21.0: {}
 
   ws@8.23.4: {}
 
