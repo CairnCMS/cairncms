@@ -47,20 +47,25 @@ async function stageRegistryStyleDependency(dir: string): Promise<void> {
 	await fse.copy(resolve(serverApiRoot, 'package.json'), resolve(store, 'package.json'), { dereference: true });
 	await fse.copy(resolve(serverApiRoot, 'dist'), resolve(store, 'dist'), { dereference: true });
 
-	const link = resolve(dir, 'node_modules', '@cairncms', 'extensions-server-api');
+	await linkInPlace(store, resolve(dir, 'node_modules', '@cairncms', 'extensions-server-api'), 'dir');
+}
+
+async function linkInPlace(target: string, link: string, type: 'dir' | 'file'): Promise<void> {
 	await fse.remove(link);
-	await fse.ensureSymlink(store, link, 'dir');
+	await fse.ensureSymlink(target, link, type);
+}
+
+async function linkWorkspaceSdk(dir: string): Promise<void> {
+	await linkInPlace(sdkRoot, resolve(dir, 'node_modules', '@cairncms', 'extensions-sdk'), 'dir');
 }
 
 async function stageTypeScriptDependencies(dir: string): Promise<void> {
 	await stageRegistryStyleDependency(dir);
-
-	// The workspace skips self-linking the SDK into a package nested inside it.
-	await fse.ensureSymlink(sdkRoot, resolve(dir, 'node_modules', '@cairncms', 'extensions-sdk'), 'dir');
+	await linkWorkspaceSdk(dir);
 
 	// Concurrent scaffold installs rewrite the workspace's executable launchers.
 	// Own this launcher so the generated typecheck script can always find the pinned compiler.
-	await fse.ensureSymlink(tscPath, resolve(dir, 'node_modules', '.bin', 'tsc'), 'file');
+	await linkInPlace(tscPath, resolve(dir, 'node_modules', '.bin', 'tsc'), 'file');
 }
 
 afterAll(async () => {
@@ -220,7 +225,7 @@ test('scaffolds a confined bundle shell, fills it with add, and builds a probing
 	await runAdd(resolve(dir));
 
 	await stageRegistryStyleDependency(dir);
-	await fse.ensureSymlink(sdkRoot, resolve(dir, 'node_modules', '@cairncms', 'extensions-sdk'), 'dir');
+	await linkWorkspaceSdk(dir);
 
 	await execa('node', ['../cli.js', 'build'], { cwd: dir });
 

@@ -16,7 +16,6 @@ import type {
 } from '@cairncms/types';
 import { isIn } from '@cairncms/utils';
 import chalk from 'chalk';
-import { execa } from 'execa';
 import fse from 'fs-extra';
 import ora from 'ora';
 import path from 'path';
@@ -27,8 +26,10 @@ import { isLanguage, languageToShort } from '../utils/languages.js';
 import { log } from '../utils/logger.js';
 import applyExtensionName from './helpers/apply-extension-name.js';
 import copyTemplate, { type TemplateName } from './helpers/copy-template.js';
+import ensurePnpmSettings from './helpers/ensure-pnpm-settings.js';
 import ensureTypecheckScript from './helpers/ensure-typecheck-script.js';
 import getExtensionDevDeps from './helpers/get-extension-dev-deps.js';
+import installDependencies from './helpers/install-dependencies.js';
 
 type CreateOptions = { language?: string; confined?: boolean };
 
@@ -126,7 +127,8 @@ async function createPackageExtension({
 
 	const packageManager = getPackageManager();
 
-	await execa(packageManager, ['install'], { cwd: targetPath });
+	await ensurePnpmSettings(packageManager, targetPath);
+	await installDependencies(packageManager, targetPath, spinner);
 
 	spinner.succeed(chalk.bold('Done'));
 
@@ -237,7 +239,8 @@ async function createLocalExtension({
 
 	const packageManager = getPackageManager();
 
-	await execa(packageManager, ['install'], { cwd: targetPath });
+	await ensurePnpmSettings(packageManager, targetPath);
+	await installDependencies(packageManager, targetPath, spinner);
 
 	spinner.succeed(chalk.bold('Done'));
 
