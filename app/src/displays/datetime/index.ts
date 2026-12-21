@@ -96,8 +96,8 @@ export default defineDisplay({
 				},
 				schema: {
 					default_value: 'long',
-			},
-		});
+				},
+			});
 		} else {
 			fields.push(
 				{
