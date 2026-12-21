@@ -4,6 +4,7 @@ import type { Accountability } from '@cairncms/types';
 import type { Knex } from 'knex';
 import { clamp } from 'lodash-es';
 import { contentType } from 'mime-types';
+import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import hash from 'object-hash';
 import path from 'path';
@@ -17,6 +18,7 @@ import { RangeNotSatisfiableException } from '../exceptions/range-not-satisfiabl
 import logger from '../logger.js';
 import { getStorage } from '../storage/index.js';
 import type { AbstractServiceOptions, File, Transformation, TransformationSet } from '../types/index.js';
+import { getConfigFromEnv } from '../utils/get-config-from-env.js';
 import { getMilliseconds } from '../utils/get-milliseconds.js';
 import * as TransformationUtils from '../utils/transformations.js';
 import { AuthorizationService } from './authorization.js';
@@ -200,13 +202,20 @@ export class AssetsService {
 				throw new IllegalAssetTransformation(`Transformed image would exceed the maximum dimension.`);
 			}
 
-			const output = await configure(sharp(source, options)).toBuffer();
+			let output: Buffer;
 
-			await storageLocation.write(
-				transformedFilename,
-				Readable.from(output, { objectMode: false }),
-				file.type ?? undefined
-			);
+			try {
+				output = await configure(sharp(source, options)).toBuffer();
+			} catch (error) {
+				// libvips reports its timeout as "timeout: <percent> complete", and sharp gives it no error code.
+				if (error instanceof Error && error.message.startsWith('timeout: ')) {
+					throw new ServiceUnavailableException('The image transformation took too long.', { service: 'files' });
+				}
+
+				throw error;
+			}
+
+			await publishPreview(file, storageLocation, transformedFilename, output);
 		} finally {
 			activeTransforms--;
 		}
@@ -292,3 +301,32 @@ const getAssetSuffix = (transforms: Transformation[]) => {
 	if (Object.keys(transforms).length === 0) return '';
 	return `__${hash(transforms)}`;
 };
+
+/**
+ * Stores a generated preview so that it's never readable at its name before it's complete. Cloud storage
+ * publishes an object only once its upload completes. Local storage writes in place, so there the preview
+ * is written under a temporary name and moved into place.
+ */
+async function publishPreview(file: File, location: StorageLocation, filename: string, output: Buffer) {
+	const content = Readable.from(output, { objectMode: false });
+	const type = file.type ?? undefined;
+
+	if (getConfigFromEnv(`STORAGE_${file.storage.toUpperCase()}_`)['driver'] !== 'local') {
+		await location.write(filename, content, type);
+		return;
+	}
+
+	// Starting with the file id keeps a leftover within the cleanup that runs when the file is replaced or deleted.
+	const temporary = `${file.id}.${randomUUID()}.partial`;
+
+	try {
+		await location.write(temporary, content, type);
+		await location.move(temporary, filename);
+	} catch (error) {
+		await location.delete(temporary).catch((cleanupError) => {
+			logger.warn(cleanupError, `Couldn't remove the temporary preview ${temporary}`);
+		});
+
+		throw error;
+	}
+}

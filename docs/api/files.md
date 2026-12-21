@@ -283,6 +283,13 @@ Sources with an unknown or unsupported type are not transformed at all; the orig
 
 Both checks use the image's own dimensions after EXIF orientation, not the stored `width` and `height`. Rejected requests return `ILLEGAL_ASSET_TRANSFORMATION`. A `transforms` list with operations beyond one resize and format conversion is checked against the source limit only.
 
+### Time limit
+
+`ASSETS_TRANSFORM_TIMEOUT` sets the processing timeout for each image transformation. CairnCMS rounds it to the nearest
+second, between 1 and 3,600 seconds, so the default of `7500ms` becomes 8 seconds.
+
+A transformation that times out returns `503 SERVICE_UNAVAILABLE`, and it leaves no cached preview.
+
 ### Project-level transform policy
 
 The **`storage_asset_transform`** project setting controls which transformations are accepted:

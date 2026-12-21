@@ -4,6 +4,7 @@ import { parseJSON } from '@cairncms/utils';
 import contentDisposition from 'content-disposition';
 import { Router } from 'express';
 import { merge, pick } from 'lodash-es';
+import { finished } from 'node:stream';
 import { ASSET_TRANSFORM_QUERY_KEYS, SYSTEM_ASSET_ALLOW_LIST } from '../constants.js';
 import getDatabase from '../database/index.js';
 import env from '../env.js';
@@ -264,24 +265,18 @@ router.get(
 			throw error;
 		}
 
-		let isDataSent = false;
-
-		stream.on('data', (chunk) => {
-			isDataSent = true;
-			res.write(chunk);
-		});
-
-		stream.on('end', () => {
-			res.end();
-		});
+		// Reading must stop whenever the response ends, including when the client disconnects. Otherwise
+		// a source that pipe() has paused keeps its storage connection open.
+		finished(res, () => stream.destroy());
 
 		stream.on('error', (e) => {
 			logger.error(e, `Couldn't stream file ${file.id} to the client`);
 
-			if (!isDataSent) {
+			if (!res.headersSent) {
 				res.removeHeader('Content-Type');
 				res.removeHeader('Content-Disposition');
 				res.removeHeader('Cache-Control');
+				res.removeHeader('Content-Range');
 
 				res.status(500).json({
 					errors: [
@@ -297,6 +292,8 @@ router.get(
 				res.destroy();
 			}
 		});
+
+		stream.pipe(res);
 
 		return undefined;
 	})
