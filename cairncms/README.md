@@ -33,10 +33,8 @@ After `start`, the admin app is available at `http://localhost:8055`.
 
 ## Supported databases
 
-- SQLite 3
-- PostgreSQL (current release and 10.x LTS)
-- MySQL 8 and MySQL 5.7
-- MariaDB
+PostgreSQL, MySQL, MariaDB, and SQLite. See the
+[supported versions](https://cairncms.dev/docs/manage/configuration/#supported-versions).
 
 ## Documentation
 
