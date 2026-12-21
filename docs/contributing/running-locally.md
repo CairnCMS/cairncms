@@ -9,8 +9,8 @@ This page is for contributors who want to run CairnCMS from the source tree, mod
 
 ## Prerequisites
 
-- **Node.js 24**, version 24.16.0 or later.
-- **pnpm 10+**. The repo pins `pnpm@10.34.10` as its `packageManager`. Use corepack (`corepack enable`) to pick up the pinned version automatically.
+- **Node.js 24 (24.16.0 or later) or Node.js 26 (26.1.0 or later).**
+- **pnpm 12**. The repo pins `pnpm@12.30.1` as its `packageManager`. On Node 24, run `corepack enable` to pick up the pinned version automatically. Node 26 doesn't include corepack, so there, install pnpm directly with `npm install --global pnpm@12.30.1` or [pnpm's standalone installer](https://pnpm.io/installation).
 - **Docker and Docker Compose**, for the database and supporting services. The root `docker-compose.yml` provides the supported server vendors on local ports, each on its newest and oldest supported line.
 - **Git**, with a configured user and email. Commits must be signed off (`git commit -s`) per the [Developer Certificate of Origin](https://developercertificate.org/).
 

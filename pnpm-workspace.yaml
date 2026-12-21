@@ -70,6 +70,8 @@ overrides:
 
 shellEmulator: true
 
+minimumReleaseAge: 1440
+
 catalog:
   '@aws-sdk/client-s3': 3.1164.0
   '@azure/storage-blob': 12.34.0
