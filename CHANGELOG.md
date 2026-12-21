@@ -4,6 +4,52 @@ All notable changes to CairnCMS are documented in this file. Releases are listed
 
 CairnCMS uses the Semantic Versioning number format (`MAJOR.MINOR.PATCH`) but does not promise strict SemVer compatibility. See the [versioning policy](https://cairncms.dev/docs/manage/upgrades/#versioning-policy) for deprecation windows and the cases where minor or patch releases can include breaking changes.
 
+## [1.9.0]
+
+### Potential Breaking Changes
+
+- Bumped the Node.js baseline to 24 as announced in 1.8.0. If you run the server or `cairncms` CLI on the host, install Node.js 24 (24.16.0 or later) or Node.js 26 (26.1.0 or later) before upgrading. The official image meets this requirement. (#409)
+- Removed compatibility code for MySQL 5.7 and PostgreSQL 10 and 11, as announced in 1.8.0. Upgrade your database to a [supported version](https://cairncms.dev/docs/manage/configuration/#supported-versions) before upgrading CairnCMS. (#435)
+
+### New Features
+
+- Added item and collection links to Flow notifications. (#403)
+- Added Node.js 26 support. (#415)
+
+### Fixes & Improvements
+
+- Expanded linting for correctness, platform boundaries, and tests. (#387)
+	- Upgraded ESLint and expanded lint coverage. (#386)
+	- Enforced lint and TypeScript suppression rules. (#388)
+	- Enabled preset lint rules for TypeScript and Vue. (#389)
+	- Flagged unapproved outbound HTTP clients in API code. (#390)
+	- Flagged optional API security context and restricted app validator imports. (#393)
+	- Kept concealed fields masked when queries use nested aliases. (#397)
+	- Caught unhandled promises with type-aware linting. (#416)
+	- Checked switch cases and error handling with ESLint. (#417)
+	- Flagged unnecessary conditions with ESLint. (#422)
+	- Flagged focused tests, skipped tests, and missing assertions. (#424)
+- Preserved raw edits in Flows and Insights. (#406)
+- Showed SSO failure warnings by default. (#407)
+- Showed app-only bundles as browser extensions. (#408)
+- Bumped the Node.js baseline to 24. (#409)
+- Prevented file loss during replacement. (#414)
+- Migrated the Cloudinary storage driver to the official SDK. (#418)
+- Documented and tested Supabase Storage with the S3 driver. (#419)
+- Updated the Azure Blob Storage SDK and fixed partial downloads. (#420)
+- Upgraded the Google Cloud Storage SDK and removed deprecated dependencies. (#421)
+- Cancelled outstanding block transfers when an Azure upload fails. (#423)
+- Fixed byte range requests for original files and transformed images. (#426)
+- Upgraded to TypeScript 6 and updated Node.js types. (#427)
+- Checked permissions before cleanup and email delivery. (#428)
+- Kept other storage locations available when one fails to initialize. (#429)
+- Fixed published package contents and shared dependency versions. (#430)
+- Let extensions be created with pnpm 11 and 12. (#431)
+- Upgraded the workspace to pnpm 12. (#432)
+- Stopped storage reads on disconnect and kept partial previews out of the cache. (#433)
+- Updated dependencies. (`vite`, `cross-spawn`, `engine.io`, `ws`, `postcss-selector-parser`, `terser`, `semver` #434)
+- Removed compatibility code for MySQL 5.7 and PostgreSQL 10 and 11. (#435)
+
 ## [1.8.1]
 
 ### Fixes & Improvements
