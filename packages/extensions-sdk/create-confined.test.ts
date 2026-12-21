@@ -15,6 +15,37 @@ import { languageToShort } from './src/cli/utils/languages.js';
 const { prompt } = vi.hoisted(() => ({ prompt: vi.fn() }));
 vi.mock('inquirer', () => ({ default: { prompt } }));
 
+// A release bumps versions before publishing, so scaffold installs take first-party packages from this checkout.
+vi.mock('./src/cli/commands/helpers/ensure-pnpm-settings.js', async (importOriginal) => {
+	const { default: ensurePnpmSettings } = await importOriginal<
+		typeof import('./src/cli/commands/helpers/ensure-pnpm-settings.js')
+	>();
+
+	const { default: fse } = await import('fs-extra');
+	const { join, relative } = await import('node:path');
+	const { fileURLToPath } = await import('node:url');
+	const packages = fileURLToPath(new URL('..', import.meta.url));
+
+	return {
+		default: async (packageManager: string, targetPath: string) => {
+			await ensurePnpmSettings(packageManager, targetPath);
+			const settings = join(targetPath, 'pnpm-workspace.yaml');
+
+			if (await fse.pathExists(settings)) {
+				const link = (name: string) => `link:${relative(targetPath, join(packages, name))}`;
+
+				// `add` installs into the bundle again, which a frozen lockfile, the default under CI, would refuse.
+				await fse.appendFile(
+					settings,
+					`\nfrozenLockfile: false\n\noverrides:\n  '@cairncms/extensions-sdk': '${link(
+						'extensions-sdk'
+					)}'\n  '@cairncms/extensions-server-api': '${link('extensions-server-api')}'\n`
+				);
+			}
+		},
+	};
+});
+
 // Disjoint from every other test file's cleanup prefix, because the suites run
 // in parallel and each afterAll sweeps its own prefix.
 const testPrefix = 'temp-scaffold-confined';
