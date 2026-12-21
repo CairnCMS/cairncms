@@ -49,7 +49,7 @@ async function expectCollectionAbsent(api: Api, collection: string) {
 
 describeForVendors(
 	'Schema apply preflight',
-	['mysql', 'mysql5', 'maria'],
+	['mysql', 'maria'],
 	'Only MySQL and MariaDB commit data definition changes implicitly, so an earlier create can persist ahead of a later refusal.',
 	() => {
 		describe('a plan that creates a collection and then converts an existing field to an alias', () => {

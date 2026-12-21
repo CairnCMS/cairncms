@@ -208,7 +208,7 @@ Run tests and lint independently:
   runner rejects stale builds. Test-only and documentation edits can reuse the build.
 
   Each `--vendor` value selects one engine line, called a lane: `sqlite3`, `postgres18` (the default), `postgres15`,
-  `postgres10`, `mysql97`, `mysql84`, `mysql5`, `maria123`, and `maria1011`. Use `--vendor all` for every lane.
+  `mysql97`, `mysql84`, `maria123`, and `maria1011`. Use `--vendor all` for every lane.
   See the
   [integration README](https://github.com/CairnCMS/cairncms/blob/develop/tests/integration/README.md) for adding suites
   and reading results.

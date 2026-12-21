@@ -48,12 +48,6 @@ export const databaseVendors = {
 		version: 'PostgreSQL 15',
 		image: 'postgres@sha256:a8e042598834300dfaa17a54f695b87b7f25d3490433bbbe2ef3bffbb9747f24',
 	},
-	postgres10: {
-		...postgres,
-		capabilities: ['postgis'],
-		version: 'PostgreSQL 10 / PostGIS 3.2',
-		image: 'postgis/postgis@sha256:7e3e68a36d53bc87e0dc33dca14b437b81f71670358c427f996b1e113b786ed6',
-	},
 	mysql97: {
 		...mysqlFamily,
 		capabilities: ['generated-columns', 'virtual-generated-columns'],
@@ -65,12 +59,6 @@ export const databaseVendors = {
 		capabilities: ['generated-columns', 'virtual-generated-columns'],
 		version: 'MySQL 8.4',
 		image: 'mysql@sha256:76f0358884cb92d9a086d24e5671c38048d3fef40f2588703d73eb55392d6b69',
-	},
-	mysql5: {
-		...mysqlFamily,
-		capabilities: ['generated-columns', 'virtual-generated-columns'],
-		version: 'MySQL 5.7',
-		image: 'mysql@sha256:4bc6bc963e6d8443453676cae56536f4b8156d78bae03c0145cbe47c2aad73bb',
 	},
 	maria123: {
 		...mariaFamily,
