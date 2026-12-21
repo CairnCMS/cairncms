@@ -76,7 +76,7 @@ function uniqueViolation(error: MySQLError) {
 			invalid,
 		});
 	} else {
-		/** MySQL 5.7 style error message */
+		/** MariaDB reports the index name without its table */
 		const indexName = matches[1]!.slice(1, -1);
 
 		const collection = indexName.split('_')[0]!;

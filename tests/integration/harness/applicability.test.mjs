@@ -15,7 +15,6 @@ for (const [file, vendor, mode, expectedPassed, expectedExcluded, expectedCode] 
 	['applicability.case.ts', 'postgres18', 'unapproved', 0, 0, 1],
 	['applicability-family.case.ts', 'postgres18', '', 1, 0, 0],
 	['applicability-family.case.ts', 'postgres15', '', 1, 0, 0],
-	['applicability-family.case.ts', 'postgres10', '', 1, 0, 0],
 	['applicability-family.case.ts', 'mysql84', '', 0, 1, 0],
 ])
 	test(`native applicability ${file} ${vendor}/${mode || 'mixed'}`, { timeout: 30_000 }, async () => {

@@ -198,7 +198,7 @@ on cancellation. A probe that fails, times out, or is cancelled fails the lane a
 PostgreSQL lanes with the `postgis` capability create each test database from the image's PostGIS template. Other
 PostgreSQL lanes use a plain database. On MySQL and MariaDB lanes, restoration compares an information schema inventory
 that adjusts for the engine. A new MySQL lane uses the MySQL 8 inventory, and a new MariaDB lane uses the MariaDB
-inventory. MySQL 5.7 is the one exception, because it has no enforced check constraints.
+inventory.
 
 Eligible files restore a pristine initialized database to reduce startup time. PostgreSQL clones a connection-disabled
 template, MySQL and MariaDB use their engine's dump/import tools, and SQLite copies a closed database file. The template

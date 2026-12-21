@@ -193,17 +193,11 @@ jobs:
           - vendor: postgres15
             label: PostgreSQL 15
             node: '24'
-          - vendor: postgres10
-            label: PostgreSQL 10 / PostGIS 3.2
-            node: '24'
           - vendor: mysql97
             label: MySQL 9.7
             node: '24'
           - vendor: mysql84
             label: MySQL 8.4
-            node: '24'
-          - vendor: mysql5
-            label: MySQL 5.7
             node: '24'
           - vendor: maria123
             label: MariaDB 12.3

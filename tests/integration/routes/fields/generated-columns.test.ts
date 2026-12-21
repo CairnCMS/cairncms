@@ -295,7 +295,7 @@ const postgresWith = (capability: string) =>
 describeForVendors(
 	'stored generated columns',
 	vendorsWith('generated-columns'),
-	'Requires an engine with stored generated columns, which PostgreSQL 10 lacks.',
+	'Requires an engine with stored generated columns.',
 	() => coverage(storedFixture)
 );
 

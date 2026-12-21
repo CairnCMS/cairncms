@@ -1,7 +1,7 @@
 # API integration tests
 
 These tests exercise the compiled API with a fresh database and API process for each test file. You can run a single
-case, a suite, or all suites across nine engine lines from four database vendors.
+case, a suite, or all suites across seven engine lines from four database vendors.
 
 ## Run tests
 
@@ -35,19 +35,16 @@ pnpm test:integration --vendor all --collect-all
 ```
 
 Each `--vendor` value selects one engine line, called a lane. Each vendor has a lane for its oldest and newest supported
-line. `postgres10` and `mysql5` also cover the remaining compatibility code for older engines. Supported lines between
-the oldest and newest, such as PostgreSQL 16 and 17, have no lane of their own. They rely on the dialect SQL being the
-same across those lines, so a defect specific to one of them can pass these tests.
+line. Supported lines between the oldest and newest, such as PostgreSQL 16 and 17, have no lane of their own. They rely
+on the dialect SQL being the same across those lines, so a defect specific to one of them can pass these tests.
 
 | Lane         | Engine                                |
 | ------------ | ------------------------------------- |
 | `sqlite3`    | SQLite                                |
 | `postgres18` | PostgreSQL 18 / PostGIS 3.6 (default) |
 | `postgres15` | PostgreSQL 15                         |
-| `postgres10` | PostgreSQL 10 / PostGIS 3.2           |
 | `mysql97`    | MySQL 9.7                             |
 | `mysql84`    | MySQL 8.4                             |
-| `mysql5`     | MySQL 5.7                             |
 | `maria123`   | MariaDB 12.3                          |
 | `maria1011`  | MariaDB 10.11                         |
 
