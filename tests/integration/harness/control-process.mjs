@@ -127,13 +127,12 @@ export async function controlCheckout(include, { copyApi = false } = {}) {
 		'package.json',
 		'pnpm-lock.yaml',
 		'pnpm-workspace.yaml',
-		'.npmrc',
 		'node_modules',
 		'sdk',
 		'app',
 		'packages',
 		'tests/shared',
-		...(await readdir(sourceRoot)).filter((name) => /^tsconfig.*\.json$/.test(name)),
+		...(await readdir(sourceRoot)).filter((name) => name === '.npmrc' || /^tsconfig.*\.json$/.test(name)),
 	])
 		await symlink(join(sourceRoot, relative), join(directory, relative));
 	if (copyApi) {
