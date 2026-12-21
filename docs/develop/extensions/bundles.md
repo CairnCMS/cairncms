@@ -83,7 +83,7 @@ The bundle's `package.json` carries `cairncms:extension` with `type: "bundle"`, 
 }
 ```
 
-A bundle always builds two outputs (`dist/app.js` and `dist/api.js`), even when its entries are all on one side. The unused side is essentially empty but still present.
+A bundle always builds two outputs (`dist/app.js` and `dist/api.js`), even when its entries are all on one side. The unused side is essentially empty but still present. A bundle made only of app extensions shows on the Extensions page as a browser app.
 
 ## Entry shape
 

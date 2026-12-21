@@ -58,7 +58,7 @@ export function reduceSchema(
 
 			if (
 				o2mRelation &&
-				!permissions?.some(
+				!permissions.some(
 					(permission) => permission.collection === o2mRelation.collection && actions.includes(permission.action)
 				)
 			) {
@@ -113,7 +113,7 @@ export function reduceSchema(
 			relation.meta?.one_field &&
 			(!allowedFieldsInCollection[relation.related_collection] ||
 				(allowedFieldsInCollection[relation.related_collection]?.includes('*') === false &&
-					allowedFieldsInCollection[relation.related_collection]?.includes(relation.meta?.one_field) === false))
+					allowedFieldsInCollection[relation.related_collection]?.includes(relation.meta.one_field) === false))
 		) {
 			fieldsAllowed = false;
 		}

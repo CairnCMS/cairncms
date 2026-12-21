@@ -13,7 +13,7 @@ import logger from '../logger.js';
 import type { DatabaseClient } from '../types/index.js';
 import { getConfigFromEnv } from '../utils/get-config-from-env.js';
 import { validateEnv } from '../utils/validate-env.js';
-import { cockroachAfterCreate, createMysqlAfterCreate, sqliteAfterCreate } from './connection-hooks.js';
+import { cockroachAfterCreate, sqliteAfterCreate } from './connection-hooks.js';
 import { listCustomMigrationFiles } from './custom-migrations.js';
 import { getHelpers } from './helpers/index.js';
 import { getSqliteClient } from './sqlite-driver.js';
@@ -21,7 +21,6 @@ import { installSqliteTransaction } from './sqlite-transaction.js';
 
 let database: Knex | null = null;
 let inspector: SchemaInspector | null = null;
-let databaseVersion: string | null = null;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -112,10 +111,6 @@ export default function getDatabase(): Knex {
 
 	if (client === 'mysql') {
 		Object.assign(knexConfig, { client: 'mysql2' });
-
-		poolConfig.afterCreate = createMysqlAfterCreate((version) => {
-			databaseVersion = version;
-		});
 	}
 
 	if (client === 'mssql') {
@@ -156,15 +151,6 @@ export function getSchemaInspector(): SchemaInspector {
 	inspector = createInspector(database);
 
 	return inspector;
-}
-
-/**
- * Get database version. Value currently exists for MySQL only.
- *
- * @returns Cached database version
- */
-export function getDatabaseVersion(): string | null {
-	return databaseVersion;
 }
 
 export async function hasDatabaseConnection(database?: Knex): Promise<boolean> {
@@ -254,7 +240,7 @@ export async function validateMigrations(database?: Knex): Promise<boolean> {
 	} catch (error: any) {
 		logger.error(`Database migrations cannot be found`);
 		logger.error(error);
-		throw process.exit(1);
+		process.exit(1);
 	}
 }
 

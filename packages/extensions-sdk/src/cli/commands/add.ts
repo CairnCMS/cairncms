@@ -16,7 +16,6 @@ import type {
 import { isIn, isTypeIn } from '@cairncms/utils';
 import { pathToRelativeUrl } from '@cairncms/utils/node';
 import chalk from 'chalk';
-import { execa } from 'execa';
 import fse from 'fs-extra';
 import inquirer from 'inquirer';
 import ora from 'ora';
@@ -31,6 +30,8 @@ import applyExtensionName from './helpers/apply-extension-name.js';
 import copyTemplate, { type TemplateName } from './helpers/copy-template.js';
 import ensureTypecheckScript from './helpers/ensure-typecheck-script.js';
 import getExtensionDevDeps from './helpers/get-extension-dev-deps.js';
+import installDependencies from './helpers/install-dependencies.js';
+import mergeDevDeps from './helpers/merge-dev-deps.js';
 
 // The bundle entry types that run server-side and so become confined under a confined
 // bundle's root runtime. App entry types stay plain browser entries.
@@ -123,9 +124,11 @@ export async function runAdd(extensionPath: string): Promise<void> {
 
 		const newExtensionOptions: ExtensionOptions = { ...extensionOptions, entries: newEntries };
 
+		const languages = getLanguageFromEntries(newEntries);
+
 		const devDependencies = getExtensionDevDeps(
 			newEntries.map((entry) => entry.type),
-			getLanguageFromEntries(newEntries)
+			languages
 		);
 
 		// A confined bundle's server entries author against the server API package.
@@ -136,16 +139,16 @@ export async function runAdd(extensionPath: string): Promise<void> {
 		const newExtensionManifest = {
 			...extensionManifest,
 			[EXTENSION_PKG_KEY]: newExtensionOptions,
-			devDependencies,
+			devDependencies: mergeDevDeps(extensionManifest, devDependencies),
 		};
 
-		ensureTypecheckScript(newExtensionManifest);
+		ensureTypecheckScript(newExtensionManifest, languages);
 
 		await fse.writeJSON(packagePath, newExtensionManifest, { spaces: indent ?? '\t' });
 
 		const packageManager = getPackageManager();
 
-		await execa(packageManager, ['install'], { cwd: extensionPath });
+		await installDependencies(packageManager, extensionPath, spinner);
 
 		spinner.succeed(chalk.bold('Done'));
 	} else {
@@ -288,24 +291,29 @@ export async function runAdd(extensionPath: string): Promise<void> {
 			hidden: extensionOptions.hidden,
 		};
 
+		const languages = getLanguageFromEntries(entries);
+
 		const newExtensionManifest = {
 			...extensionManifest,
 			name: EXTENSION_NAME_REGEX.test(extensionName) ? extensionName : `cairncms-extension-${extensionName}`,
 			keywords: ['cairncms', 'cairncms-extension', `cairncms-custom-bundle`],
 			[EXTENSION_PKG_KEY]: newExtensionOptions,
-			devDependencies: getExtensionDevDeps(
-				entries.map((entry) => entry.type),
-				getLanguageFromEntries(entries)
+			devDependencies: mergeDevDeps(
+				extensionManifest,
+				getExtensionDevDeps(
+					entries.map((entry) => entry.type),
+					languages
+				)
 			),
 		};
 
-		ensureTypecheckScript(newExtensionManifest);
+		ensureTypecheckScript(newExtensionManifest, languages);
 
 		await fse.writeJSON(packagePath, newExtensionManifest, { spaces: indent ?? '\t' });
 
 		const packageManager = getPackageManager();
 
-		await execa(packageManager, ['install'], { cwd: extensionPath });
+		await installDependencies(packageManager, extensionPath, spinner);
 
 		spinner.succeed(chalk.bold('Done'));
 	}

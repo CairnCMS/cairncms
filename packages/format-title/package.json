@@ -4,7 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"build": "tsc --project tsconfig.prod.json",
-		"dev": "tsc --watch",
+		"dev": "tsc --watch --project tsconfig.prod.json",
 		"test": "vitest --watch=false"
 	},
 	"description": "Custom formatter that converts any string into Title Case",
@@ -27,8 +27,8 @@
 		"access": "public"
 	},
 	"devDependencies": {
-		"@vitest/coverage-v8": "4.1.12",
-		"typescript": "5.0.4",
-		"vitest": "4.1.12"
+		"@vitest/coverage-v8": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	}
 }

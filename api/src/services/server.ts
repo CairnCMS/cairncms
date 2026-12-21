@@ -1,8 +1,8 @@
 import type { Accountability, SchemaOverview } from '@cairncms/types';
-import { toArray } from '@cairncms/utils';
 import type { Knex } from 'knex';
 import { merge } from 'lodash-es';
 import { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
 import { performance } from 'perf_hooks';
 import { getCache } from '../cache.js';
 import getDatabase, { hasDatabaseConnection } from '../database/index.js';
@@ -15,6 +15,7 @@ import getMailer from '../mailer.js';
 import { rateLimiterGlobal } from '../middleware/rate-limiter-global.js';
 import { rateLimiter } from '../middleware/rate-limiter-ip.js';
 import { SERVER_ONLINE } from '../server.js';
+import { getStorageLocations, INVALID_DEFAULT_LOCATION } from '../storage/get-storage-locations.js';
 import { getStorage } from '../storage/index.js';
 import type { AbstractServiceOptions } from '../types/index.js';
 import { version } from '../utils/package.js';
@@ -279,7 +280,7 @@ export class ServerService {
 		}
 
 		async function testRateLimiter(): Promise<Record<string, HealthCheck[]>> {
-			if (env['RATE_LIMITER_ENABLED'] !== true) {
+			if (env['RATE_LIMITER_ENABLED'] !== true || !rateLimiter) {
 				return {};
 			}
 
@@ -319,7 +320,7 @@ export class ServerService {
 		}
 
 		async function testRateLimiterGlobal(): Promise<Record<string, HealthCheck[]>> {
-			if (env['RATE_LIMITER_GLOBAL_ENABLED'] !== true) {
+			if (env['RATE_LIMITER_GLOBAL_ENABLED'] !== true || !rateLimiterGlobal) {
 				return {};
 			}
 
@@ -363,10 +364,17 @@ export class ServerService {
 
 		async function testStorage(): Promise<Record<string, HealthCheck[]>> {
 			const storage = await getStorage();
+			const { names, defaultLocation } = getStorageLocations();
 
 			const checks: Record<string, HealthCheck[]> = {};
 
-			for (const location of toArray(env['STORAGE_LOCATIONS'])) {
+			if (defaultLocation === undefined) {
+				checks['storage:locations'] = [
+					{ status: 'error', componentType: 'objectstore', output: INVALID_DEFAULT_LOCATION },
+				];
+			}
+
+			for (const location of names) {
 				const disk = storage.location(location);
 				const envThresholdKey = `STORAGE_${location}_HEALTHCHECK_THRESHOLD`.toUpperCase();
 
@@ -381,20 +389,22 @@ export class ServerService {
 				];
 
 				const startTime = performance.now();
+				let endTime: number | undefined;
 
 				try {
 					await disk.write(`health-${checkID}`, Readable.from(['check']));
-					const fileStream = await disk.read(`health-${checkID}`);
 
-					fileStream.on('data', async () => {
-						fileStream.destroy();
+					try {
+						await buffer(await disk.read(`health-${checkID}`));
+					} finally {
+						endTime = performance.now();
 						await disk.delete(`health-${checkID}`);
-					});
+					}
 				} catch (err: any) {
 					checks[`storage:${location}:responseTime`]![0]!.status = 'error';
 					checks[`storage:${location}:responseTime`]![0]!.output = err;
 				} finally {
-					const endTime = performance.now();
+					endTime ??= performance.now();
 					checks[`storage:${location}:responseTime`]![0]!.observedValue = +(endTime - startTime).toFixed(3);
 
 					if (

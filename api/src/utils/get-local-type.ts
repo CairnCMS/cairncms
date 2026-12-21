@@ -127,7 +127,7 @@ export default function getLocalType(
 		if (special.includes('cast-datetime')) return 'dateTime';
 
 		if (type?.startsWith('geometry')) {
-			return (special[0] as Type) || 'geometry';
+			return (special[0] as Type | undefined) || 'geometry';
 		}
 	}
 

@@ -197,11 +197,11 @@ describe('config command types', () => {
 	});
 
 	it('accepts any manifest version of document in configApply', () => {
-		configApply({} as ConfigDocumentV1);
-		configApply({} as ConfigDocumentV2);
-		configApply({} as ConfigDocument, { dryRun: true });
-		configApply({} as ConfigDocumentLatest);
-		configApply({} as ConfigDocument | ConfigDocumentLatest, { dryRun: true });
+		assertType(configApply({} as ConfigDocumentV1));
+		assertType(configApply({} as ConfigDocumentV2));
+		assertType(configApply({} as ConfigDocument, { dryRun: true }));
+		assertType(configApply({} as ConfigDocumentLatest));
+		assertType(configApply({} as ConfigDocument | ConfigDocumentLatest, { dryRun: true }));
 	});
 
 	it('keeps the deprecated schemaDiff and schemaApply commands typed during the notice period', () => {

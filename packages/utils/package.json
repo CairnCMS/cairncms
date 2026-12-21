@@ -5,7 +5,7 @@
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc --project browser/tsconfig.prod.json && tsc --project node/tsconfig.prod.json && tsc --project shared/tsconfig.prod.json",
-		"dev": "concurrently \"tsc --watch --project browser/tsconfig.json\" \"tsc --watch --project node/tsconfig.json\" \"tsc --watch --project shared/tsconfig.json\"",
+		"dev": "concurrently \"tsc --watch --project browser/tsconfig.prod.json\" \"tsc --watch --project node/tsconfig.prod.json\" \"tsc --watch --project shared/tsconfig.prod.json\"",
 		"test": "vitest --watch=false"
 	},
 	"description": "Utilities shared between the CairnCMS packages",
@@ -40,23 +40,23 @@
 	},
 	"dependencies": {
 		"@cairncms/constants": "workspace:*",
-		"date-fns": "2.29.3",
-		"fs-extra": "11.1.1",
-		"joi": "17.13.9",
-		"lodash-es": "4.18.1",
-		"micromustache": "8.0.3",
+		"date-fns": "catalog:",
+		"fs-extra": "catalog:",
+		"joi": "catalog:",
+		"lodash-es": "catalog:",
+		"micromustache": "catalog:",
 		"tmp": "0.2.7",
-		"vue": "3.5.43"
+		"vue": "catalog:"
 	},
 	"devDependencies": {
 		"@cairncms/types": "workspace:*",
-		"@types/fs-extra": "11.0.1",
-		"@types/lodash-es": "4.17.7",
-		"@types/node": "22.19.17",
+		"@types/fs-extra": "catalog:",
+		"@types/lodash-es": "catalog:",
+		"@types/node": "catalog:node22",
 		"@types/tmp": "0.2.6",
-		"@vitest/coverage-v8": "4.1.12",
+		"@vitest/coverage-v8": "catalog:",
 		"concurrently": "8.0.1",
-		"typescript": "5.0.4",
-		"vitest": "4.1.12"
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	}
 }

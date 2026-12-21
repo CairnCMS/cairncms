@@ -71,6 +71,7 @@ function parseFilterRecursive(
 	accountability: Accountability | null,
 	context: ParseFilterContext = {}
 ): Filter | null {
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Nested filter values are untyped caller data and can be undefined.
 	if (filter === null || filter === undefined) {
 		return null;
 	}

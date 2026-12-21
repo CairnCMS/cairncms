@@ -18,6 +18,7 @@ import {
 	reconcilePosture,
 	removeCgroup,
 	resolveHardeningPosture,
+	selfCheckedLayers,
 	validateComposedHardening,
 	type ChildCgroup,
 	type HardenedSpawnSpec,
@@ -195,6 +196,8 @@ export interface ConfinedSupervisorOptions {
 	isBundled?: boolean;
 	// The validated OS-hardening posture. Defaults to the conservative baseline.
 	posture?: SandboxPosture;
+	// From capability detection: the permission model needs `--allow-net` for the child's channel.
+	permissionChannelNeedsAllowNet?: boolean;
 	// Test seams for the OS-hardening side effects.
 	spawn?: typeof spawn;
 	cgroupOps?: ConfinedCgroupOps;
@@ -291,6 +294,7 @@ export class ConfinedSupervisor {
 	private readonly childExecArgv: string[];
 	private readonly isBundled: boolean;
 	private readonly posture: SandboxPosture;
+	private readonly permissionChannelNeedsAllowNet: boolean;
 	private readonly spawnFn: typeof spawn;
 	private readonly cgroupOps: ConfinedCgroupOps;
 	private readonly logger: ConfinedSupervisorLogger;
@@ -323,6 +327,7 @@ export class ConfinedSupervisor {
 		}
 
 		this.posture = options.posture ?? BASELINE_POSTURE;
+		this.permissionChannelNeedsAllowNet = options.permissionChannelNeedsAllowNet ?? false;
 
 		if (this.posture.decision === 'refuse') {
 			throw new Error('confined runtime refuses to start: the required OS hardening core is unavailable');
@@ -429,6 +434,7 @@ export class ConfinedSupervisor {
 				isBundled: this.isBundled,
 				memoryMaxBytes: cgroupMemoryMax(limits.memoryBytes),
 				scopeUnit: generateScopeUnit(),
+				permissionChannelNeedsAllowNet: this.permissionChannelNeedsAllowNet,
 				childEnv: childEnv(this.limits),
 				busEnv: {
 					DBUS_SESSION_BUS_ADDRESS: process.env['DBUS_SESSION_BUS_ADDRESS'],
@@ -538,6 +544,7 @@ export class ConfinedSupervisor {
 						return;
 					}
 
+					// eslint-disable-next-line @typescript-eslint/no-floating-promises -- invokeDispatcher catches the dispatcher's failure, so handleHostCall always replies.
 					void this.handleHostCall(channel, message, context, limits, inFlight, hostCallControllers, dispatcher);
 
 					return;
@@ -645,6 +652,7 @@ export class ConfinedSupervisor {
 		controllers.add(controller);
 		const dispatched = this.invokeDispatcher(dispatcher, message, context, controller.signal);
 
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- invokeDispatcher catches the dispatcher's failure, so dispatched always resolves.
 		void dispatched.finally(() => {
 			inFlight.count -= 1;
 			controllers.delete(controller);
@@ -729,7 +737,14 @@ export function getConfinedSupervisor(): ConfinedSupervisor {
 }
 
 export type ConfinedRuntimeResolution =
-	| { ok: true; supervisor: ConfinedSupervisor; config: SandboxConfig; posture: SandboxPosture }
+	| {
+			ok: true;
+			supervisor: ConfinedSupervisor;
+			config: SandboxConfig;
+			posture: SandboxPosture;
+			// Self-checked layers the host offers that the validated configuration does not keep.
+			layersNotRetained: HardeningLayer[];
+	  }
 	| { ok: false; error: { envVar?: string; message: string } };
 
 export interface ResolveConfinedRuntimeDeps {
@@ -772,7 +787,8 @@ export async function resolveConfinedRuntime(
 
 	try {
 		const child = resolveChildFn();
-		const intended = resolveHardeningPosture(env, detect(process.execPath, env));
+		const capabilities = detect(process.execPath, env);
+		const intended = resolveHardeningPosture(env, capabilities);
 
 		if (!intended.ok) {
 			return { ok: false, error: { envVar: intended.error.envVar, message: intended.error.message } };
@@ -786,6 +802,7 @@ export async function resolveConfinedRuntime(
 			isBundled: child.isBundled,
 			memoryMaxBytes: cgroupMemoryMax(config.runtime.memoryBytes),
 			scopeUnit: generateScopeUnit(),
+			permissionChannelNeedsAllowNet: capabilities.permissionChannelNeedsAllowNet,
 			childEnv: childEnv(config.sandbox),
 			busEnv: {
 				DBUS_SESSION_BUS_ADDRESS: env['DBUS_SESSION_BUS_ADDRESS'],
@@ -818,9 +835,13 @@ export async function resolveConfinedRuntime(
 				childPath: child.path,
 				childExecArgv: child.execArgv,
 				isBundled: child.isBundled,
+				permissionChannelNeedsAllowNet: capabilities.permissionChannelNeedsAllowNet,
 			}),
 			config,
 			posture,
+			layersNotRetained: child.isBundled
+				? selfCheckedLayers(intended.posture).filter((layer) => !validatedLayers.includes(layer))
+				: [],
 		};
 	} catch {
 		// Detection, the composed self-check, or construction failed. Fail confined

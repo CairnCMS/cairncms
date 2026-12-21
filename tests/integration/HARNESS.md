@@ -198,7 +198,7 @@ on cancellation. A probe that fails, times out, or is cancelled fails the lane a
 PostgreSQL lanes with the `postgis` capability create each test database from the image's PostGIS template. Other
 PostgreSQL lanes use a plain database. On MySQL and MariaDB lanes, restoration compares an information schema inventory
 that adjusts for the engine. A new MySQL lane uses the MySQL 8 inventory, and a new MariaDB lane uses the MariaDB
-inventory. MySQL 5.7 is the one exception, because it has no enforced check constraints.
+inventory.
 
 Eligible files restore a pristine initialized database to reduce startup time. PostgreSQL clones a connection-disabled
 template, MySQL and MariaDB use their engine's dump/import tools, and SQLite copies a closed database file. The template
@@ -220,6 +220,10 @@ bootstrap processes use `--no-node-snapshot`, with schema caching enabled. Tests
 than the full published container image.
 
 ## Cleanup and interrupted runs
+
+After cleanup and reporting, each vendor process disconnects from the runner. If it stays alive for another five
+seconds, the runner kills it, reports the vendor as failed and checks for leftover resources. With `--collect-all`, the
+runner then continues to the next vendor. This deadline does not limit test execution or fixture teardown.
 
 Ctrl+C and SIGTERM cancel the runner and stop owned children. Teardown waits for process exit before deleting databases
 and temporary files, escalating to SIGKILL after five seconds. MySQL-family database deletion has a 60-second deadline.
@@ -291,9 +295,9 @@ To change a pin:
    to the engine and line, and add the PostGIS line for PostGIS images, such as `PostgreSQL 18 / PostGIS 3.6`. Declare
    each capability the engine supports: `postgis` when the image includes PostGIS, `generated-columns` for stored
    generated columns, and `virtual-generated-columns` for virtual ones. The vendor unit test rejects any other name.
-3. Update both matrices in `.github/workflows/ci-tests-api.yml`. Every entry sets `node` to `'22'` or `'24'`. The test
-   matrix lists every lane in definition order on Node 22, then the Node 24 lanes. The restoration matrix runs one lane
-   per family on Node 22, then the Node 24 lanes. `ci-workflow.test.mjs` names the restoration keys and the Node 24 keys
+3. Update both matrices in `.github/workflows/ci-tests-api.yml`. Every entry sets `node` to `'24'` or `'26'`. The test
+   matrix lists every lane in definition order on Node 24, then the Node 26 lanes. The restoration matrix runs one lane
+   per family on Node 24, then the Node 26 lanes. `ci-workflow.test.mjs` names the restoration keys and the Node 26 keys
    of both matrices, so update the test too when one of them changes. Both matrices use each lane's `version` as its
    label, and `ci-workflow.test.mjs` fails until they match.
 4. When the newest PostgreSQL key changes, rename every site that names it. Five suites and the applicability control

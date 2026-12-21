@@ -3,7 +3,7 @@
 ####################################################################################################
 ## Build Packages
 
-FROM node:22-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /cairncms
 
 ENV NODE_OPTIONS=--max-old-space-size=8192
@@ -11,13 +11,13 @@ ENV NODE_OPTIONS=--max-old-space-size=8192
 COPY package.json .
 RUN corepack enable && corepack prepare
 
-COPY pnpm-lock.yaml .
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm fetch
 COPY . .
 RUN pnpm install --recursive --offline --frozen-lockfile
 
 RUN : \
-	&& npm_config_workspace_concurrency=1 pnpm run build \
+	&& pnpm_config_workspace_concurrency=1 pnpm run build \
 	&& pnpm --filter cairncms deploy --legacy --prod dist \
 	&& cd dist \
 	&& pnpm pack \
@@ -30,7 +30,7 @@ RUN : \
 ####################################################################################################
 ## Create Production Image
 
-FROM node:22-alpine AS runtime
+FROM node:24-alpine AS runtime
 
 RUN apk --no-cache upgrade ca-certificates-bundle
 

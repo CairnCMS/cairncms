@@ -1,6 +1,8 @@
+/// <reference types="node" preserve="true" />
+
 import type { Driver, Range } from '@cairncms/storage';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { access, copyFile, mkdir, opendir, rename, stat, unlink } from 'node:fs/promises';
+import { access, copyFile, mkdir, opendir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -13,6 +15,10 @@ export class DriverLocal implements Driver {
 	private root: string;
 
 	constructor(config: DriverLocalConfig) {
+		if (typeof config.root !== 'string' || config.root === '') {
+			throw new Error('Local storage needs a root directory.');
+		}
+
 		this.root = resolve(config.root);
 	}
 
@@ -30,11 +36,11 @@ export class DriverLocal implements Driver {
 	async read(filepath: string, range?: Range) {
 		const options: Parameters<typeof createReadStream>[1] = {};
 
-		if (range?.start) {
+		if (range?.start !== undefined) {
 			options.start = range.start;
 		}
 
-		if (range?.end) {
+		if (range?.end !== undefined) {
 			options.end = range.end;
 		}
 
@@ -43,10 +49,6 @@ export class DriverLocal implements Driver {
 
 	async stat(filepath: string) {
 		const statRes = await stat(this.fullPath(filepath));
-
-		if (!statRes) {
-			throw new Error(`File "${filepath}" doesn't exist.`);
-		}
 
 		return {
 			size: statRes.size,
@@ -83,7 +85,7 @@ export class DriverLocal implements Driver {
 
 	async delete(filepath: string) {
 		const fullPath = this.fullPath(filepath);
-		await unlink(fullPath);
+		await rm(fullPath, { force: true });
 	}
 
 	list(prefix = '') {

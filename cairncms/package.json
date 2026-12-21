@@ -39,11 +39,14 @@
 	"bin": {
 		"cairncms": "cli.js"
 	},
+	"files": [
+		"cli.js"
+	],
 	"dependencies": {
 		"@cairncms/api": "workspace:*",
 		"@cairncms/update-check": "workspace:*"
 	},
 	"engines": {
-		"node": ">=22.0.0"
+		"node": "^24.16.0 || ^26.1.0"
 	}
 }

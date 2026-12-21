@@ -11,6 +11,7 @@ import jwt from 'jsonwebtoken';
 import { isEmpty } from 'lodash-es';
 import { performance } from 'perf_hooks';
 import getDatabase from '../database/index.js';
+import { appendMutationGuard } from '../database/mutation-guard.js';
 import env from '../env.js';
 import logger from '../logger.js';
 import { RecordNotUniqueException } from '../exceptions/database/record-not-unique.js';
@@ -148,7 +149,7 @@ export class UsersService extends ItemsService {
 	/**
 	 * Get basic information of user identified by email
 	 */
-	private async getUserByEmail(email: string): Promise<EmailLookupResult> {
+	private async getUserByEmail(email: string): Promise<EmailLookupResult | undefined> {
 		return await this.knex
 			.from('directus_users')
 			.select(['id', 'role', 'status', 'password', 'email'])
@@ -341,21 +342,31 @@ export class UsersService extends ItemsService {
 			(opts || (opts = {})).preMutationException = err;
 		}
 
-		await this.knex('directus_notifications').update({ sender: null }).whereIn('sender', keys);
+		await super.deleteMany(
+			keys,
+			appendMutationGuard(opts ?? {}, {
+				async beforeDelete(userKeys, trx) {
+					await trx('directus_notifications').update({ sender: null }).whereIn('sender', userKeys);
+				},
+			})
+		);
 
-		await super.deleteMany(keys, opts);
 		return keys;
 	}
 
 	async inviteUser(email: string | string[], role: string, url: string | null, subject?: string | null): Promise<void> {
-		const opts: MutationOptions = {};
+		if (this.accountability && this.accountability.admin !== true) {
+			const mayWriteUsers = this.accountability.permissions?.some(
+				(permission) =>
+					permission.collection === 'directus_users' &&
+					(permission.action === 'create' || permission.action === 'update')
+			);
 
-		try {
-			if (url && isUrlAllowed(url, env['USER_INVITE_URL_ALLOW_LIST']) === false) {
-				throw new InvalidPayloadException(`Url "${url}" can't be used to invite users.`);
-			}
-		} catch (err: any) {
-			opts.preMutationException = err;
+			if (!mayWriteUsers) throw new ForbiddenException();
+		}
+
+		if (url && isUrlAllowed(url, env['USER_INVITE_URL_ALLOW_LIST']) === false) {
+			throw new InvalidPayloadException(`Url "${url}" can't be used to invite users.`);
 		}
 
 		const emails = toArray(email);
@@ -366,19 +377,14 @@ export class UsersService extends ItemsService {
 		});
 
 		for (const email of emails) {
-			// Check if user is known
 			const user = await this.getUserByEmail(email);
 
-			// Create user first to verify uniqueness if unknown
 			if (isEmpty(user)) {
-				await this.createOne({ email, role, status: 'invited' }, opts);
-
-				// For known users update role if changed
+				await this.createOne({ email, role, status: 'invited' });
 			} else if (user.status === 'invited' && user.role !== role) {
-				await this.updateOne(user.id, { role }, opts);
+				await this.updateOne(user.id, { role });
 			}
 
-			// Send invite for new and already invited users
 			if (isEmpty(user) || user.status === 'invited') {
 				const targetEmail = user?.email ?? email;
 				const subjectLine = subject ?? "You've been invited";

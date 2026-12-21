@@ -1262,6 +1262,7 @@ const BUNDLED = '/fake/runtime/child-host.mjs';
 
 function hardenedSupervisor(options: {
 	posture?: SandboxPosture;
+	permissionChannelNeedsAllowNet?: boolean;
 	spawn?: typeof spawn;
 	cgroupOps?: ConfinedCgroupOps;
 	logger?: { warn(detail: Record<string, unknown>, message: string): void };
@@ -1292,6 +1293,32 @@ describe('ConfinedSupervisor OS hardening', () => {
 
 		expect(calls[0]?.command).toBe('unshare');
 		expect(calls[0]?.args).toEqual(['-rn', process.execPath, '--permission', '--allow-fs-read=/fake/runtime', BUNDLED]);
+	});
+
+	it('adds --allow-net to every invocation when detection found the channel needs it', async () => {
+		const { spawnFn, calls } = fakeSpawn();
+
+		const supervisor = hardenedSupervisor({
+			posture: posture(['network-namespace', 'permission-model']),
+			permissionChannelNeedsAllowNet: true,
+			spawn: spawnFn,
+		});
+
+		await supervisor.invoke(positive());
+		await supervisor.invoke(positive());
+
+		for (const call of calls) {
+			expect(call.args).toEqual([
+				'-rn',
+				process.execPath,
+				'--permission',
+				'--allow-fs-read=/fake/runtime',
+				'--allow-net',
+				BUNDLED,
+			]);
+		}
+
+		expect(calls).toHaveLength(2);
 	});
 
 	it('wraps the full posture in systemd-run with the computed cap, the bus on the wrapper, off the child', async () => {

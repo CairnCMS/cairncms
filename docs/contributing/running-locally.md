@@ -9,12 +9,8 @@ This page is for contributors who want to run CairnCMS from the source tree, mod
 
 ## Prerequisites
 
-:::caution[Node.js 22 is deprecated]
-Developing CairnCMS on Node.js 22, or on Node.js 24 before 24.16.0, is deprecated in 1.8.0. Use Node.js 24.16.0 or later instead. See the [changelog](https://github.com/CairnCMS/cairncms/blob/main/CHANGELOG.md) for removal timing.
-:::
-
-- **Node.js 24.16.0** or later. CI also tests Node.js 22 until it is removed.
-- **pnpm 10+**. The repo pins `pnpm@10.13.1` as its `packageManager`. Use corepack (`corepack enable`) to pick up the pinned version automatically.
+- **Node.js 24 (24.16.0 or later) or Node.js 26 (26.1.0 or later).**
+- **pnpm 12**. The repo pins `pnpm@12.30.1` as its `packageManager`. On Node 24, run `corepack enable` to pick up the pinned version automatically. Node 26 doesn't include corepack, so there, install pnpm directly with `npm install --global pnpm@12.30.1` or [pnpm's standalone installer](https://pnpm.io/installation).
 - **Docker and Docker Compose**, for the database and supporting services. The root `docker-compose.yml` provides the supported server vendors on local ports, each on its newest and oldest supported line.
 - **Git**, with a configured user and email. Commits must be signed off (`git commit -s`) per the [Developer Certificate of Origin](https://developercertificate.org/).
 
@@ -205,14 +201,14 @@ Run tests and lint independently:
   ```
 
   Each file gets a fresh database and API process. Keep Docker running for server databases and suites that use Redis,
-  SAML, or S3. The harness starts and cleans up its own services. Local runs stop on the first failure by default. Use
-  `--collect-all` to continue or `--list` to inspect a selection without starting services.
+  SAML, S3, Azure, or GCS storage. The harness starts and cleans up its own services. Local runs stop on the first
+  failure by default. Use `--collect-all` to continue or `--list` to inspect a selection without starting services.
 
   Repeat `pnpm test:integration:prepare` after changing application source, dependencies, or build configuration. The
   runner rejects stale builds. Test-only and documentation edits can reuse the build.
 
   Each `--vendor` value selects one engine line, called a lane: `sqlite3`, `postgres18` (the default), `postgres15`,
-  `postgres10`, `mysql97`, `mysql84`, `mysql5`, `maria123`, and `maria1011`. Use `--vendor all` for every lane.
+  `mysql97`, `mysql84`, `maria123`, and `maria1011`. Use `--vendor all` for every lane.
   See the
   [integration README](https://github.com/CairnCMS/cairncms/blob/develop/tests/integration/README.md) for adding suites
   and reading results.
@@ -224,6 +220,13 @@ Run tests and lint independently:
   ```
 
   Runs ESLint across the workspace. Auto-fixable issues can be addressed with `pnpm lint --fix`.
+
+  A comment that turns off a lint rule must name the rule and give a reason after `--`, for example
+  `// eslint-disable-next-line no-console -- The CLI prints to the terminal.`
+
+  `@ts-ignore` and `@ts-nocheck` are not allowed. Fix the type error instead. Where an error is intended, such as in a
+  type test, use `@ts-expect-error` with a reason. It hides any error on the next line, and TypeScript reports it as
+  unused once that line has none.
 
 ## Common workflows
 

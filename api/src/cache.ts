@@ -20,21 +20,14 @@ let systemCache: Keyv | null = null;
 let localSchemaCache: Keyv | null = null;
 let sharedSchemaCache: Keyv | null = null;
 let lockCache: Keyv | null = null;
-let messengerSubscribed = false;
 
 type Store = 'memory' | 'redis' | 'memcache';
 
 const messenger = getMessenger();
 
-if (
-	env['MESSENGER_STORE'] === 'redis' &&
-	env['CACHE_STORE'] === 'memory' &&
-	env['CACHE_AUTO_PURGE'] &&
-	!messengerSubscribed
-) {
-	messengerSubscribed = true;
-
+if (env['MESSENGER_STORE'] === 'redis' && env['CACHE_STORE'] === 'memory' && env['CACHE_AUTO_PURGE']) {
 	messenger.subscribe('schemaChanged', async (opts) => {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Messenger payloads are parsed from Redis and may not be objects.
 		if (cache && opts?.['autoPurgeCache'] !== false) {
 			await cache.clear();
 		}
@@ -129,7 +122,7 @@ export async function getSystemCache(key: string): Promise<Record<string, any>> 
 
 export async function setSchemaCache(schema: SchemaOverview): Promise<void> {
 	const { localSchemaCache, sharedSchemaCache } = getCache();
-	const schemaHash = await getSimpleHash(JSON.stringify(schema));
+	const schemaHash = getSimpleHash(JSON.stringify(schema));
 
 	await sharedSchemaCache.set('hash', schemaHash);
 

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { confinedRuntimeEsbuildOptions } from '../../../scripts/build-confined-runtime.mjs';
+import { probePermissionChannel } from './sandbox-hardening.js';
 import { createFrameReader, writeFrame } from './transport.js';
 import type { ConfinedResult } from './types.js';
 
@@ -40,11 +41,14 @@ const POSITIVE_JOB = {
 };
 
 // Spawns the bundled child under `node --permission` with the read scope limited to the
-// runtime dir, nothing else. A read outside it (any node_modules resolution) would
-// ERR_ACCESS_DENIED and fail to return.
+// runtime dir, plus `--allow-net` only where this Node's permission model refuses the channel
+// without it, as the supervisor does. A read outside the runtime dir (any node_modules
+// resolution) would ERR_ACCESS_DENIED and fail to return.
 function runBundleUnderRuntimeScope(): Promise<ConfinedResult> {
+	const allowNet = probePermissionChannel() ? ['--allow-net'] : [];
+
 	return new Promise((resolve) => {
-		const child = spawn(process.execPath, ['--permission', `--allow-fs-read=${runtimeDir}`, bundlePath], {
+		const child = spawn(process.execPath, ['--permission', `--allow-fs-read=${runtimeDir}`, ...allowNet, bundlePath], {
 			stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
 			env: {
 				PATH: process.env['PATH'],

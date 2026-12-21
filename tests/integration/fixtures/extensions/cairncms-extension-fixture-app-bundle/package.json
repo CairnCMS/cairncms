@@ -1,0 +1,15 @@
+{
+	"name": "cairncms-extension-fixture-app-bundle",
+	"version": "1.0.0",
+	"type": "module",
+	"private": true,
+	"cairncms:extension": {
+		"type": "bundle",
+		"path": { "app": "app.js", "api": "api.js" },
+		"entries": [
+			{ "type": "interface", "name": "cairn-fixture-app-bundle-interface", "source": "src/iface/index.js" },
+			{ "type": "display", "name": "cairn-fixture-app-bundle-display", "source": "src/display/index.js" }
+		],
+		"host": "^1.0.0"
+	}
+}

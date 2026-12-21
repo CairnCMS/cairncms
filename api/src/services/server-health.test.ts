@@ -1,9 +1,11 @@
 import type { Accountability, SchemaOverview } from '@cairncms/types';
 import type { Knex } from 'knex';
+import { Readable } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const hoisted = vi.hoisted(() => ({
 	env: {} as Record<string, unknown>,
+	storage: { write: vi.fn(), read: vi.fn(), delete: vi.fn() },
 	messengerStatus: 'available' as string,
 	coordinationEnabled: true,
 	coordinationStatus: 'ready' as string,
@@ -32,15 +34,7 @@ vi.mock('../mailer.js', () => ({ default: vi.fn(() => (hoisted.noTransport ? und
 vi.mock('../cache.js', () => ({ getCache: vi.fn(() => ({ cache: null })) }));
 
 vi.mock('../storage/index.js', () => ({
-	getStorage: vi.fn(() =>
-		Promise.resolve({
-			location: () => ({
-				write: () => Promise.resolve(),
-				read: () => Promise.resolve({ on: () => undefined, destroy: () => undefined }),
-				delete: () => Promise.resolve(),
-			}),
-		})
-	),
+	getStorage: vi.fn(() => Promise.resolve({ location: () => hoisted.storage })),
 }));
 
 vi.mock('../middleware/rate-limiter-global.js', () => ({ rateLimiterGlobal: {} }));
@@ -63,6 +57,9 @@ vi.mock('./settings.js', () => ({
 	}),
 }));
 
+import type { StorageManager } from '@cairncms/storage';
+import { getStorage } from '../storage/index.js';
+import { UnavailableLocation } from '../storage/unavailable-location.js';
 import { ServerService } from './server.js';
 
 const schema = { collections: {}, relations: [] } as unknown as SchemaOverview;
@@ -87,6 +84,9 @@ beforeEach(() => {
 	hoisted.logger.warn.mockClear();
 	hoisted.mailer.verify.mockReset().mockResolvedValue(true);
 	hoisted.noTransport = false;
+	hoisted.storage.write.mockReset().mockResolvedValue(undefined);
+	hoisted.storage.read.mockReset().mockImplementation(() => Promise.resolve(Readable.from(['check'])));
+	hoisted.storage.delete.mockReset().mockResolvedValue(undefined);
 });
 
 const admin = { admin: true } as Accountability;
@@ -192,6 +192,162 @@ describe('ServerService.health email check', () => {
 
 		expect(data['checks']['email:connection'][0]).toMatchObject({ status: 'error', componentType: 'email' });
 		expect(data['checks']['email:connection'][0].output).toBeInstanceOf(TypeError);
+	});
+});
+
+describe('ServerService.health storage location list', () => {
+	it('checks each name of a spaced list by its trimmed name', async () => {
+		hoisted.env['STORAGE_LOCATIONS'] = ['local', ' second'];
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'ok' });
+		expect(data['checks']['storage:second:responseTime'][0]).toMatchObject({ status: 'ok' });
+		expect(data['checks']).not.toHaveProperty('storage: second:responseTime');
+		expect(data['status']).toBe('ok');
+	});
+
+	it.each([
+		['an empty list', ''],
+		['a list of empty entries', ['', '', '']],
+	])('reports %s as a failed storage check, and still answers', async (_case, locations) => {
+		hoisted.env['STORAGE_LOCATIONS'] = locations;
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:locations']).toStrictEqual([
+			{
+				status: 'error',
+				componentType: 'objectstore',
+				output: "STORAGE_LOCATIONS doesn't start with a valid storage location.",
+			},
+		]);
+
+		expect(data['status']).toBe('error');
+	});
+
+	it.each([
+		['an empty first entry', ['', 'local']],
+		['a null first entry', [null, 'local']],
+	])('reports %s as a failed storage check while still checking the valid names', async (_case, locations) => {
+		hoisted.env['STORAGE_LOCATIONS'] = locations;
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:locations'][0]).toMatchObject({ status: 'error' });
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'ok' });
+		expect(data['status']).toBe('error');
+	});
+
+	it('ignores a trailing empty entry', async () => {
+		hoisted.env['STORAGE_LOCATIONS'] = ['local', ''];
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']).not.toHaveProperty('storage:locations');
+		expect(data['status']).toBe('ok');
+	});
+});
+
+describe('ServerService.health storage check', () => {
+	it('reports ok and removes the probe after reading it', async () => {
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({
+			status: 'ok',
+			componentType: 'objectstore',
+		});
+
+		expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
+	});
+
+	it('removes the probe when its read fails partway', async () => {
+		hoisted.storage.read.mockImplementation(() =>
+			Promise.resolve(
+				Readable.from(
+					(async function* () {
+						yield 'ch';
+						throw new Error('read interrupted');
+					})()
+				)
+			)
+		);
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'error' });
+		expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
+	});
+
+	it('removes the probe when its read is rejected', async () => {
+		hoisted.storage.read.mockRejectedValue(new Error('read refused'));
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'error' });
+		expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
+	});
+
+	it('reports the time to write and read the probe, not the time to remove it', async () => {
+		let clock = 1_000;
+		const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+
+		hoisted.storage.write.mockImplementation(async () => {
+			clock += 10;
+		});
+
+		hoisted.storage.read.mockImplementation(async () => {
+			clock += 20;
+			return Readable.from(['check']);
+		});
+
+		hoisted.storage.delete.mockImplementation(async () => {
+			clock += 5_000;
+		});
+
+		try {
+			const data = await healthFor(admin);
+
+			expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'ok', observedValue: 30 });
+			expect(hoisted.storage.delete).toHaveBeenCalledWith('health-abcde');
+		} finally {
+			now.mockRestore();
+		}
+	});
+
+	it('reports an unavailable location as an error while the others stay ok', async () => {
+		const broken = new UnavailableLocation({
+			message: `Storage location "broken" is unavailable: its driver "bogus" doesn't exist.`,
+		});
+
+		hoisted.env['STORAGE_LOCATIONS'] = 'local,broken';
+
+		vi.mocked(getStorage).mockResolvedValueOnce({
+			location: (name: string) => (name === 'broken' ? broken : hoisted.storage),
+		} as unknown as StorageManager);
+
+		const data = await healthFor(admin);
+
+		expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'ok' });
+		expect(data['checks']['storage:broken:responseTime'][0]).toMatchObject({ status: 'error' });
+		expect(data['status']).toBe('error');
+	});
+
+	it('reports an error without an unhandled rejection when removing the probe fails', async () => {
+		const unhandled = vi.fn();
+		process.on('unhandledRejection', unhandled);
+		hoisted.storage.delete.mockRejectedValue(new Error('probe removal failed'));
+
+		try {
+			const data = await healthFor(admin);
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(data['checks']['storage:local:responseTime'][0]).toMatchObject({ status: 'error' });
+			expect(data['status']).toBe('error');
+			expect(unhandled).not.toHaveBeenCalled();
+		} finally {
+			process.off('unhandledRejection', unhandled);
+		}
 	});
 });
 

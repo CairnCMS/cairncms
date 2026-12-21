@@ -149,7 +149,7 @@ describe('applyDiff recheck with real hashing', () => {
 		expect(updateFieldFn).toHaveBeenCalledOnce();
 
 		const written = updateFieldFn.mock.calls[0]![1] as SnapshotField;
-		expect(written.meta.options).toEqual({ folder: REPLACED_ID });
-		expect(written.meta.note).toBe('Hero image');
+		expect(written.meta?.options).toEqual({ folder: REPLACED_ID });
+		expect(written.meta?.note).toBe('Hero image');
 	});
 });

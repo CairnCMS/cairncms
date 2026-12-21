@@ -94,6 +94,66 @@ for (const collectAll of [false, true])
 		}
 	});
 
+for (const collectAll of [false, true])
+	test(
+		`public command ${collectAll ? 'continues' : 'stops'} after a vendor fails to exit`,
+		{ timeout: 120000 },
+		async () => {
+			const checkout = await controlCheckout(['harness/controls/applicability.case.ts']);
+			const vendors = collectAll ? ['postgres18', 'sqlite3'] : ['sqlite3', 'postgres18'];
+			let run;
+
+			try {
+				const path = join(checkout.root, 'harness/vendor.mjs');
+				const source = await readFile(path, 'utf8');
+				const start = 'await engine.start()';
+				assert.equal(source.split(start).length, 2);
+				const health = { test: ['CMD-SHELL', 'exit 1'], interval: 1000, timeout: 1000, retries: 2 };
+				const unhealthy = `await engine.withHealthCheck(${JSON.stringify(health)}).start()`;
+
+				// Let the control exit on its own if the runner misses the deadline.
+				const stall = `
+if (vendor === '${vendors[0]}') {
+	console.log('STALLED_VENDOR', process.pid);
+	setTimeout(() => console.log('SHUTDOWN_DEADLINE_MISSED'), 15000);
+}`;
+
+				await writeFile(path, source.replace(start, unhealthy) + stall);
+
+				run = startControl(['run.mjs', '--vendor', vendors.join(','), ...(collectAll ? ['--collect-all'] : [])], {
+					cwd: checkout.root,
+				});
+
+				assert.equal(await run.done, 1, run.output());
+				assert.doesNotMatch(run.output(), /SHUTDOWN_DEADLINE_MISSED/);
+				const pid = Number(run.output().match(/STALLED_VENDOR (\d+)/)[1]);
+				assert.throws(() => process.kill(pid, 0), /ESRCH/);
+				const directory = run.output().match(/^Integration results: (.+)$/m)[1];
+				const summary = JSON.parse(await readFile(join(directory, 'summary.json'), 'utf8'));
+				const [first, next] = summary.results;
+				assert.equal(summary.exitCode, 1);
+				assert.equal(first.exitCode, 1);
+				assert.match(first.evidenceErrors.join('\n'), /Vendor process did not exit within 5 seconds/);
+				assert.deepEqual(first.exitCleanup.errors, []);
+
+				if (collectAll) {
+					assert.match(first.infrastructureError, /Health check failed: unhealthy/);
+					assert.equal(next.vendor, 'sqlite3');
+					assert.equal(next.exitCode, 0);
+					assert.equal(next.passed, 1);
+				} else {
+					assert.equal(first.passed, 1);
+					assert.equal(next, undefined);
+				}
+
+				for (const result of summary.results) await assertReleased(join(directory, result.vendor));
+			} finally {
+				await run?.stop();
+				await checkout.remove();
+			}
+		}
+	);
+
 test('public command distinguishes declared non-applicability from passed cases', { timeout: 30000 }, async () => {
 	const checkout = await controlCheckout(['harness/controls/applicability.case.ts']);
 

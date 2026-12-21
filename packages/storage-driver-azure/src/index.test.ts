@@ -1,8 +1,7 @@
-import type { ContainerClient } from '@azure/storage-blob';
+import type { BlobUploadCommonResponse, ContainerClient, Pipeline } from '@azure/storage-blob';
 import type { Mock } from 'vitest';
-import { BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-blob';
+import { BlobServiceClient, BlockBlobClient, newPipeline, StorageSharedKeyCredential } from '@azure/storage-blob';
 import { normalizePath } from '@cairncms/utils';
-import { isReadableStream } from '@cairncms/utils/node';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, test, vi, beforeEach } from 'vitest';
@@ -23,7 +22,6 @@ import {
 	randGitShortSha as randUnique,
 } from '@ngneat/falso';
 
-vi.mock('@cairncms/utils/node');
 vi.mock('@cairncms/utils');
 vi.mock('@azure/storage-blob');
 vi.mock('node:path');
@@ -71,8 +69,8 @@ beforeEach(() => {
 			destFull: randUnique() + randFilePath(),
 		},
 		range: {
-			start: randNumber(),
-			end: randNumber(),
+			start: 2,
+			end: 6,
 		},
 		stream: new PassThrough(),
 		text: randText(),
@@ -115,6 +113,10 @@ describe('#constructor', () => {
 			return mockSignedCredentials;
 		});
 
+		const mockPipeline = {} as Pipeline;
+
+		vi.mocked(newPipeline).mockReturnValueOnce(mockPipeline);
+
 		const mockContainerClient = {} as ContainerClient;
 
 		const mockBlobServiceClient = {
@@ -131,11 +133,13 @@ describe('#constructor', () => {
 			accountKey: sample.config.accountKey,
 		});
 
-		expect(BlobServiceClient).toHaveBeenCalledWith(
-			`https://${sample.config.accountName}.blob.core.windows.net`,
-			mockSignedCredentials
-		);
+		expect(vi.mocked(newPipeline).mock.lastCall![0]).toBe(mockSignedCredentials);
 
+		const [url, pipeline] = vi.mocked(BlobServiceClient).mock.lastCall!;
+
+		expect(url).toBe(`https://${sample.config.accountName}.blob.core.windows.net`);
+		expect(pipeline).toBe(mockPipeline);
+		expect(driver['pipeline']).toBe(mockPipeline);
 		expect(mockBlobServiceClient.getContainerClient).toHaveBeenCalledWith(sample.config.containerName);
 		expect(driver['containerClient']).toBe(mockContainerClient);
 	});
@@ -147,6 +151,10 @@ describe('#constructor', () => {
 			vi.mocked(StorageSharedKeyCredential).mockImplementationOnce(function () {
 				return mockSignedCredentials;
 			});
+
+			const mockPipeline = {} as Pipeline;
+
+			vi.mocked(newPipeline).mockReturnValueOnce(mockPipeline);
 
 			const mockContainerClient = {} as ContainerClient;
 
@@ -165,7 +173,13 @@ describe('#constructor', () => {
 				endpoint: sample.config.endpoint,
 			});
 
-			expect(BlobServiceClient).toHaveBeenCalledWith(sample.config.endpoint, mockSignedCredentials);
+			expect(vi.mocked(newPipeline).mock.lastCall![0]).toBe(mockSignedCredentials);
+
+			const [url, pipeline] = vi.mocked(BlobServiceClient).mock.lastCall!;
+
+			expect(url).toBe(sample.config.endpoint);
+			expect(pipeline).toBe(mockPipeline);
+			expect(driver['pipeline']).toBe(mockPipeline);
 
 			expect(mockBlobServiceClient.getContainerClient).toHaveBeenCalledWith(sample.config.containerName);
 			expect(driver['containerClient']).toBe(mockContainerClient);
@@ -245,16 +259,28 @@ describe('#read', () => {
 		expect(mockDownload).toHaveBeenCalledWith(sample.range.start, undefined);
 	});
 
-	test('Calls download with count if end range is provided', async () => {
+	test('Calls download with an inclusive count if end range is provided', async () => {
 		await driver.read(sample.path.input, { start: undefined, end: sample.range.end });
 
-		expect(mockDownload).toHaveBeenCalledWith(undefined, sample.range.end);
+		expect(mockDownload).toHaveBeenCalledWith(undefined, 7);
 	});
 
-	test('Calls download with offset and count if start and end ranges are provided', async () => {
+	test('Calls download with offset and an inclusive count if start and end ranges are provided', async () => {
 		await driver.read(sample.path.input, sample.range);
 
-		expect(mockDownload).toHaveBeenCalledWith(sample.range.start, sample.range.end - sample.range.start);
+		expect(mockDownload).toHaveBeenCalledWith(2, 5);
+	});
+
+	test('Calls download for one byte when the range starts and ends at zero', async () => {
+		await driver.read(sample.path.input, { start: 0, end: 0 });
+
+		expect(mockDownload).toHaveBeenCalledWith(0, 1);
+	});
+
+	test('Calls download for one byte when the range ends at zero', async () => {
+		await driver.read(sample.path.input, { start: undefined, end: 0 });
+
+		expect(mockDownload).toHaveBeenCalledWith(undefined, 1);
 	});
 
 	test('Throws error when no readable stream is returned', async () => {
@@ -270,41 +296,53 @@ describe('#read', () => {
 });
 
 describe('#write', () => {
-	let mockUploadStream: Mock;
+	const blobUrl = 'https://account.blob.core.windows.net/container/blob.png';
+
 	let mockBlockBlobClient: Mock;
+	let mockPipeline: Pipeline;
+	let source: PassThrough;
 
 	beforeEach(() => {
-		mockUploadStream = vi.fn();
-
-		mockBlockBlobClient = vi.fn().mockReturnValue({
-			uploadStream: mockUploadStream,
-		});
+		mockBlockBlobClient = vi.fn().mockReturnValue({ url: blobUrl });
+		mockPipeline = {} as Pipeline;
+		source = new PassThrough();
+		source.end(sample.text);
 
 		driver['containerClient'] = {
 			getBlockBlobClient: mockBlockBlobClient,
 		} as unknown as ContainerClient;
 
-		vi.mocked(isReadableStream).mockReturnValue(true);
+		driver['pipeline'] = mockPipeline;
+
+		vi.mocked(BlockBlobClient.prototype.uploadStream).mockImplementation(async (stream) => {
+			stream.resume();
+			return {} as BlobUploadCommonResponse;
+		});
 	});
 
-	test('Gets BlockBlobClient for file path', async () => {
-		await driver.write(sample.path.input, sample.stream);
+	test('Creates the upload client from the blob URL and the shared pipeline', async () => {
+		await driver.write(sample.path.input, source);
 
 		expect(mockBlockBlobClient).toHaveBeenCalledWith(sample.path.inputFull);
+
+		const [url, pipeline] = vi.mocked(BlockBlobClient).mock.lastCall!;
+
+		expect(url).toBe(blobUrl);
+		expect(pipeline).toBe(mockPipeline);
 	});
 
 	test('Uploads stream through uploadStream', async () => {
-		await driver.write(sample.path.input, sample.stream);
+		await driver.write(sample.path.input, source);
 
-		expect(mockUploadStream).toHaveBeenCalledWith(sample.stream, undefined, undefined, {
+		expect(BlockBlobClient.prototype.uploadStream).toHaveBeenCalledWith(source, undefined, undefined, {
 			blobHTTPHeaders: { blobContentType: 'application/octet-stream' },
 		});
 	});
 
 	test('Allows optional mime type to be set', async () => {
-		await driver.write(sample.path.input, sample.stream, sample.file.type);
+		await driver.write(sample.path.input, source, sample.file.type);
 
-		expect(mockUploadStream).toHaveBeenCalledWith(sample.stream, undefined, undefined, {
+		expect(BlockBlobClient.prototype.uploadStream).toHaveBeenCalledWith(source, undefined, undefined, {
 			blobHTTPHeaders: { blobContentType: sample.file.type },
 		});
 	});
@@ -496,6 +534,12 @@ describe('#list', () => {
 	beforeEach(() => {
 		mockListBlobsFlat = vi.fn().mockReturnValue([]);
 
+		driver['fullPath'] = vi.fn().mockImplementation((input) => {
+			if (input === sample.path.input) return sample.path.inputFull;
+
+			return '.';
+		});
+
 		driver['containerClient'] = {
 			listBlobsFlat: mockListBlobsFlat,
 		} as unknown as ContainerClient;
@@ -532,5 +576,89 @@ describe('#list', () => {
 		}
 
 		expect(output).toStrictEqual([mockFile]);
+	});
+});
+
+describe('#list with a configured root', () => {
+	const roots = [
+		{ label: 'uploads', root: 'uploads', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: 'uploads/', root: 'uploads/', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: '/uploads/', root: '/uploads/', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: './uploads', root: './uploads', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: '/', root: '/', directory: '/', prefixed: '/abc' },
+		{ label: '.', root: '.', directory: '', prefixed: 'abc' },
+		{ label: 'no root', root: undefined, directory: '', prefixed: 'abc' },
+	];
+
+	beforeEach(async () => {
+		const actualPath = await vi.importActual<typeof import('node:path')>('node:path');
+		const actualUtils = await vi.importActual<typeof import('@cairncms/utils')>('@cairncms/utils');
+
+		vi.mocked(join).mockImplementation(actualPath.join);
+		vi.mocked(normalizePath).mockImplementation(actualUtils.normalizePath);
+	});
+
+	function rootedDriver(root: string | undefined) {
+		const rooted = new DriverAzure({
+			containerName: sample.config.containerName,
+			accountKey: sample.config.accountKey,
+			accountName: sample.config.accountName,
+			...(root === undefined ? {} : { root }),
+		});
+
+		rooted['containerClient'] = {
+			listBlobsFlat: vi.fn().mockReturnValue([]),
+		} as unknown as ContainerClient;
+
+		return rooted;
+	}
+
+	function listingReturns(rooted: DriverAzure, names: string[]) {
+		vi.mocked(rooted['containerClient'].listBlobsFlat).mockReturnValue(
+			names.map((name) => ({ name })) as unknown as ReturnType<ContainerClient['listBlobsFlat']>
+		);
+	}
+
+	async function listAll(rooted: DriverAzure, prefix?: string) {
+		const output: string[] = [];
+
+		for await (const filepath of rooted.list(prefix)) {
+			output.push(filepath);
+		}
+
+		return output;
+	}
+
+	test.each(roots)('Lists stored files relative to the root for $label', async ({ root }) => {
+		const rooted = rootedDriver(root);
+
+		listingReturns(rooted, [rooted['fullPath']('abc.png'), rooted['fullPath']('sub/abc.png')]);
+
+		expect(await listAll(rooted)).toStrictEqual(['abc.png', 'sub/abc.png']);
+	});
+
+	test.each(roots)('Lists a prefix under the root for $label', async ({ root, prefixed }) => {
+		const rooted = rootedDriver(root);
+
+		listingReturns(rooted, [rooted['fullPath']('abc.png'), rooted['fullPath']('abc-replacement.png')]);
+
+		expect(await listAll(rooted, 'abc')).toStrictEqual(['abc.png', 'abc-replacement.png']);
+		expect(rooted['containerClient'].listBlobsFlat).toHaveBeenCalledWith({ prefix: prefixed });
+	});
+
+	test.each(roots)('Lists the whole location from its directory for $label', async ({ root, directory }) => {
+		const rooted = rootedDriver(root);
+
+		await rooted.list().next();
+
+		expect(rooted['containerClient'].listBlobsFlat).toHaveBeenCalledWith({ prefix: directory });
+	});
+
+	test('Skips folder markers', async () => {
+		const rooted = rootedDriver('uploads');
+
+		listingReturns(rooted, ['uploads/', 'uploads/sub/', 'uploads/abc.png']);
+
+		expect(await listAll(rooted)).toStrictEqual(['abc.png']);
 	});
 });

@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { ref } from 'vue';
-import { useCustomSelectionMultiple } from './use-custom-selection.js';
+import { useCustomSelection, useCustomSelectionMultiple } from './use-custom-selection.js';
 
 test('editing a previously unselected custom value does not append it to the selection', () => {
 	const currentValues = ref(['a', 'b']);
@@ -28,4 +28,19 @@ test('editing a selected custom value replaces it in the selection', () => {
 	setOtherValue(rowForA!.key, 'x');
 
 	expect(emit).toHaveBeenLastCalledWith(['b', 'x']);
+});
+
+test('a field without choices reports no custom value', () => {
+	const { usesOtherValue } = useCustomSelection(ref('a'), ref(undefined) as any, vi.fn());
+
+	expect(usesOtherValue.value).toBe(false);
+});
+
+test('a field without choices keeps its selected values', () => {
+	const emit = vi.fn();
+
+	const { otherValues } = useCustomSelectionMultiple(ref(['a']), ref(undefined) as any, emit);
+
+	expect(otherValues.value).toEqual([]);
+	expect(emit).not.toHaveBeenCalled();
 });

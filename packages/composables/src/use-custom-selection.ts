@@ -30,11 +30,13 @@ export function useCustomSelection(
 	});
 
 	const usesOtherValue = computed(() => {
-		if (items.value === null) return false;
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Interfaces can pass a field with no choices.
+		if (!items.value) return false;
 
 		// Check if set value is one of the existing keys
 		const values = items.value.map((item) => item.value);
 		return (
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Callers pass null for an empty value, which the published type leaves out.
 			currentValue.value !== null && currentValue.value.length > 0 && values.includes(currentValue.value) === false
 		);
 	});
@@ -63,12 +65,11 @@ export function useCustomSelectionMultiple(
 	watch(
 		currentValues,
 		(newValue) => {
-			if (newValue === null) return;
 			if (Array.isArray(newValue) === false) return;
-			if (items.value === null) return;
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Interfaces can pass a field with no choices.
+			if (!items.value) return;
 
 			(newValue as string[]).forEach((value) => {
-				if (items.value === null) return;
 				const values = items.value.map((item) => item.value);
 				const existsInValues = values.includes(value) === true;
 
@@ -100,6 +101,7 @@ export function useCustomSelectionMultiple(
 	function setOtherValue(key: string, newValue: string | null) {
 		const previousValue = otherValues.value.find((o) => o.key === key);
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Callers pass null when nothing is selected, which the published type leaves out.
 		const valueWithoutPrevious = ((currentValues.value || []) as string[]).filter(
 			(val) => val !== previousValue?.value
 		);
@@ -118,6 +120,7 @@ export function useCustomSelectionMultiple(
 				return otherValue;
 			});
 
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Callers pass null when nothing is selected, which the published type leaves out.
 			if (valueWithoutPrevious.length === currentValues.value?.length) {
 				emit(valueWithoutPrevious);
 			} else {

@@ -39,14 +39,7 @@ export async function snapshotCommand({ container, database, template, password,
 }
 
 /** @param {import('knex').Knex} database */
-export async function snapshotInventory(
-	database,
-	_name,
-	signal,
-	{ vendor, deadline = performance.now() + 90_000 } = {}
-) {
-	assert(vendor, 'Snapshot inventory requires a vendor');
-
+export async function snapshotInventory(database, _name, signal, { deadline = performance.now() + 90_000 } = {}) {
 	const query = async (builder) => {
 		signal?.throwIfAborted();
 		const remaining = deadline - performance.now();
@@ -93,7 +86,7 @@ export async function snapshotInventory(
 		policies: `SELECT * FROM pg_policies WHERE schemaname NOT LIKE 'pg_%' AND schemaname <> 'information_schema'`,
 		functions: `SELECT n.nspname, p.proname, pg_get_functiondef(p.oid) AS definition,
             p.proowner::regrole::text AS owner, p.proacl FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-            WHERE ${scope} AND ${vendor === 'postgres10' ? 'NOT p.proisagg' : "p.prokind <> 'a'"}
+            WHERE ${scope} AND p.prokind <> 'a'
             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')`,
 		enums: `SELECT n.nspname, t.typname, e.enumsortorder, e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid=e.enumtypid
             JOIN pg_namespace n ON n.oid=t.typnamespace WHERE ${scope}`,

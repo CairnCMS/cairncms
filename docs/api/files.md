@@ -162,7 +162,9 @@ Content-Type: image/jpeg
 ------boundary--
 ```
 
-The file ID stays the same, so any references in your data model continue to resolve. The new bytes get a fresh `filename_disk`; the existing storage object is replaced. Cached responses and downstream CDNs may need an explicit purge to reflect the new content.
+The file ID and asset URL stay the same. The replacement gets a new `filename_disk`. If users still see the old version, clear cached copies of the asset URL.
+
+If CairnCMS logs a warning that it couldn't remove the previous version, the replacement is already saved. Use the file ID in the warning to check the original storage location for the old file and its previews.
 
 ## Delete files
 
@@ -170,7 +172,7 @@ The file ID stays the same, so any references in your data model continue to res
 DELETE /files/<id>
 ```
 
-Deletes both the `directus_files` row and the underlying bytes from the storage backend.
+Deletes the file from CairnCMS and removes the original and its previews from storage.
 
 Batch deletes accept the same three body shapes as items:
 
@@ -182,6 +184,8 @@ Content-Type: application/json
 ```
 
 Deleting a file that is referenced by another row in the data model defaults to clearing the reference (`SET NULL`). For collections where the file should not silently disappear, set the relation's `On Delete` to `RESTRICT` so the delete is blocked while references exist. See [Files](/docs/guides/files/) for the operator-side configuration.
+
+If a delete returns a storage error, the file may already be gone from CairnCMS while the original or its previews remain in storage. A storage error doesn't stop the rest of a batch. Check the storage location for each file in the request.
 
 ## Serve an asset
 
@@ -201,7 +205,7 @@ GET /assets/<id>?download
 
 `HEAD /assets/<id>` returns the same headers without the body, useful for size checks and inspecting `Content-Type`, `Content-Length`, and `Last-Modified` before deciding whether to fetch.
 
-`Range` requests are supported. A request with `Range: bytes=0-1023` returns `206 Partial Content` with the requested byte range; the response includes `Content-Range` and `Content-Length` matching the slice. This is what video players use for seek-without-redownload.
+You can request part of an original file using the `Range` header. For example, `Range: bytes=0-1023` requests the first 1,024 bytes. The server responds with `206 Partial Content` and includes `Content-Range` and `Content-Length` for the bytes returned. Video players use this to seek without downloading the entire file. For transformed images, the server ignores `Range` and returns the complete image with `200 OK`.
 
 `Cache-Control` is set from `ASSETS_CACHE_TTL` (default `30d`). Asset URLs are immutable in practice — replacing a file's bytes via `PATCH /files/<id>` produces a new `filename_disk` but the asset URL stays the same, so cache invalidation has to come from the operator side.
 
@@ -278,6 +282,13 @@ Sources with an unknown or unsupported type are not transformed at all; the orig
 - A resize whose output would be larger than the limit on either side is rejected. This covers `width` and `height`, presets, and the built-in keys, so a `contain` key can be rejected for a very tall or very wide image.
 
 Both checks use the image's own dimensions after EXIF orientation, not the stored `width` and `height`. Rejected requests return `ILLEGAL_ASSET_TRANSFORMATION`. A `transforms` list with operations beyond one resize and format conversion is checked against the source limit only.
+
+### Time limit
+
+`ASSETS_TRANSFORM_TIMEOUT` sets the processing timeout for each image transformation. CairnCMS rounds it to the nearest
+second, between 1 and 3,600 seconds, so the default of `7500ms` becomes 8 seconds.
+
+A transformation that times out returns `503 SERVICE_UNAVAILABLE`, and it leaves no cached preview.
 
 ### Project-level transform policy
 

@@ -4,7 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"build": "tsc --project tsconfig.prod.json",
-		"dev": "tsc --watch",
+		"dev": "tsc --watch --project tsconfig.prod.json",
 		"test": "vitest --watch=false"
 	},
 	"description": "GCS file storage abstraction for `@cairncms/storage`",
@@ -29,12 +29,14 @@
 	"dependencies": {
 		"@cairncms/storage": "workspace:*",
 		"@cairncms/utils": "workspace:*",
-		"@google-cloud/storage": "6.9.5"
+		"@google-cloud/storage": "9.1.0",
+		"google-auth-library": "11.4.1"
 	},
 	"devDependencies": {
-		"@ngneat/falso": "6.4.0",
-		"@vitest/coverage-v8": "4.1.12",
-		"typescript": "5.0.4",
-		"vitest": "4.1.12"
+		"@ngneat/falso": "catalog:",
+		"@types/node": "catalog:",
+		"@vitest/coverage-v8": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	}
 }

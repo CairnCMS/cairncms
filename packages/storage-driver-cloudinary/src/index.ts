@@ -1,20 +1,58 @@
+/// <reference types="node" preserve="true" />
+
 import type { Driver, Range } from '@cairncms/storage';
-import { normalizePath } from '@cairncms/utils';
-import { Blob, Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
-import { extname, join, parse } from 'node:path';
+import { normalizePath, safeLogFragment } from '@cairncms/utils';
+import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
+import type { ClientRequestArgs } from 'node:http';
+import { Agent } from 'node:https';
+import { extname, join, parse } from 'node:path/posix';
+import type { Duplex } from 'node:stream';
 import { Readable } from 'node:stream';
-import PQueue from 'p-queue';
-import type { RequestInit } from 'undici';
-import { fetch, FormData } from 'undici';
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from './constants.js';
+
+type Cloudinary = typeof import('cloudinary').v2;
+
+type SearchPage = {
+	resources: { public_id: string; resource_type: string; format?: string }[];
+	next_cursor?: string;
+};
+
+const SEARCH_SYNTAX = /[!(){}[\]*^~?:\\=&><"\s]/g;
+
+const SEARCH_TIMEOUT = 60_000;
+
+const SEARCH_CONNECT_TIMEOUT = 10_000;
+
+/** The SDK sets a timeout on search requests but never closes a request that reaches it. */
+class SearchAgent extends Agent {
+	override createConnection(
+		options: ClientRequestArgs,
+		callback?: (err: Error | null, stream: Duplex) => void
+	): Duplex | null | undefined {
+		const socket = super.createConnection(options, callback);
+
+		socket?.on('timeout', () => socket.destroy(new Error('Cloudinary did not answer in time.')));
+
+		return socket;
+	}
+}
+
+const SEARCH_AGENT = new SearchAgent({ timeout: SEARCH_CONNECT_TIMEOUT });
+
+const API_HOST = 'https://api.cloudinary.com';
+
+/** Cloudinary requires every chunk of an upload but the last to be at least 5 MB. */
+const PART_SIZE = 5_500_000;
+
+const NON_OVERRIDABLE_SETTINGS = ['oauth_token', 'api_proxy', 'cname', 'secure_distribution'] as const;
 
 export type DriverCloudinaryConfig = {
 	root?: string;
 	cloudName: string;
 	apiKey: string;
 	apiSecret: string;
-	accessMode: 'public' | 'authenticated';
+	accessMode?: 'public' | 'authenticated';
 };
 
 export class DriverCloudinary implements Driver {
@@ -22,7 +60,8 @@ export class DriverCloudinary implements Driver {
 	private apiKey: string;
 	private apiSecret: string;
 	private cloudName: string;
-	private accessMode: 'public' | 'authenticated';
+	private accessMode: 'public' | 'authenticated' | undefined;
+	private sdk: Promise<Cloudinary> | undefined;
 
 	constructor(config: DriverCloudinaryConfig) {
 		this.root = config.root ? normalizePath(config.root, { removeLeading: true }) : '';
@@ -36,83 +75,163 @@ export class DriverCloudinary implements Driver {
 		return normalizePath(join(this.root, filepath), { removeLeading: true });
 	}
 
-	private toFormUrlEncoded(obj: Record<string, string>, options?: { sort: boolean }) {
-		let entries = Object.entries(obj);
+	private listDirectory() {
+		const directory = this.fullPath('');
+		if (directory === '.' || directory === '/') return '';
+		return directory.endsWith('/') ? directory : `${directory}/`;
+	}
 
-		if (options?.sort) {
-			entries = entries.sort(([keyA], [keyB]) => keyA.localeCompare(keyB));
+	/** The SDK parses CLOUDINARY_URL on import. An invalid URL can prevent other storage locations from registering. */
+	private async cloudinary(): Promise<Cloudinary> {
+		// The SDK fills any credential a call leaves out from its global configuration, which may
+		// belong to another account.
+		const missing = [
+			['cloud name', this.cloudName],
+			['API key', this.apiKey],
+			['API secret', this.apiSecret],
+		]
+			.filter(([, value]) => !value)
+			.map(([name]) => name);
+
+		if (missing.length > 0) {
+			throw new Error(`Cloudinary storage is missing its ${missing.join(', ')}.`);
 		}
 
-		return new URLSearchParams(entries).toString();
+		this.sdk ??= import('cloudinary').then((module) => module.v2);
+
+		let v2: Cloudinary;
+
+		try {
+			v2 = await this.sdk;
+		} catch (error) {
+			// eslint-disable-next-line preserve-caught-error -- The SDK load error can include credentials from CLOUDINARY_URL.
+			throw new Error(`Can't load the Cloudinary SDK: ${this.describeFailure(error).reason}`);
+		}
+
+		const settings = v2.config() as Record<string, unknown>;
+
+		const conflicting =
+			NON_OVERRIDABLE_SETTINGS.find((setting) => settings[setting] != null) ??
+			(settings['upload_prefix'] && settings['upload_prefix'] !== API_HOST ? 'upload_prefix' : undefined);
+
+		if (conflicting) {
+			throw new Error(
+				`Cloudinary storage can't run with the SDK's global "${conflicting}" setting. Remove it from CLOUDINARY_URL or the SDK configuration.`
+			);
+		}
+
+		return v2;
 	}
 
-	/**
-	 * Generate the Cloudinary sha256 signature for the given payload.
-	 */
-	private getFullSignature(payload: Record<string, string>) {
-		const denylist = ['file', 'cloud_name', 'resource_type', 'api_key'];
-
-		const signaturePayload = Object.fromEntries(
-			Object.entries(payload).filter(([key]) => denylist.includes(key) === false)
-		);
-
-		const signaturePayloadString = this.toFormUrlEncoded(signaturePayload, { sort: true });
-
-		return createHash('sha256')
-			.update(signaturePayloadString + this.apiSecret)
-			.digest('hex');
+	private locationOptions() {
+		return {
+			cloud_name: this.cloudName,
+			api_key: this.apiKey,
+			api_secret: this.apiSecret,
+			signature_algorithm: 'sha256' as const,
+			signature_version: 2,
+			secure: true,
+			upload_prefix: API_HOST,
+			private_cdn: false,
+			cdn_subdomain: false,
+			secure_cdn_subdomain: false,
+			shorten: false,
+			use_root_path: false,
+			dpr: '',
+			responsive_width: false,
+		};
 	}
 
-	/**
-	 * Creates inline URL signature for use with the image reading API.
-	 */
-	private getParameterSignature(filepath: string) {
-		return `s--${createHash('sha256')
-			.update(filepath + this.apiSecret)
-			.digest('base64url')
-			.substring(0, 8)}--`;
+	private requestOptions(resourceType: 'image' | 'video' | 'raw') {
+		return {
+			...this.locationOptions(),
+			resource_type: resourceType,
+			type: 'upload' as const,
+		};
 	}
 
-	private getTimestamp() {
-		return String(new Date().getTime());
+	private deliveryOptions(resourceType: 'image' | 'video' | 'raw') {
+		return {
+			...this.requestOptions(resourceType),
+			sign_url: true,
+			force_version: false,
+			urlAnalytics: false,
+			auth_token: false,
+			long_url_signature: false,
+		};
 	}
 
-	/**
-	 * Used to guess what resource type is appropriate for a given filepath.
-	 */
+	/** Cloudinary Admin API errors can contain the API key and secret in request_options.auth. */
+	private failure(action: string, filepath: string, error: unknown): Error {
+		const { reason, status } = this.describeFailure(error);
+		return new Error(`Can't ${action} "${filepath}" in Cloudinary${status}: ${reason}`);
+	}
+
+	private describeFailure(error: unknown) {
+		const detail = (error as { error?: unknown } | null)?.error ?? error;
+		const { message } = (detail ?? {}) as { message?: unknown };
+		const httpStatus = this.httpStatus(error);
+
+		let reason = String(message ?? detail ?? 'Unknown error');
+
+		for (const credential of [this.apiKey, this.apiSecret]) {
+			if (credential) reason = reason.split(credential).join('--redact--');
+		}
+
+		return {
+			reason: safeLogFragment(reason, 1024),
+			status: httpStatus === undefined ? '' : ` (HTTP ${httpStatus})`,
+		};
+	}
+
+	private httpStatus(error: unknown) {
+		const detail = (error as { error?: unknown } | null)?.error ?? error;
+		const { http_code } = (detail ?? {}) as { http_code?: unknown };
+		return typeof http_code === 'number' ? http_code : undefined;
+	}
+
+	private withoutExtension(filepath: string) {
+		const { dir, name } = parse(filepath);
+		return dir ? `${dir}/${name}` : name;
+	}
+
 	private getResourceType(filepath: string) {
-		const fileExtension = extname(filepath);
-		if (IMAGE_EXTENSIONS.includes(fileExtension)) return 'image';
-		if (VIDEO_EXTENSIONS.includes(fileExtension)) return 'video';
+		return this.typeOfExtension(extname(filepath).toLowerCase());
+	}
+
+	/** Files whose image or video extension isn't lowercase can be stored as raw, with the extension in their public ID. */
+	private mayBeStoredAsRaw(filepath: string) {
+		return this.typeOfExtension(extname(filepath)) !== this.getResourceType(filepath);
+	}
+
+	private typeOfExtension(extension: string) {
+		if (IMAGE_EXTENSIONS.includes(extension)) return 'image';
+		if (VIDEO_EXTENSIONS.includes(extension)) return 'video';
 		return 'raw';
 	}
 
-	/**
-	 * For Cloudinary Admin APIs, the file extension needs to be omitted for images and videos. Raw
-	 * on the other hand requires the extension to be present.
-	 */
-	private getPublicId(filepath: string) {
-		const resourceType = this.getResourceType(filepath);
+	/** Cloudinary public IDs leave the extension off images and videos, and keep it on raw files. */
+	private getPublicId(filepath: string, resourceType = this.getResourceType(filepath)) {
 		if (resourceType === 'raw') return filepath;
-		return parse(filepath).name;
+		return this.withoutExtension(filepath);
 	}
 
-	/**
-	 * Generates the Authorization header value for Cloudinary's basic auth endpoints
-	 */
-	private getBasicAuth() {
-		const creds = `${this.apiKey}:${this.apiSecret}`;
-		const base64 = Buffer.from(creds).toString('base64');
-		return `Basic ${base64}`;
+	private async withRawFallback<T>(
+		fullPath: string,
+		request: (resourceType: 'image' | 'video' | 'raw') => Promise<T>
+	): Promise<T> {
+		try {
+			return await request(this.getResourceType(fullPath));
+		} catch (error) {
+			if (this.httpStatus(error) !== 404 || !this.mayBeStoredAsRaw(fullPath)) throw error;
+			return await request('raw');
+		}
 	}
 
 	async read(filepath: string, range?: Range) {
-		const resourceType = this.getResourceType(filepath);
+		const v2 = await this.cloudinary();
 		const fullPath = this.fullPath(filepath);
-		const signature = this.getParameterSignature(fullPath);
-		const url = `https://res.cloudinary.com/${this.cloudName}/${resourceType}/upload/${signature}/${fullPath}`;
-
-		const requestInit: RequestInit = { method: 'GET' };
+		const requestInit: RequestInit = { method: 'GET', redirect: 'error' };
 
 		if (range) {
 			requestInit.headers = {
@@ -120,50 +239,46 @@ export class DriverCloudinary implements Driver {
 			};
 		}
 
-		const response = await fetch(url, requestInit);
+		const fetchAs = async (resourceType: 'image' | 'video' | 'raw') => {
+			try {
+				// A delivery URL's extension selects Cloudinary's output format, so images and videos are
+				// requested by their extensionless public ID to receive the original bytes.
+				const url = v2.url(this.getPublicId(fullPath, resourceType), this.deliveryOptions(resourceType));
+
+				return await fetch(url, requestInit);
+			} catch (error) {
+				throw this.failure('read', filepath, error);
+			}
+		};
+
+		let response = await fetchAs(this.getResourceType(fullPath));
+
+		if (response.status === 404 && this.mayBeStoredAsRaw(fullPath)) {
+			await response.body?.cancel().catch(() => undefined);
+			response = await fetchAs('raw');
+		}
 
 		if (response.status >= 400 || !response.body) {
-			throw new Error(`No stream returned for file "${filepath}"`);
+			await response.body?.cancel().catch(() => undefined);
+			throw new Error(`Can't read "${filepath}" in Cloudinary (HTTP ${response.status})`);
 		}
 
 		return Readable.fromWeb(response.body);
 	}
 
 	async stat(filepath: string) {
+		const v2 = await this.cloudinary();
 		const fullPath = this.fullPath(filepath);
-		const resourceType = this.getResourceType(fullPath);
-		const publicId = this.getPublicId(fullPath);
 
-		const parameters = {
-			public_id: publicId,
-			type: 'upload',
-			api_key: this.apiKey,
-			timestamp: this.getTimestamp(),
-		};
+		try {
+			const { bytes, created_at } = await this.withRawFallback(fullPath, (resourceType) =>
+				v2.uploader.explicit(this.getPublicId(fullPath, resourceType), this.requestOptions(resourceType))
+			);
 
-		const signature = this.getFullSignature(parameters);
-
-		const body = this.toFormUrlEncoded({
-			...parameters,
-			signature,
-		});
-
-		const url = `https://api.cloudinary.com/v1_1/${this.cloudName}/${resourceType}/explicit`;
-
-		const response = await fetch(url, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-			},
-			body,
-		});
-
-		if (response.status >= 400) {
-			throw new Error(`No stat returned for file "${filepath}"`);
+			return { size: bytes as number, modified: new Date(created_at) };
+		} catch (error) {
+			throw this.failure('stat', filepath, error);
 		}
-
-		const { bytes, created_at } = (await response.json()) as { bytes: number; created_at: string };
-		return { size: bytes, modified: new Date(created_at) };
 	}
 
 	async exists(filepath: string) {
@@ -176,37 +291,20 @@ export class DriverCloudinary implements Driver {
 	}
 
 	async move(src: string, dest: string) {
+		const v2 = await this.cloudinary();
 		const fullSrc = this.fullPath(src);
 		const fullDest = this.fullPath(dest);
-		const resourceType = this.getResourceType(fullSrc);
 
-		const url = `https://api.cloudinary.com/v1_1/${this.cloudName}/${resourceType}/rename`;
-
-		const parameters = {
-			from_public_id: this.getPublicId(fullSrc),
-			to_public_id: this.getPublicId(fullDest),
-			api_key: this.apiKey,
-			timestamp: this.getTimestamp(),
-		};
-
-		const signature = this.getFullSignature(parameters);
-
-		const body = this.toFormUrlEncoded({
-			...parameters,
-			signature,
-		});
-
-		const response = await fetch(url, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-			},
-			body,
-		});
-
-		if (response.status >= 400) {
-			const responseData = (await response.json()) as { error?: { message?: string } };
-			throw new Error(`Can't move file "${src}": ${responseData?.error?.message ?? 'Unknown'}`);
+		try {
+			await this.withRawFallback(fullSrc, (resourceType) =>
+				v2.uploader.rename(
+					this.getPublicId(fullSrc, resourceType),
+					this.getPublicId(fullDest, resourceType),
+					this.requestOptions(resourceType)
+				)
+			);
+		} catch (error) {
+			throw this.failure('move', src, error);
 		}
 	}
 
@@ -216,185 +314,136 @@ export class DriverCloudinary implements Driver {
 	}
 
 	async write(filepath: string, content: Readable) {
-		const fullPath = this.fullPath(filepath);
-		const resourceType = this.getResourceType(fullPath);
+		try {
+			const v2 = await this.cloudinary();
+			const fullPath = this.fullPath(filepath);
 
-		const uploadParameters = {
-			timestamp: this.getTimestamp(),
-			api_key: this.apiKey,
-			type: 'upload',
-			access_mode: this.accessMode,
-			public_id: this.getPublicId(fullPath),
-		};
+			const options = {
+				...this.requestOptions(this.getResourceType(fullPath)),
+				public_id: this.getPublicId(fullPath),
+				...(this.accessMode ? { access_mode: this.accessMode } : {}),
+			};
 
-		const signature = this.getFullSignature(uploadParameters);
+			const uploadId = randomUUID();
+			const parts: Buffer[] = [];
+			let buffered = 0;
+			let offset = 0;
 
-		let currentChunkSize = 0;
-		let totalSize = 0;
-		let uploaded = 0;
-		let error: Error | null = null;
+			const takePart = () => {
+				const pieces: Buffer[] = [];
+				let needed = PART_SIZE;
 
-		const queue = new PQueue({ concurrency: 10 });
+				while (needed > 0) {
+					const head = parts[0]!;
 
-		const chunks: Buffer[] = [];
+					if (head.length <= needed) {
+						pieces.push(head);
+						parts.shift();
+						needed -= head.length;
+					} else {
+						pieces.push(head.subarray(0, needed));
+						parts[0] = head.subarray(needed);
+						needed = 0;
+					}
+				}
 
-		for await (const chunk of content) {
-			chunks.push(chunk);
-			currentChunkSize += chunk.length;
+				buffered -= PART_SIZE;
+				return pieces.length === 1 ? pieces[0]! : Buffer.concat(pieces, PART_SIZE);
+			};
 
-			// Cloudinary requires each chunk to be at least 5MB. We'll submit the chunk as soon as we
-			// reach 5.5MB to be safe
-			if (currentChunkSize >= 5.5e6) {
-				const uploadChunkParams: Parameters<typeof this.uploadChunk>[0] = {
-					resourceType,
-					blob: new Blob(chunks),
-					bytesOffset: uploaded,
-					bytesTotal: -1,
-					parameters: {
-						signature,
-						...uploadParameters,
-					},
-				};
+			const send = async (part: Buffer, last: boolean) => {
+				// A chunk can hold several parts, so the source isn't read again between them.
+				if (content.readableAborted) {
+					throw content.errored ?? new Error('The upload source closed before it ended.');
+				}
 
-				queue
-					.add(() => this.uploadChunk(uploadChunkParams))
-					.catch((err) => {
-						error = err;
-					});
+				if (offset === 0 && last) {
+					await v2.uploader.upload(part, options);
+					return;
+				}
 
-				uploaded += currentChunkSize;
-				currentChunkSize = 0;
-				chunks.length = 0; // empty the array of chunks
+				await v2.uploader.upload(part, {
+					...options,
+					x_unique_upload_id: uploadId,
+					content_range: `bytes ${offset}-${offset + part.length - 1}/${last ? offset + part.length : -1}`,
+				});
+
+				offset += part.length;
+			};
+
+			for await (const chunk of content) {
+				const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+
+				parts.push(data);
+				buffered += data.length;
+
+				// A full part is sent only once more bytes follow it, so a multipart upload never ends with an empty part.
+				while (buffered > PART_SIZE) {
+					await send(takePart(), false);
+				}
 			}
 
-			totalSize += chunk.length;
-		}
+			const lastPart = parts.length === 1 ? parts[0]! : Buffer.concat(parts, buffered);
 
-		queue
-			.add(() =>
-				this.uploadChunk({
-					resourceType,
-					blob: new Blob(chunks),
-					bytesOffset: uploaded,
-					bytesTotal: totalSize,
-					parameters: {
-						signature,
-						...uploadParameters,
-					},
-				})
-			)
-			.catch((err) => {
-				error = err;
-			});
+			parts.length = 0;
 
-		await queue.onIdle();
-
-		if (error) {
-			throw new Error(`Can't upload file "${filepath}": ${(error as Error).message}`, { cause: error });
-		}
-	}
-
-	private async uploadChunk({
-		resourceType,
-		blob,
-		bytesOffset,
-		bytesTotal,
-		parameters,
-	}: {
-		resourceType: string;
-		blob: Blob;
-		bytesOffset: number;
-		bytesTotal: number;
-		parameters: {
-			timestamp: string;
-			[key: string]: string;
-		};
-	}) {
-		const formData = new FormData();
-
-		formData.set('file', blob);
-
-		for (const [key, value] of Object.entries(parameters)) {
-			formData.set(key, value);
-		}
-
-		const response = await fetch(`https://api.cloudinary.com/v1_1/${this.cloudName}/${resourceType}/upload`, {
-			method: 'POST',
-			body: formData,
-			headers: {
-				// X-Unique-Upload-Id and Content-Range are required by Cloudinary's chunked upload protocol.
-				'X-Unique-Upload-Id': parameters.timestamp,
-				'Content-Range': `bytes ${bytesOffset}-${bytesOffset + blob.size - 1}/${bytesTotal}`,
-			},
-		});
-
-		if (response.status >= 400) {
-			const responseData = (await response.json()) as { error?: { message?: string } };
-			throw new Error(responseData?.error?.message ?? 'Unknown');
+			await send(lastPart, true);
+		} catch (error) {
+			content.destroy();
+			throw this.failure('upload', filepath, error);
 		}
 	}
 
 	async delete(filepath: string) {
+		const v2 = await this.cloudinary();
 		const fullPath = this.fullPath(filepath);
-		const resourceType = this.getResourceType(fullPath);
-		const publicId = this.getPublicId(fullPath);
-		const url = `https://api.cloudinary.com/v1_1/${this.cloudName}/${resourceType}/destroy`;
 
-		const parameters = {
-			timestamp: this.getTimestamp(),
-			api_key: this.apiKey,
-			resource_type: resourceType,
-			public_id: publicId,
-		};
+		const destroy = (resourceType: 'image' | 'video' | 'raw') =>
+			v2.uploader.destroy(this.getPublicId(fullPath, resourceType), this.requestOptions(resourceType));
 
-		const signature = this.getFullSignature(parameters);
+		try {
+			let { result } = await destroy(this.getResourceType(fullPath));
 
-		await fetch(url, {
-			method: 'POST',
-			body: this.toFormUrlEncoded({
-				...parameters,
-				signature,
-			}),
-			headers: {
-				'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-			},
-		});
+			if (result === 'not found' && this.mayBeStoredAsRaw(fullPath)) ({ result } = await destroy('raw'));
+
+			if (result !== 'ok' && result !== 'not found') throw new Error(`Unexpected result "${result}"`);
+		} catch (error) {
+			throw this.failure('delete', filepath, error);
+		}
 	}
 
 	async *list(prefix = '') {
-		const fullPath = this.fullPath(prefix);
-		const publicId = this.getPublicId(fullPath);
+		const v2 = await this.cloudinary();
+		const directory = this.listDirectory();
+		const start = `${directory}${prefix}`;
 
-		let nextCursor = '';
+		let nextCursor: string | undefined;
 
 		do {
-			const response = await fetch(
-				`https://api.cloudinary.com/v1_1/${this.cloudName}/resources/search?expression=${publicId}*&next_cursor=${nextCursor}`,
-				{
-					method: 'GET',
-					headers: {
-						Authorization: this.getBasicAuth(),
-					},
-				}
-			);
+			let page: SearchPage;
 
-			const json = (await response.json()) as {
-				next_cursor: string;
-				resources: {
-					public_id: string;
-				}[];
-			};
+			try {
+				const search = v2.search.instance().fields('format').max_results(500);
 
-			if (response.status >= 400) {
-				const responseData = (await response.json()) as { error?: { message?: string } };
-				throw new Error(`Can't list for prefix "${prefix}": ${responseData?.error?.message ?? 'Unknown'}`);
+				if (start) search.expression(`public_id:${start.replace(SEARCH_SYNTAX, '\\$&')}*`);
+				if (nextCursor) search.next_cursor(nextCursor);
+
+				// The SDK's type for execute() leaves out the per-call options its implementation takes.
+				page = await (search as unknown as { execute(options: object): Promise<SearchPage> }).execute({
+					...this.locationOptions(),
+					agent: SEARCH_AGENT,
+					timeout: SEARCH_TIMEOUT,
+				});
+			} catch (error) {
+				throw this.failure('list', prefix, error);
 			}
 
-			nextCursor = json.next_cursor;
-
-			for (const file of json.resources) {
-				yield file.public_id;
+			for (const { public_id, resource_type, format } of page.resources) {
+				const name = public_id.slice(directory.length);
+				yield resource_type === 'raw' || !format ? name : `${name}.${format}`;
 			}
+
+			nextCursor = page.next_cursor;
 		} while (nextCursor);
 	}
 }

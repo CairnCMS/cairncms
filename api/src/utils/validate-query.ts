@@ -129,12 +129,10 @@ function validateFilter(filter: Query['filter']) {
 					validateFilterPrimitive(value, key);
 					break;
 			}
-		} else if (isPlainObject(nested)) {
+		} else if (isPlainObject(nested) || Array.isArray(nested)) {
 			validateFilter(nested);
-		} else if (Array.isArray(nested) === false) {
-			validateFilterPrimitive(nested, '_eq');
 		} else {
-			validateFilter(nested);
+			validateFilterPrimitive(nested, '_eq');
 		}
 	}
 }

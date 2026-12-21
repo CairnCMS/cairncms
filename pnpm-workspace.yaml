@@ -6,16 +6,133 @@ packages:
   - packages/*
   - tests/*
 
-onlyBuiltDependencies:
-  - '@fortawesome/fontawesome-common-types'
-  - '@fortawesome/fontawesome-svg-core'
-  - '@fortawesome/free-brands-svg-icons'
-  - '@fortawesome/free-regular-svg-icons'
-  - '@fortawesome/free-solid-svg-icons'
-  - '@parcel/watcher'
-  - argon2
-  - esbuild
-  - isolated-vm
-  - sharp
-  - snappy
-  - vue-demi
+allowBuilds:
+  '@fortawesome/fontawesome-common-types': true
+  '@fortawesome/fontawesome-svg-core': true
+  '@fortawesome/free-brands-svg-icons': true
+  '@fortawesome/free-regular-svg-icons': true
+  '@fortawesome/free-solid-svg-icons': true
+  '@parcel/watcher': true
+  argon2: true
+  esbuild: true
+  isolated-vm: true
+  sharp: true
+  snappy: true
+  vue-demi: true
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
+
+overrides:
+  'testcontainers@11.14.0>undici': 7.30.2
+  'form-data@>=2.0.0 <2.5.6': 2.5.6
+  'form-data@>=3.0.0 <3.0.5': 3.0.5
+  'form-data@>=4.0.0 <4.0.6': 4.0.6
+  'vite@<6.4.6': 6.4.6
+  '@babel/traverse@<7.23.2': 7.23.2
+  '@babel/core@<7.29.6': 7.29.6
+  'body-parser@<1.20.9': 1.20.9
+  'ws@>=8.0.0 <8.23.4': 8.23.4
+  flatted: 3.4.2
+  tar: 7.5.22
+  happy-dom: 21.0.4
+  'socket.io-parser@>=4.0.0 <4.2.7': 4.2.7
+  'engine.io@>=6.0.0 <6.6.13': 6.6.13
+  immutable: 4.3.9
+  lodash: 4.18.1
+  'minimatch@3': 3.1.4
+  'minimatch@>=9.0.0 <9.0.7': 9.0.7
+  'brace-expansion@1': 1.1.21
+  'brace-expansion@2': 2.1.7
+  'brace-expansion@5': 5.0.12
+  'uuid@>=8.0.0 <11.1.1': 11.1.1
+  '@sendgrid/mail': 8.1.6
+  'js-yaml@>=4.0.0 <4.3.2': 4.3.2
+  'js-yaml@3': 3.15.2
+  underscore: 1.13.8
+  'semver@>=7.0.0 <7.8.6': 7.8.6
+  'yaml@2': 2.8.3
+  'path-to-regexp@<0.1.13': 0.1.13
+  'qs@>=6.11.1 <6.16.2': 6.16.2
+  'jws@<=3.2.2': 3.2.3
+  'jws@4.0.0': 4.0.1
+  'tmp@>=0.2.0 <0.2.7': 0.2.7
+  'tmp@0.0.33': 0.2.7
+  'postcss@>=8.0.0 <8.5.26': 8.5.26
+  '@xmldom/xmldom': 0.8.15
+  'fast-uri@>=3.0.0 <3.1.9': 3.1.9
+  ip-address: 10.3.1
+  '@tootallnate/once@1': 2.0.1
+  '@tootallnate/once@2': 2.0.1
+  'shell-quote@>=1.0.0 <1.12.0': 1.12.0
+  'svgo@>=2.0.0 <2.8.4': 2.8.4
+  'query-string@7.1.3>decode-uri-component': 0.5.1
+
+shellEmulator: true
+
+minimumReleaseAge: 1440
+
+catalog:
+  '@aws-sdk/client-s3': 3.1164.0
+  '@azure/storage-blob': 12.34.0
+  '@ngneat/falso': 6.4.0
+  '@rollup/plugin-node-resolve': 15.0.2
+  '@rollup/plugin-virtual': 3.0.1
+  '@types/express': 4.17.17
+  '@types/fs-extra': 11.0.1
+  '@types/geojson': 7946.0.10
+  '@types/inquirer': 9.0.3
+  '@types/js-yaml': 4.0.5
+  '@types/json2csv': 5.0.3
+  '@types/lodash': 4.14.194
+  '@types/lodash-es': 4.17.7
+  '@types/marked': 4.0.8
+  '@types/node': 24.19.5
+  '@types/supertest': 2.0.12
+  '@types/wellknown': 0.5.4
+  '@types/ws': 8.18.1
+  '@vitejs/plugin-vue': 5.2.4
+  '@vitest/coverage-v8': 4.1.12
+  '@vue/test-utils': 2.4.11
+  axios: 1.20.0
+  chalk: 5.2.0
+  commander: 10.0.1
+  date-fns: 2.29.3
+  esbuild: 0.25.12
+  execa: 7.1.1
+  express: 4.22.3
+  fs-extra: 11.1.1
+  geojson: 0.5.0
+  graphql-ws: 5.16.0
+  inquirer: 9.1.5
+  ioredis: 5.3.2
+  joi: 17.13.9
+  js-yaml: 4.3.2
+  json-to-graphql-query: 2.2.5
+  json2csv: 5.0.7
+  knex: 3.3.0
+  lodash: 4.18.1
+  lodash-es: 4.18.1
+  marked: 4.3.0
+  micromustache: 8.0.3
+  mysql2: 3.24.6
+  nanoid: 5.1.16
+  openapi3-ts: 4.3.3
+  ora: 6.3.0
+  pg: 8.23.1
+  pino: 8.11.0
+  rollup: 4.60.1
+  supertest: 6.3.3
+  typescript: 6.0.3
+  uuid: 11.1.1
+  vite: 6.4.6
+  vitest: 4.1.12
+  vue: 3.5.43
+  vue-router: 4.6.4
+  wellknown: 0.5.0
+  ws: 8.23.4
+  zod: 4.6.7
+
+catalogs:
+  node22:
+    '@types/node': 22.19.17

@@ -41,7 +41,7 @@ export function getSnapshotDiff(current: Snapshot, after: Snapshot | PortableSna
 					);
 
 					const isAutoIncrementPrimaryKey =
-						!!currentField.schema?.is_primary_key && !!currentField.schema?.has_auto_increment;
+						!!currentField.schema?.is_primary_key && !!currentField.schema.has_auto_increment;
 
 					return {
 						collection: currentField.collection,
@@ -109,7 +109,7 @@ export function getSnapshotDiff(current: Snapshot, after: Snapshot | PortableSna
 	 */
 
 	const deletedCollections = diffedSnapshot.collections
-		.filter((collection) => isEntityDelete(collection.diff?.[0]))
+		.filter((collection) => isEntityDelete(collection.diff[0]))
 		.map(({ collection }) => collection);
 
 	diffedSnapshot.fields = diffedSnapshot.fields.filter(

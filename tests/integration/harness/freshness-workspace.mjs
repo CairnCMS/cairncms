@@ -1,10 +1,13 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { buildInputs, buildArtifacts } from './freshness.mjs';
 
 export async function seedBuildWorkspace(root) {
+	// The fixture runs pnpm in its own folder, where Corepack would otherwise pick its own default version.
+	const { packageManager } = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'));
+
 	const files = {
-		'package.json': JSON.stringify({ private: true, packageManager: 'pnpm@10.13.1' }),
+		'package.json': JSON.stringify({ private: true, packageManager }),
 		'pnpm-workspace.yaml': 'packages:\n  - api\n  - sdk\n  - packages/*\n',
 		'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
 		'tsconfig.json': '{}',

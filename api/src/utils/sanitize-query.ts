@@ -10,7 +10,7 @@ import { setOwn } from './set-own.js';
 
 export function sanitizeQuery(
 	rawQuery: Record<string, any>,
-	accountability?: Accountability | null,
+	accountability: Accountability | null | undefined,
 	options?: { applyDefaultLimit?: boolean }
 ): Query {
 	const query: Query = {};
@@ -68,7 +68,7 @@ export function sanitizeQuery(
 		query.export = rawQuery['export'] as 'json' | 'csv';
 	}
 
-	if (rawQuery['deep'] as Record<string, any>) {
+	if (rawQuery['deep']) {
 		if (!query.deep) query.deep = {};
 
 		query.deep = sanitizeDeep(rawQuery['deep'], accountability);
@@ -172,7 +172,7 @@ function sanitizeMeta(rawMeta: any) {
 	return [rawMeta];
 }
 
-function sanitizeDeep(deep: Record<string, any>, accountability?: Accountability | null) {
+function sanitizeDeep(deep: Record<string, any>, accountability: Accountability | null | undefined) {
 	const result: Record<string, any> = {};
 
 	if (typeof deep === 'string') {

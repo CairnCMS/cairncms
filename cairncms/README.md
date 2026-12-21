@@ -8,7 +8,7 @@
 npm install -g cairncms
 ```
 
-`pnpm` and `yarn` work too. Use Node.js 24.16.0 or later. Node.js 22, and Node.js 24 before 24.16.0, are deprecated in 1.8.0. See the [changelog](https://github.com/CairnCMS/cairncms/blob/main/CHANGELOG.md) for removal timing.
+`pnpm` and `yarn` work too. Use Node.js 24 (24.16.0 or later) or Node.js 26 (26.1.0 or later).
 
 ## Quick start
 
@@ -33,10 +33,8 @@ After `start`, the admin app is available at `http://localhost:8055`.
 
 ## Supported databases
 
-- SQLite 3
-- PostgreSQL (current release and 10.x LTS)
-- MySQL 8 and MySQL 5.7
-- MariaDB
+PostgreSQL, MySQL, MariaDB, and SQLite. See the
+[supported versions](https://cairncms.dev/docs/manage/configuration/#supported-versions).
 
 ## Documentation
 

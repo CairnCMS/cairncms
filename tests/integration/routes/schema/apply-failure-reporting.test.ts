@@ -57,7 +57,7 @@ function outcomeFor(operation: string, present: boolean): string {
 
 describeForVendors(
 	'Schema apply partial-persistence reporting',
-	['mysql', 'mysql5', 'maria'],
+	['mysql', 'maria'],
 	'Only MySQL and MariaDB commit data definition changes implicitly, so an earlier create persists when a later change fails at the database.',
 	() => {
 		describe('a plan that creates a collection and then adds a field the database rejects', () => {

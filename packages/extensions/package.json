@@ -5,7 +5,7 @@
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc --project tsconfig.prod.json",
-		"dev": "tsc --watch",
+		"dev": "tsc --watch --project tsconfig.prod.json",
 		"test": "vitest --watch=false"
 	},
 	"description": "Internal validation and source scanner for CairnCMS extensions",
@@ -44,11 +44,11 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"zod": "4.6.7"
+		"zod": "catalog:"
 	},
 	"devDependencies": {
-		"@types/node": "22.19.17",
-		"typescript": "5.0.4",
-		"vitest": "4.1.12"
+		"@types/node": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	}
 }

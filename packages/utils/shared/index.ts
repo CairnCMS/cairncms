@@ -33,6 +33,7 @@ export * from './parse-filter-function-path.js';
 export * from './parse-filter.js';
 export * from './parse-json.js';
 export * from './pluralize.js';
+export * from './safe-log-fragment.js';
 export * from './strip-functions.js';
 export * from './to-array.js';
 export * from './validate-payload.js';
