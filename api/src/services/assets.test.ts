@@ -1,6 +1,10 @@
 import { ForbiddenException, ServiceUnavailableException } from '@cairncms/exceptions';
 import type { Driver } from '@cairncms/storage';
-import { Readable } from 'node:stream';
+import { DriverLocal } from '@cairncms/storage-driver-local';
+import { link, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough, Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import type { Accountability, SchemaOverview } from '@cairncms/types';
 import type { Knex } from 'knex';
@@ -20,15 +24,23 @@ const storageRead = vi.fn<Driver['read']>();
 const storageStat = vi.fn<Driver['stat']>(async () => ({ size: 1024, modified: new Date('2026-05-13T00:00:00.000Z') }));
 const storageExists = vi.fn<Driver['exists']>(async () => true);
 const storageWrite = vi.fn<Driver['write']>(async () => undefined);
+const storageDelete = vi.fn<Driver['delete']>(async () => undefined);
+const storageMove = vi.fn<Driver['move']>(async () => undefined);
+
+// A test can serve every location from a real driver instead of the mocks.
+const locationOverride: { driver?: Driver } = {};
 
 vi.mock('../storage/index.js', () => ({
 	getStorage: vi.fn(async () => ({
-		location: () => ({
-			read: storageRead,
-			stat: storageStat,
-			exists: storageExists,
-			write: storageWrite,
-		}),
+		location: () =>
+			locationOverride.driver ?? {
+				read: storageRead,
+				stat: storageStat,
+				exists: storageExists,
+				write: storageWrite,
+				delete: storageDelete,
+				move: storageMove,
+			},
 	})),
 }));
 
@@ -46,7 +58,7 @@ vi.mock('../database/index.js', () => ({
 	default: vi.fn(),
 }));
 
-const { sharpInstance, sharpFactory, loggerErrorSpy } = vi.hoisted(() => {
+const { sharpInstance, sharpFactory, loggerErrorSpy, loggerWarnSpy } = vi.hoisted(() => {
 	const instance: any = {};
 	instance.timeout = vi.fn(() => instance);
 	instance.rotate = vi.fn(() => instance);
@@ -56,7 +68,7 @@ const { sharpInstance, sharpFactory, loggerErrorSpy } = vi.hoisted(() => {
 	instance.metadata = vi.fn();
 	instance.toBuffer = vi.fn(async () => Buffer.from('transformed'));
 	const factory: any = vi.fn(() => instance);
-	return { sharpInstance: instance, sharpFactory: factory, loggerErrorSpy: vi.fn() };
+	return { sharpInstance: instance, sharpFactory: factory, loggerErrorSpy: vi.fn(), loggerWarnSpy: vi.fn() };
 });
 
 vi.mock('sharp', () => ({ default: sharpFactory }));
@@ -64,7 +76,7 @@ vi.mock('sharp', () => ({ default: sharpFactory }));
 vi.mock('../logger.js', () => ({
 	default: {
 		error: loggerErrorSpy,
-		warn: vi.fn(),
+		warn: loggerWarnSpy,
 		info: vi.fn(),
 		debug: vi.fn(),
 		trace: vi.fn(),
@@ -605,13 +617,48 @@ describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46m
 		sharpInstance.blur.mockClear();
 		sharpInstance.metadata.mockReset().mockResolvedValue(sourceHeader(800, 600));
 		sharpInstance.toBuffer.mockReset().mockResolvedValue(Buffer.from('transformed'));
+		storageMove.mockReset().mockResolvedValue(undefined);
+		storageDelete.mockReset().mockResolvedValue(undefined);
 		loggerErrorSpy.mockReset();
+		loggerWarnSpy.mockReset();
 		primeKnex(tracker);
+
+		// The default file row is stored in "s3", so these tests write it once, whatever the environment sets.
+		configureDriver('s3', 's3');
 	});
 
 	afterEach(() => {
 		tracker.reset();
+
+		for (const [key, value] of configuredDrivers) {
+			if (value === undefined) delete env[key];
+			else env[key] = value;
+		}
+
+		configuredDrivers.clear();
 	});
+
+	const configuredDrivers = new Map<string, unknown>();
+
+	/** Sets a storage location's configured driver until the end of the test. */
+	function configureDriver(location: string, driver: string) {
+		const key = `STORAGE_${location.toUpperCase()}_DRIVER`;
+		if (!configuredDrivers.has(key)) configuredDrivers.set(key, env[key]);
+		env[key] = driver;
+	}
+
+	/** Serves the file from the given storage location. */
+	function storeIn(location: string) {
+		tracker.reset();
+		primeKnex(tracker, makeFileRow({ storage: location }));
+	}
+
+	/** Checks that a name is the file id, a UUID and the temporary suffix. */
+	function expectTemporaryName(name: string) {
+		const unique = name.slice(`${VALID_UUID}.`.length, -'.partial'.length);
+		expect(name).toBe(`${VALID_UUID}.${unique}.partial`);
+		expect(unique).toHaveLength(36);
+	}
 
 	it('does not open the source read stream when a transform method throws on apply', async () => {
 		sharpInstance.resize.mockImplementationOnce(() => {
@@ -848,6 +895,212 @@ describe('AssetsService.getAsset uncached-transform pipeline (GHSA-j8xj-7jff-46m
 			}
 
 			await expect(requestTransform(service)).resolves.toBeDefined();
+		});
+	});
+
+	describe('publishing a generated preview', () => {
+		it('writes a preview on local storage under a temporary name, then moves it into place', async () => {
+			configureDriver('local', 'local');
+			storeIn('local');
+			const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+			await requestTransform(service);
+
+			const temporary = storageWrite.mock.calls[0]![0];
+			expectTemporaryName(temporary);
+			expect(await buffer(storageWrite.mock.calls[0]![1])).toEqual(Buffer.from('transformed'));
+
+			const [moved, preview] = storageMove.mock.calls[0]!;
+			expect(moved).toBe(temporary);
+			expect(preview.startsWith(`${VALID_UUID}__`)).toBe(true);
+
+			const previewStat = storageStat.mock.calls.findIndex((call) => call[0] === preview);
+			expect(storageMove.mock.invocationCallOrder[0]!).toBeLessThan(storageStat.mock.invocationCallOrder[previewStat]!);
+			expect(storageRead).toHaveBeenLastCalledWith(preview);
+			expect(storageDelete).not.toHaveBeenCalled();
+		});
+
+		it('uses a different temporary name for each request', async () => {
+			configureDriver('local', 'local');
+			storeIn('local');
+			const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+			await requestTransform(service);
+			await requestTransform(service);
+
+			expect(storageWrite.mock.calls[0]![0]).not.toBe(storageWrite.mock.calls[1]![0]);
+		});
+
+		it('writes a preview on other storage once, under its own name', async () => {
+			configureDriver('s3', 's3');
+			storeIn('s3');
+			const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+			await requestTransform(service);
+
+			expect(storageWrite).toHaveBeenCalledTimes(1);
+			expect(storageWrite.mock.calls[0]![0].startsWith(`${VALID_UUID}__`)).toBe(true);
+			expect(storageMove).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['MeDia', 'local', 1],
+			['local', 's3', 0],
+		])(
+			'follows the configured driver, not the name, for a location named %s using %s',
+			async (location, driver, moves) => {
+				configureDriver(location, driver);
+				storeIn(location);
+				const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+				await requestTransform(service);
+
+				expect(storageMove).toHaveBeenCalledTimes(moves);
+			}
+		);
+	});
+
+	describe('a failed preview with a limit of one', () => {
+		let configuredLimit: unknown;
+
+		beforeEach(() => {
+			configuredLimit = env['ASSETS_TRANSFORM_MAX_CONCURRENT'];
+			env['ASSETS_TRANSFORM_MAX_CONCURRENT'] = 1;
+		});
+
+		afterEach(() => {
+			env['ASSETS_TRANSFORM_MAX_CONCURRENT'] = configuredLimit;
+		});
+
+		it.each([
+			['writing', (error: Error) => storageWrite.mockRejectedValueOnce(error)],
+			['moving', (error: Error) => storageMove.mockRejectedValueOnce(error)],
+		])(
+			'deletes only the temporary preview on local storage when %s fails, and admits the next transformation',
+			async (_step, fail) => {
+				configureDriver('local', 'local');
+				storeIn('local');
+				const failure = new Error('storage failed');
+				const cleanupFailure = new Error('delete failed');
+				fail(failure);
+				storageDelete.mockRejectedValueOnce(cleanupFailure);
+				const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+				await expect(requestTransform(service)).rejects.toBe(failure);
+
+				const temporary = storageWrite.mock.calls[0]![0];
+				expectTemporaryName(temporary);
+				expect(storageDelete.mock.calls).toEqual([[temporary]]);
+				expect(loggerWarnSpy).toHaveBeenCalledWith(cleanupFailure, expect.stringContaining(temporary));
+				expect(storageStat).not.toHaveBeenCalledWith(expect.stringContaining('__'));
+
+				await expect(requestTransform(service)).resolves.toBeDefined();
+				expect(storageDelete).toHaveBeenCalledTimes(1);
+			}
+		);
+
+		it('deletes nothing when a preview write to other storage fails, and admits the next transformation', async () => {
+			configureDriver('s3', 's3');
+			storeIn('s3');
+			const failure = new Error('write failed');
+			storageWrite.mockRejectedValueOnce(failure);
+			const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+
+			await expect(requestTransform(service)).rejects.toBe(failure);
+
+			expect(storageDelete).not.toHaveBeenCalled();
+			await expect(requestTransform(service)).resolves.toBeDefined();
+		});
+	});
+
+	describe('concurrent previews on real local storage', () => {
+		let root: string;
+		let driver: DriverLocal;
+		let configuredLimit: unknown;
+
+		beforeEach(async () => {
+			configuredLimit = env['ASSETS_TRANSFORM_MAX_CONCURRENT'];
+			env['ASSETS_TRANSFORM_MAX_CONCURRENT'] = 2;
+			root = await mkdtemp(join(tmpdir(), 'cairncms-assets-'));
+			driver = new DriverLocal({ root });
+			locationOverride.driver = driver;
+			await writeFile(join(root, FILE_DISK_NAME), 'source');
+			configureDriver('local', 'local');
+			storeIn('local');
+		});
+
+		afterEach(async () => {
+			env['ASSETS_TRANSFORM_MAX_CONCURRENT'] = configuredLimit;
+			delete locationOverride.driver;
+			await rm(root, { recursive: true, force: true });
+		});
+
+		it('keeps the complete preview readable while a second request fails to write the same one', async () => {
+			const first = deferred<Buffer>();
+			const second = deferred<Buffer>();
+			sharpInstance.toBuffer.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+			const complete = Buffer.alloc(237, 0x41);
+			const failure = new Error('disk failed');
+			const halfway = deferred<void>();
+			const release = deferred<void>();
+			const realWrite = driver.write.bind(driver);
+			let writes = 0;
+
+			vi.spyOn(driver, 'write').mockImplementation(async (filepath, content) => {
+				writes++;
+				if (writes === 1) return realWrite(filepath, content);
+
+				// The second write stores 32 bytes, holds until released, then fails.
+				const partial = new PassThrough();
+				const writing = realWrite(filepath, partial);
+				partial.write((await buffer(content)).subarray(0, 32));
+				await vi.waitFor(async () => expect((await stat(join(root, filepath))).size).toBe(32));
+				halfway.resolve();
+				await release.promise;
+				partial.destroy(failure);
+				return writing;
+			});
+
+			const service = new AssetsService({ knex: db, accountability: adminAccountability, schema });
+			const started: ReturnType<typeof requestTransform>[] = [];
+
+			try {
+				// A takes the first transformation, and B starts only after it, so both find the preview missing.
+				const requestA = requestTransform(service);
+				started.push(requestA);
+				await vi.waitFor(() => expect(sharpInstance.toBuffer).toHaveBeenCalledTimes(1));
+				const requestB = requestTransform(service);
+				started.push(requestB);
+				await vi.waitFor(() => expect(sharpInstance.toBuffer).toHaveBeenCalledTimes(2));
+
+				first.resolve(complete);
+				expect(await buffer((await requestA).stream)).toEqual(complete);
+
+				const preview = (await readdir(root)).find((name) => name.startsWith(`${VALID_UUID}__`))!;
+				await link(join(root, preview), join(root, 'backup'));
+
+				second.resolve(Buffer.alloc(237, 0x42));
+				await halfway.promise;
+
+				expect(await buffer((await requestTransform(service)).stream)).toEqual(complete);
+
+				release.resolve();
+				await expect(requestB).rejects.toBe(failure);
+
+				expect(await buffer((await requestTransform(service)).stream)).toEqual(complete);
+				expect(await readFile(join(root, 'backup'))).toEqual(complete);
+				expect((await readdir(root)).filter((name) => name.endsWith('.partial'))).toEqual([]);
+				expect(sharpInstance.toBuffer).toHaveBeenCalledTimes(2);
+			} finally {
+				first.resolve(complete);
+				second.resolve(Buffer.alloc(237, 0x42));
+				release.resolve();
+
+				for (const result of await Promise.allSettled(started)) {
+					if (result.status === 'fulfilled') result.value.stream.destroy();
+				}
+			}
 		});
 	});
 });
