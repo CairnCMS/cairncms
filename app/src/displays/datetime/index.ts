@@ -34,16 +34,23 @@ export default defineDisplay({
 		} else {
 			let format;
 
-			if (options?.format === 'long') {
+			// A field saved with the format select kept at its default has no
+			// explicit `format` key in display_options (the Vue component falls
+			// back to 'long' via a prop default, but this handler has no such
+			// default, so a missing format used to be passed straight to
+			// date-fns and throw a RangeError).
+			const resolvedFormat = options?.format ?? 'long';
+
+			if (resolvedFormat === 'long') {
 				format = `${i18n.global.t('date-fns_date')} ${i18n.global.t('date-fns_time')}`;
 				if (field?.type === 'date') format = String(i18n.global.t('date-fns_date'));
 				if (field?.type === 'time') format = String(i18n.global.t('date-fns_time'));
-			} else if (options?.format === 'short') {
+			} else if (resolvedFormat === 'short') {
 				format = `${i18n.global.t('date-fns_date_short')} ${i18n.global.t('date-fns_time_short')}`;
 				if (field?.type === 'date') format = String(i18n.global.t('date-fns_date_short'));
 				if (field?.type === 'time') format = String(i18n.global.t('date-fns_time_short'));
 			} else {
-				format = options?.format;
+				format = resolvedFormat;
 			}
 
 			return localizedFormat(value, format);
