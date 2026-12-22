@@ -244,6 +244,7 @@ fields_group: Grupno polje
 no_collections_found: Nije pronađena nijedna zbirka.
 new_data_alert: 'Sljedeće će se stvoriti unutar vašeg podatkovnog modela:'
 search_collection: Pretraži zbirku...
+search_field: Pretraga Polja...
 new_field: 'Novo polje'
 new_collection: 'Nova zbirka'
 add_m2o_to_collection: 'Dodaj M2O u "{collection}"'
@@ -263,6 +264,7 @@ o2m_relationship: One to Many odnos
 m2m_relationship: Many to Manu odnos
 m2a_relationship: Many to Any odnos
 invalid_item: Nevažeća stavka
+require_confirmation: Potrebna Potvrda
 modal: Modal
 next: Nastavi
 field_name: Naziv polja
@@ -535,6 +537,7 @@ select_an_item: Odaberi stavku...
 edit: Uredi
 enabled: Omogućeno
 disable_tfa: Onemogući 2FA
+tfa_setup: Postavi 2FA
 tfa_scan_code: Skenirajte kod u svojoj aplikaciji za autentifikaciju da biste dovršili postavljanje 2FA
 enter_otp_to_disable_tfa: Unesite OTP da biste onemogućili 2FA
 create_account: Kreiraj račun
@@ -621,6 +624,7 @@ one_filtered_item: '1 filtrirana stavka'
 delete_collection_are_you_sure: >-
   Jeste li sigurni da želite izbrisati zbirku "{collection}"? Ovo će izbrisati zbirku i sve stavke u njoj. Ova akcija je trajna.
 delete_folder_are_you_sure: Jeste li sigurni da želite izbrisati mapu "{folder}"? Ugniježđene mape i zbirke bit će premještene na najvišu razinu.
+delete_collection_peer_dependencies: Sljedeća polja također će biti izbrisana, budući da su povezana s trenutnom zbirkom.
 collections_shown: Prikazane zbirke
 visible_collections: Vidljive zbirke
 hidden_collections: Skrivene zbirke
@@ -744,6 +748,7 @@ label: Oznaka
 flows: Tokovi
 flow: Tok
 select_a_flow: Odaberite tok
+run_flow_on_current_collection: Pokreni Tok na Trenutnoj Zbirci
 run_flow_on_current_edited_confirm: Ova se stavka može ažurirati ovim tokom, jeste li sigurni da je želite izvršiti?
 run_flow_success: Tok "{flow}" je uspješno izvršen
 trigger: Okidač
@@ -788,6 +793,7 @@ panel_header: Zaglavlje ploče
 panel_name_placeholder: Imenujte ovu ploču...
 panel_note_placeholder: Neobavezni detalji o ovoj ploči...
 panel_delete_confirm: Jeste li sigurni da želite izbrisati ovu ploču? Ova se radnja ne može poništiti.
+list_panel_allow_edit: Dopusti Izravno Uređivanje
 dashboard_delete_confirm: Jeste li sigurni da želite izbrisati ovu nadzornu ploču? Ova se radnja ne može poništiti.
 edit_dashboard: Uredi nadzornu ploču
 delete_dashboard: Izbriši nadzornu ploču
@@ -950,6 +956,7 @@ page_help_settings_presets_item: >-
   **Unaprijed postavljene pojedinosti** — Obrazac za upravljanje oznakama i zadanim postavkama zbirke.
 page_help_settings_flows_collection: '**Pregledaj tokove** — Popisuje sve tokove unutar projekta.'
 page_help_settings_flows_item: '**Detalji toka** — Radni prostor za upravljanje jednom ili više operacija.'
+page_help_settings_translations_collection: '**Pregledaj Prilagođene Prijevode** — Prikazuje popis svih prilagođenih prijevoda u projektu.'
 page_help_users_collection: '**Korisnički imenik** — Prikazuje sve korisnike sustava unutar ovog projekta.'
 page_help_users_item: >-
   **Pojedinosti o korisniku** — Upravljajte podacima o svom računu ili pregledajte pojedinosti drugih korisnika.
@@ -1510,6 +1517,9 @@ interfaces:
     many-to-one: Many to One
     description: Odaberite jednu srodnu stavku
     display_template: Predložak prikaza
+  collection-item-dropdown:
+    collection-item-dropdown: Padajući Izbornik Stavki Zbirke
+    description: Odaberite stavku iz zbirke u JSON formatu
   input-rich-text-md:
     markdown: Markdown
     description: Unesite i pregledajte markdown
@@ -1830,10 +1840,14 @@ layouts:
     default_template: Korištenje zadane zbirke...
     no_compatible_fields: Nema kompatibilnih polja
   kanban:
+    group_field_placeholder: Polje grupiranja prema...
     crop: Obreži
     advanced: Napredno
     not_all_loaded: Moguće učitati samo prvih 1000 stavki.
 horizontal: Horizontalno
+show_x_only: Prikaži Samo X-Os
+show_y_only: Prikaži Samo Y-Os
+show_data_label: Prikaži Oznaku Podatka
 both: Oboje
 panels:
   metric:
@@ -1906,6 +1920,8 @@ triggers:
     collection_and_item: Stranice o zbirkama i stavkama
     collection_only: Samo stranica zbirke
     item_only: Samo stranica stavki
+    collection_page: Stranica Zbirke
+a_flow_uuid: Odaberite Tok za pokretanje...
 any_string_or_json: Bilo koji string ili JSON...
 item_payload_placeholder: Ovo je JSON koji se koristi za ažuriranje vrijednosti polja stavke...
 operation_variables_note: Podacima o toku možete pristupiti pomoću varijabli kao što su **{'{'}{'{'}$last{'}'}{'}'}**, **{'{'}{'{'}$trigger {'}'}{'}'}** i **{'{'}{'{'}$accountability{'}'}{'}'}**, ili referencirajte prethodne operacije koristeći **{'{ '}{'{'}operation_key{'}'}{'}'}**.'
