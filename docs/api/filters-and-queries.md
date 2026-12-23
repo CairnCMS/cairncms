@@ -195,7 +195,7 @@ Several query options derive information from field values rather than returning
 
 - **Filter** — an operand the caller cannot read is rejected with `403 FORBIDDEN`.
 - **Search** — search runs only across fields the caller can read. Other string fields are excluded from the substring match.
-- **Sort** — an explicit sort by an unread field is rejected with `403`. If the schema's configured `sort_field` is unread by the caller and no explicit sort is supplied, the request falls back to primary-key order rather than refusing the listing.
+- **Sort** — an explicit sort by an unread field is rejected with `403`. If the schema's configured `sort_field` is unread by the caller and no explicit sort is supplied, the request falls back to primary-key order rather than refusing the listing. A sort by an aggregate result needs the same permission as the aggregate.
 - **`groupBy`** — an operand the caller cannot read is rejected with `403`.
 - **Aggregates** — every aggregate operand requires field-read permission, except `*` (used by `countAll` and `count('*')`). On an unread field, all aggregates with a specific field operand are rejected with `403`. On concealed fields specifically, value-derived aggregates (`min`, `max`, `sum`, `sumDistinct`, `avg`, `avgDistinct`) are rejected with `400 INVALID_QUERY` even when the caller has read permission on the field; count-style aggregates (`count`, `countDistinct`) on a permitted concealed field are not blocked by the conceal rule because they return an integer count and do not leak the value.
 - **Aliases** — an alias must resolve to a field the caller can read; aliases do not bypass field permissions.
@@ -285,6 +285,14 @@ GET /items/articles?aggregate[count]=*&groupBy=category
 ```
 
 The response is one row per group, each carrying the group keys and the aggregate values.
+
+To sort the groups by an aggregate result, give `sort` the function and the field joined with a dot, or `count` for `aggregate[count]=*`. The aggregate must be one the same request asks for. This returns the five regions with the largest totals:
+
+```http
+GET /items/orders?aggregate[sum]=amount&groupBy=region&sort=-sum.amount&limit=5
+```
+
+A sort name that is already a field or relation of the collection keeps sorting by it. When a field is named `count`, sort by the row count with `count.*`.
 
 `filter` and `search` apply before the aggregation runs, so an aggregate over a filtered set returns the count of matching rows.
 
@@ -389,6 +397,17 @@ query {
     count {
       id
     }
+  }
+}
+```
+
+`sort` takes the same aggregate results as REST. For the row count, select `countAll` and sort by it:
+
+```graphql
+query {
+  orders_aggregated(groupBy: ["region"], sort: ["-countAll"], limit: 5) {
+    group
+    countAll
   }
 }
 ```
