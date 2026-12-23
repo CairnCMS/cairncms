@@ -3,6 +3,7 @@ import type { Accountability, Aggregate, Permission, Query, SchemaOverview } fro
 import knex from 'knex';
 import { describe, expect, it } from 'vitest';
 import applyQuery, { applyFilter, applySearch, applySort, validateGroupOperands } from './apply-query.js';
+import getASTFromQuery from './get-ast-from-query.js';
 
 const PUBLIC_ROLE_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -345,7 +346,7 @@ describe('applySort — unknown column validation', () => {
 	function callApplySort(sort: string[]) {
 		const dbQuery = makeBuilder();
 		const knexInstance = knex.default({ client: 'sqlite3', useNullAsDefault: true });
-		return applySort(knexInstance, makeSchema(), dbQuery, sort, 'notes', {});
+		return applySort(knexInstance, makeSchema(), dbQuery, { sort }, 'notes', {});
 	}
 
 	describe('bug-exposing — unknown sort fields raise InvalidQueryException', () => {
@@ -627,7 +628,7 @@ describe('applySort — nested relational sort validation', () => {
 	function callApplySort(sort: string[]) {
 		const dbQuery = makeBuilder();
 		const knexInstance = knex.default({ client: 'sqlite3', useNullAsDefault: true });
-		return applySort(knexInstance, makeRelationalSchema(), dbQuery, sort, 'notes', {});
+		return applySort(knexInstance, makeRelationalSchema(), dbQuery, { sort }, 'notes', {});
 	}
 
 	describe('bug-exposing — unknown nested sort targets raise InvalidQueryException', () => {
@@ -822,7 +823,7 @@ describe('applySort — concealed operand rejection', () => {
 	function callApplySort(sort: string[]) {
 		const dbQuery = makeBuilder();
 		const knexInstance = knex.default({ client: 'sqlite3', useNullAsDefault: true });
-		return applySort(knexInstance, makeSchema(), dbQuery, sort, 'notes', {});
+		return applySort(knexInstance, makeSchema(), dbQuery, { sort }, 'notes', {});
 	}
 
 	describe('bug-exposing — concealed sort operand raises InvalidQueryException', () => {
@@ -862,7 +863,7 @@ describe('applySort — concealed operand rejection', () => {
 			const dbQuery = knex.default({ client: 'sqlite3', useNullAsDefault: true }).from('notes').select('*');
 
 			const knexInstance = knex.default({ client: 'sqlite3', useNullAsDefault: true });
-			return applySort(knexInstance, makeRelationalSchema(), dbQuery, sort, 'notes', {});
+			return applySort(knexInstance, makeRelationalSchema(), dbQuery, { sort }, 'notes', {});
 		}
 
 		it('throws InvalidQueryException for sort on a concealed field on the related collection', () => {
@@ -906,6 +907,114 @@ describe('validateGroupOperands — concealed operand rejection', () => {
 		it('does not throw on empty group array', () => {
 			expect(() => validateGroupOperands(makeSchema(), 'notes', [])).not.toThrow();
 		});
+	});
+});
+
+describe('applySort by aggregate results', () => {
+	function makeOrdersSchema(extraFields: string[] = [], relationFields: string[] = []): SchemaOverview {
+		const fields: Record<string, any> = {
+			id: makeField('id', 'integer'),
+			region: makeField('region'),
+			amount: makeField('amount', 'integer'),
+			pin: makeField('pin', 'integer', ['conceal']),
+		};
+
+		for (const name of [...extraFields, ...relationFields]) fields[name] = makeField(name);
+
+		return {
+			collections: {
+				orders: {
+					collection: 'orders',
+					primary: 'id',
+					singleton: false,
+					sortField: null,
+					note: null,
+					accountability: null,
+					fields,
+				},
+				people: {
+					collection: 'people',
+					primary: 'id',
+					singleton: false,
+					sortField: null,
+					note: null,
+					accountability: null,
+					fields: { id: makeField('id', 'integer'), amount: makeField('amount', 'integer') },
+				},
+			},
+			relations: relationFields.map((name) => ({
+				collection: 'orders',
+				field: name,
+				related_collection: 'people',
+				schema: null,
+				meta: null,
+			})),
+		} as unknown as SchemaOverview;
+	}
+
+	function compile(query: Query, schema = makeOrdersSchema()) {
+		const knexInstance = knex.default({ client: 'sqlite3', useNullAsDefault: true });
+		const dbQuery = knexInstance.from('orders');
+
+		applyQuery(knexInstance, 'orders', dbQuery, query, schema, { accountability: null });
+
+		return dbQuery.toSQL().sql;
+	}
+
+	function orderBy(query: Query, schema = makeOrdersSchema()) {
+		return compile(query, schema).split(' order by ')[1];
+	}
+
+	it.each([
+		[['-count.id'], { count: ['id'] }, '`count->id` desc'],
+		[['sum.amount'], { sum: ['amount'] }, '`sum->amount` asc'],
+		[['-count'], { count: ['*'] }, '`count` desc'],
+		[['count.*'], { count: ['*'] }, '`count` asc'],
+		[['-countAll'], { countAll: ['*'] }, '`countAll` desc'],
+		[['-count.id', 'region'], { count: ['id'] }, '`count->id` desc, `orders`.`region` asc'],
+	])('orders %j by the result column', (sort, aggregate, expected) => {
+		expect(orderBy({ sort, aggregate: aggregate as Aggregate, group: ['region'] })).toBe(expected);
+	});
+
+	it('keeps the default sort of a grouped read on a field named after an operation', async () => {
+		const schema = makeOrdersSchema(['sum']);
+		const ast = await getASTFromQuery('orders', { aggregate: { sum: ['amount'] }, group: ['sum'] }, schema);
+
+		expect(ast.query.sort).toEqual(['sum']);
+		expect(orderBy(ast.query, schema)).toBe('`orders`.`sum` asc');
+	});
+
+	it('keeps a single name that is a field on that field', () => {
+		const schema = makeOrdersSchema(['count']);
+
+		expect(orderBy({ sort: ['count'], aggregate: { count: ['*'] }, group: ['count'] }, schema)).toBe(
+			'`orders`.`count` asc'
+		);
+	});
+
+	it('keeps a path through a relation on the related field', () => {
+		const schema = makeOrdersSchema([], ['sum']);
+		const sql = compile({ sort: ['sum.amount'], aggregate: { sum: ['amount'] }, group: ['id'] }, schema);
+		const alias = sql.match(/left join `people` as `(\w+)` on `orders`\.`sum` = `\1`\.`id`/)?.[1];
+
+		expect(alias).toBeDefined();
+		expect(sql.split(' order by ')[1]).toBe(`\`${alias}\`.\`amount\` asc`);
+	});
+
+	it.each([
+		[['sum.price'], { sum: ['amount'] }],
+		[['median.amount'], { median: ['amount'] }],
+		[['countAll.id'], { countAll: ['id'] }],
+	])('rejects %j when the query builds no such column', (sort, aggregate) => {
+		expect(() => orderBy({ sort, aggregate: aggregate as Aggregate, group: ['region'] })).toThrow(
+			InvalidQueryException
+		);
+	});
+
+	it('rejects a sort by a value-derived aggregate of a concealed field', () => {
+		expect(() => orderBy({ sort: ['-max.pin'], aggregate: { max: ['pin'] }, group: ['region'] })).toThrow(
+			/concealed field "pin"/
+		);
 	});
 });
 

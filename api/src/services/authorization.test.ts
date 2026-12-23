@@ -1,5 +1,5 @@
 import { FailedValidationException, ForbiddenException } from '@cairncms/exceptions';
-import type { Accountability, Filter, SchemaOverview } from '@cairncms/types';
+import type { Accountability, Aggregate, Filter, Query, SchemaOverview } from '@cairncms/types';
 import type { Knex } from 'knex';
 import knex from 'knex';
 import { createTracker, MockClient } from 'knex-mock-client';
@@ -492,6 +492,139 @@ describe('AuthorizationService.processAST — sort operand requires field-read a
 			);
 
 			await expect(service.processAST(ast)).rejects.toBeInstanceOf(ForbiddenException);
+		});
+	});
+});
+
+describe('AuthorizationService.processAST sorts by aggregate results', () => {
+	let db: MockedFunction<Knex>;
+
+	function makeField(name: string): any {
+		return { field: name, type: 'integer', special: [], alias: false, nullable: true, generated: false };
+	}
+
+	function makeSchema(relationFields: string[] = []): SchemaOverview {
+		const orderFields = ['id', 'region', 'amount', 'cost', ...relationFields];
+
+		return {
+			collections: {
+				orders: {
+					collection: 'orders',
+					primary: 'id',
+					singleton: false,
+					sortField: null,
+					note: null,
+					accountability: null,
+					fields: Object.fromEntries(orderFields.map((name) => [name, makeField(name)])),
+				},
+				people: {
+					collection: 'people',
+					primary: 'id',
+					singleton: false,
+					sortField: null,
+					note: null,
+					accountability: null,
+					fields: { id: makeField('id'), amount: makeField('amount') },
+				},
+			},
+			relations: relationFields.map((name) => ({
+				collection: 'orders',
+				field: name,
+				related_collection: 'people',
+				schema: null,
+				meta: null,
+			})),
+		} as unknown as SchemaOverview;
+	}
+
+	function permission(collection: string, fields: string[]) {
+		return {
+			id: 1,
+			role: 'role-uuid',
+			collection,
+			action: 'read' as const,
+			permissions: {},
+			validation: null,
+			presets: null,
+			fields,
+		};
+	}
+
+	async function process(query: Query, permissions: ReturnType<typeof permission>[], schema = makeSchema()) {
+		const accountability: Accountability = {
+			user: 'user-uuid',
+			role: 'role-uuid',
+			admin: false,
+			app: true,
+			permissions,
+		};
+
+		const service = new AuthorizationService({ knex: db, schema, accountability });
+		const { default: getASTFromQuery } = await import('../utils/get-ast-from-query.js');
+		const ast = await getASTFromQuery('orders', query, schema, { accountability });
+
+		return service.processAST(ast);
+	}
+
+	const readsRegionAndAmount = [permission('orders', ['region', 'amount'])];
+
+	beforeAll(() => {
+		db = vi.mocked(knex.default({ client: MockClient }));
+		createTracker(db);
+	});
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('accepts a sort by an aggregate of a readable field', async () => {
+		await expect(
+			process({ aggregate: { sum: ['amount'] }, group: ['region'], sort: ['-sum.amount'] }, readsRegionAndAmount)
+		).resolves.toBeDefined();
+	});
+
+	it.each([
+		[{ count: ['*'] }, '-count'],
+		[{ count: ['*'] }, 'count.*'],
+		[{ countAll: ['*'] }, '-countAll'],
+	])('accepts a row count sort without any field (%j, %s)', async (aggregate, sort) => {
+		await expect(
+			process({ aggregate: aggregate as Aggregate, group: ['region'], sort: [sort] }, readsRegionAndAmount)
+		).resolves.toBeDefined();
+	});
+
+	it('rejects a sort by an aggregate of an unread field', async () => {
+		await expect(
+			process({ aggregate: { sum: ['cost'] }, group: ['region'], sort: ['-sum.cost'] }, readsRegionAndAmount)
+		).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
+	it('keeps rejecting a sort by an aggregate the query does not request', async () => {
+		await expect(
+			process({ aggregate: { count: ['*'] }, group: ['region'], sort: ['-sum.amount'] }, readsRegionAndAmount)
+		).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
+	describe('with a relation named after an operation', () => {
+		const schema = makeSchema(['sum']);
+		const query = { aggregate: { sum: ['amount'] }, group: ['id'], sort: ['sum.amount'] };
+
+		it('accepts the relational sort when the relation and the related field are readable', async () => {
+			await expect(
+				process(query, [permission('orders', ['id', 'amount', 'sum']), permission('people', ['id', 'amount'])], schema)
+			).resolves.toBeDefined();
+		});
+
+		it('requires the relation as before', async () => {
+			await expect(
+				process(query, [permission('orders', ['id', 'amount']), permission('people', ['id', 'amount'])], schema)
+			).rejects.toBeInstanceOf(ForbiddenException);
+		});
+
+		it('requires the related field as before', async () => {
+			await expect(
+				process(query, [permission('orders', ['id', 'amount', 'sum']), permission('people', ['id'])], schema)
+			).rejects.toBeInstanceOf(ForbiddenException);
 		});
 	});
 });

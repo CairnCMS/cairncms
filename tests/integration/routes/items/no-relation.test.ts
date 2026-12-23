@@ -26,6 +26,12 @@ function createArtist(pkType: common.PrimaryKeyType): Artist {
 	return item;
 }
 
+function createCompanyArtists(pkType: common.PrimaryKeyType, name: string, companies: Record<string, number>) {
+	return Object.entries(companies).flatMap(([company, count]) =>
+		Array.from({ length: count }, () => ({ ...createArtist(pkType), name, company }))
+	);
+}
+
 describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 	const localCollectionArtists = `${collectionArtists}_${pkType}`;
 
@@ -784,6 +790,224 @@ describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 
 					expect(gqlResponse.statusCode).toBe(200);
 					expect(gqlResponse.body.data[queryKey][0].count.id).toEqual(count);
+				});
+			});
+
+			describe('sorts grouped items by an aggregate', () => {
+				it('REST and GraphQL', async ({ api }) => {
+					// Setup
+					const artistName = 'aggregate-sort-group';
+					const artists = createCompanyArtists(pkType, artistName, { a: 11, b: 15, c: 24 });
+
+					await CreateItem(api, { collection: localCollectionArtists, item: artists });
+
+					// Action
+					const response = await request(api.url)
+						.get(`/items/${localCollectionArtists}`)
+						.query({
+							aggregate: { count: 'id' },
+							groupBy: ['company'],
+							filter: { name: { _eq: artistName } },
+							sort: '-count.id',
+						})
+						.set('Authorization', `Bearer ${common.USER.ADMIN.TOKEN}`);
+
+					const queryKey = `${localCollectionArtists}_aggregated`;
+
+					const gqlResponse = await requestGraphQL(api.url, false, common.USER.ADMIN.TOKEN, {
+						query: {
+							[queryKey]: {
+								__args: {
+									filter: { name: { _eq: artistName } },
+									sort: '-count.id',
+									groupBy: ['company'],
+								},
+								count: { id: true },
+								group: true,
+							},
+						},
+					});
+
+					// Assert
+					const expected = [
+						['c', 24],
+						['b', 15],
+						['a', 11],
+					];
+
+					expect(response.statusCode).toBe(200);
+					expect(response.body.data.map((row: any) => [row.company, Number(row.count.id)])).toEqual(expected);
+
+					expect(gqlResponse.statusCode).toBe(200);
+
+					expect(gqlResponse.body.data[queryKey].map((row: any) => [row.group.company, row.count.id])).toEqual(
+						expected
+					);
+				});
+			});
+
+			describe('sorts grouped items by the row count', () => {
+				it('REST and GraphQL', async ({ api }) => {
+					// Setup
+					const artistName = 'aggregate-sort-row-count';
+					const artists = createCompanyArtists(pkType, artistName, { a: 2, b: 4, c: 3 });
+
+					await CreateItem(api, { collection: localCollectionArtists, item: artists });
+
+					// Action
+					const query = { groupBy: ['company'], filter: { name: { _eq: artistName } } };
+
+					const countResponse = await request(api.url)
+						.get(`/items/${localCollectionArtists}`)
+						.query({ ...query, aggregate: { count: '*' }, sort: '-count' })
+						.set('Authorization', `Bearer ${common.USER.ADMIN.TOKEN}`);
+
+					const countAllResponse = await request(api.url)
+						.get(`/items/${localCollectionArtists}`)
+						.query({ ...query, aggregate: { countAll: '*' }, sort: '-countAll' })
+						.set('Authorization', `Bearer ${common.USER.ADMIN.TOKEN}`);
+
+					const queryKey = `${localCollectionArtists}_aggregated`;
+
+					const gqlResponse = await requestGraphQL(api.url, false, common.USER.ADMIN.TOKEN, {
+						query: {
+							[queryKey]: {
+								__args: {
+									filter: { name: { _eq: artistName } },
+									sort: ['-countAll'],
+									groupBy: ['company'],
+								},
+								countAll: true,
+								group: true,
+							},
+						},
+					});
+
+					// Assert
+					const expected = [
+						['b', 4],
+						['c', 3],
+						['a', 2],
+					];
+
+					expect(countResponse.statusCode).toBe(200);
+					expect(countResponse.body.data.map((row: any) => [row.company, Number(row.count)])).toEqual(expected);
+
+					expect(countAllResponse.statusCode).toBe(200);
+					expect(countAllResponse.body.data.map((row: any) => row.company)).toEqual(['b', 'c', 'a']);
+
+					expect(gqlResponse.statusCode).toBe(200);
+
+					expect(gqlResponse.body.data[queryKey].map((row: any) => [row.group.company, row.countAll])).toEqual(
+						expected
+					);
+				});
+			});
+
+			describe('returns the largest groups when there are more groups than the limit', () => {
+				it('REST and GraphQL', async ({ api }) => {
+					// Setup
+					const artistName = 'aggregate-sort-limit';
+					const artists = createCompanyArtists(pkType, artistName, { a: 2, b: 5, c: 3, d: 4 });
+
+					await CreateItem(api, { collection: localCollectionArtists, item: artists });
+
+					// Action
+					const response = await request(api.url)
+						.get(`/items/${localCollectionArtists}`)
+						.query({
+							aggregate: { count: 'id' },
+							groupBy: ['company'],
+							filter: { name: { _eq: artistName } },
+							sort: '-count.id',
+							limit: 2,
+						})
+						.set('Authorization', `Bearer ${common.USER.ADMIN.TOKEN}`);
+
+					const queryKey = `${localCollectionArtists}_aggregated`;
+
+					const gqlResponse = await requestGraphQL(api.url, false, common.USER.ADMIN.TOKEN, {
+						query: {
+							[queryKey]: {
+								__args: {
+									filter: { name: { _eq: artistName } },
+									sort: ['-count.id'],
+									groupBy: ['company'],
+									limit: 2,
+								},
+								count: { id: true },
+								group: true,
+							},
+						},
+					});
+
+					// Assert
+					const expected = [
+						['b', 5],
+						['d', 4],
+					];
+
+					expect(response.statusCode).toBe(200);
+					expect(response.body.data.map((row: any) => [row.company, Number(row.count.id)])).toEqual(expected);
+
+					expect(gqlResponse.statusCode).toBe(200);
+
+					expect(gqlResponse.body.data[queryKey].map((row: any) => [row.group.company, row.count.id])).toEqual(
+						expected
+					);
+				});
+			});
+
+			describe('breaks ties between aggregate results with a second sort key', () => {
+				it('REST and GraphQL', async ({ api }) => {
+					// Setup
+					const artistName = 'aggregate-sort-tie';
+					const artists = createCompanyArtists(pkType, artistName, { x: 3, y: 3, z: 1 });
+
+					await CreateItem(api, { collection: localCollectionArtists, item: artists });
+
+					// Action
+					const response = await request(api.url)
+						.get(`/items/${localCollectionArtists}`)
+						.query({
+							aggregate: { count: 'id' },
+							groupBy: ['company'],
+							filter: { name: { _eq: artistName } },
+							sort: '-count.id,-company',
+						})
+						.set('Authorization', `Bearer ${common.USER.ADMIN.TOKEN}`);
+
+					const queryKey = `${localCollectionArtists}_aggregated`;
+
+					const gqlResponse = await requestGraphQL(api.url, false, common.USER.ADMIN.TOKEN, {
+						query: {
+							[queryKey]: {
+								__args: {
+									filter: { name: { _eq: artistName } },
+									sort: ['-count.id', '-company'],
+									groupBy: ['company'],
+								},
+								count: { id: true },
+								group: true,
+							},
+						},
+					});
+
+					// Assert
+					const expected = [
+						['y', 3],
+						['x', 3],
+						['z', 1],
+					];
+
+					expect(response.statusCode).toBe(200);
+					expect(response.body.data.map((row: any) => [row.company, Number(row.count.id)])).toEqual(expected);
+
+					expect(gqlResponse.statusCode).toBe(200);
+
+					expect(gqlResponse.body.data[queryKey].map((row: any) => [row.group.company, row.count.id])).toEqual(
+						expected
+					);
 				});
 			});
 		});
