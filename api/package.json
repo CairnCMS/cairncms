@@ -146,7 +146,7 @@
 		"rate-limiter-flexible": "2.4.1",
 		"rollup": "catalog:",
 		"samlify": "2.13.0",
-		"sanitize-html": "2.18.1",
+		"sanitize-html": "2.18.2",
 		"sharp": "0.35.5",
 		"snappy": "7.2.2",
 		"stream-json": "3.8.0",
