@@ -2214,6 +2214,7 @@ fonts:
   small: Small
   large: Large
   auto: Auto
+text_wrap: Text Wrap
 center: Center
 justify: Justify
 text_align: Text Align
@@ -2222,4 +2223,5 @@ font_style: Font Style
 font_size: Font Size
 minimum_fraction_digits: Minimum Decimals
 maximum_fraction_digits: Maximum Decimals
+show_percentage: Show Percentage
 percent: Percent

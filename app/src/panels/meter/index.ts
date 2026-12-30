@@ -27,7 +27,7 @@ export default definePanel({
 
 		if (options && options.collection && options.field) {
 			const field = fieldsStore.getField(options.collection, options.field);
-			fieldIsANumber = ['integer', 'bigInteger', 'float', 'decimal'].includes(field.type);
+			if (field) fieldIsANumber = ['integer', 'bigInteger', 'float', 'decimal'].includes(field.type);
 		}
 
 		return [
@@ -205,6 +205,17 @@ export default definePanel({
 				name: '$t:rounded_stroke',
 				schema: {
 					default_value: false,
+				},
+				meta: {
+					interface: 'boolean',
+					width: 'half',
+				},
+			},
+			{
+				field: 'showPercentage',
+				name: '$t:show_percentage',
+				schema: {
+					default_value: true,
 				},
 				meta: {
 					interface: 'boolean',

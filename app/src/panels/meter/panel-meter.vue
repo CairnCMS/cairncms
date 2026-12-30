@@ -43,9 +43,10 @@ interface Props {
 	decimals?: number;
 	strokeWidth?: number;
 	roundedStroke?: boolean;
+	showPercentage?: boolean;
 	color?: string;
 	max?: number;
-	conditionalFill?: { operator: BaseConditionalFillOperators; color: string; value: number }[];
+	conditionalFill?: { operator: BaseConditionalFillOperators; color: string; value: number | string | null }[] | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -53,6 +54,7 @@ const props = withDefaults(defineProps<Props>(), {
 	data: () => [],
 	strokeWidth: 20,
 	roundedStroke: false,
+	showPercentage: true,
 	color: 'var(--primary)',
 	max: 100,
 	conditionalFill: () => [],
@@ -69,28 +71,23 @@ const percent = computed(() => {
 
 const displayValue = computed(() => {
 	const percentDecimal = Number((unref(percent) * 100).toFixed(1));
-	return n(percentDecimal) + '%';
+	return props.showPercentage ? n(percentDecimal) + '%' : '';
 });
 
 const radius = computed(() => {
-	// 40 is 20*2 padding, 4 is 2*2 border
-	const widthPx = props.width * 20 - 40 - 4;
-	let heightPx = props.height * 20 - 40 - 4;
+	// 24 is 12*2 padding, 4 is 2*2 border
+	const widthPx = props.width * 20 - 24 - 4;
+	let heightPx = props.height * 20 - 24 - 4;
 
 	// Adjust for header if enabled, v-workspace-tile header has a fixed height of 42px
 	if (props.showHeader) heightPx = heightPx - 42;
 
-	const strokeOffset = props.strokeWidth / 2;
+	const stroke = props.strokeWidth;
 
-	if (widthPx >= heightPx) {
-		if (props.size === 'half') {
-			return heightPx * 0.75 - strokeOffset;
-		}
+	// The SVG is the diameter plus the stroke wide, and for a half circle the radius plus the stroke tall
+	if (props.size === 'half') return Math.max(0, Math.min((widthPx - stroke) / 2, heightPx - stroke));
 
-		return heightPx / 2 - strokeOffset;
-	}
-
-	return widthPx / 2 - strokeOffset;
+	return Math.max(0, (Math.min(widthPx, heightPx) - stroke) / 2);
 });
 
 const svgSize = computed(() => {
@@ -141,7 +138,7 @@ const halfSizeOutputOffset = computed(() => unref(radius) / 4 + props.strokeWidt
 	width: 100%;
 	height: 100%;
 	position: relative;
-	padding: 1.25rem;
+	padding: 0.75rem;
 	display: grid;
 	align-items: center;
 	justify-items: center;
