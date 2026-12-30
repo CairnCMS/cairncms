@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { isFlowSecretReference } from './flow-secrets.js';
 import {
 	CORE_OPERATION_VERSION,
 	CORE_OPERATIONS,
@@ -63,8 +64,28 @@ function conforms(value: unknown, shape: OperationValue): boolean {
 			return Object.entries(shape.properties ?? {}).every(([name, property]) =>
 				conforms((value as Record<string, unknown>)[name], property)
 			);
+		case 'flowSecret':
+			return isFlowSecretReference(value);
 		default:
 			throw new Error(`no input accepts ${shape.kind}`);
+	}
+}
+
+function flowSecretPaths(shape: OperationValue | undefined, path: string): string[] {
+	switch (shape?.kind) {
+		case 'flowSecret':
+			return [path];
+		case 'oneOf':
+			return shape.options.flatMap((option) => flowSecretPaths(option, path));
+		case 'list':
+		case 'oneOrList':
+			return flowSecretPaths(shape.items, `${path}[]`);
+		case 'object':
+			return Object.entries(shape.properties ?? {}).flatMap(([name, property]) =>
+				flowSecretPaths(property, `${path}.${name}`)
+			);
+		default:
+			return [];
 	}
 }
 
@@ -187,6 +208,35 @@ describe('core operation metadata', () => {
 
 	test('accepts a notification target item as one value, not a list', () => {
 		expect(conforms(['1', '2'], input('notification', 'item').accepts!)).toBe(false);
+	});
+
+	test('accepts text or a flow secret as the Request URL and each header value, but not as a header name', () => {
+		const url = input('request', 'url').accepts!;
+		const headers = input('request', 'headers').accepts!;
+
+		expect(conforms('https://api.example.com/orders', url)).toBe(true);
+		expect(conforms({ $flowSecret: 'PAYMENTS_URL' }, url)).toBe(true);
+		expect(conforms([{ header: 'Authorization', value: { $flowSecret: 'PAYMENTS_AUTH' } }], headers)).toBe(true);
+		expect(conforms([{ header: { $flowSecret: 'PAYMENTS_AUTH' }, value: 'Bearer' }], headers)).toBe(false);
+	});
+
+	test.each([
+		{ $flowSecret: 'payments_url' },
+		{ $flowSecret: 'PAYMENTS URL' },
+		{ $flowSecret: '' },
+		{ $flowSecret: 'PAYMENTS_URL', other: 1 },
+	])('refuses the malformed flow secret reference %j as the Request URL', (reference) => {
+		expect(conforms(reference, input('request', 'url').accepts!)).toBe(false);
+	});
+
+	test('accepts a flow secret only in the Request URL and header values', () => {
+		const paths = CORE_OPERATIONS.flatMap((candidate) =>
+			candidate.inputs === 'undeclared'
+				? []
+				: candidate.inputs.flatMap(({ field, accepts }) => flowSecretPaths(accepts, `${candidate.id}.${field}`))
+		);
+
+		expect(paths.sort()).toEqual(['request.headers[].value', 'request.url']);
 	});
 
 	test('accepts Request headers as a list of header and value pairs, and not as a plain object', () => {
