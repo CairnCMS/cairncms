@@ -2,6 +2,10 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
+import metricListPanel from '@/panels/metric-list';
+import metricPanel from '@/panels/metric';
+import { useCollectionsStore } from '@/stores/collections';
+import { useFieldsStore } from '@/stores/fields';
 import { useInsightsStore, type CreatePanel } from './insights';
 
 const apiPost = vi.fn<(path: string, body?: unknown) => Promise<unknown>>(() =>
@@ -911,5 +915,43 @@ describe('insights store panel data', () => {
 
 		expect(store.data['p1']).toEqual({});
 		expect(store.errors['p1']).toBeUndefined();
+	});
+
+	it('sends only the working panel when built-in panels are incomplete or conflicting', async () => {
+		useCollectionsStore().collections = [{ collection: 'orders', meta: { singleton: false } }] as any;
+
+		useFieldsStore().fields = ['id', 'region', 'amount', 'group'].map((field) => ({
+			collection: 'orders',
+			field,
+			type: field === 'amount' ? 'integer' : 'string',
+		})) as any;
+
+		const starOnly = {
+			id: 'star-only',
+			query: () => ({ collection: 'orders', query: { aggregate: { countDistinct: ['*'] } } }),
+		};
+
+		extensionPanels.push(metricPanel, metricListPanel, starOnly);
+
+		const store = await storeWith(
+			persisted('incomplete', 'metric', { collection: 'orders', function: 'countDistinct' }),
+			persisted('conflicting', 'metric-list', {
+				collection: 'orders',
+				groupByField: 'group',
+				aggregateFunction: 'count',
+			}),
+			persisted('unsendable', 'star-only'),
+			persisted('working', 'metric', { collection: 'orders', function: 'count' })
+		);
+
+		store.refresh('dash-1');
+
+		expect(calls).toHaveLength(1);
+		expect(aliasesOf(calls[0]!)).toEqual(['query_00000000']);
+		expect(calls[0]!.query).not.toContain('*');
+		expect(calls[0]!.query).not.toContain('undefined');
+		expect(calls[0]!.query).toContain('count: countAll');
+
+		for (const panel of ['incomplete', 'conflicting', 'unsendable']) expect(panel in store.data).toBe(false);
 	});
 });
