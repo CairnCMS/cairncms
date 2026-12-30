@@ -37,6 +37,7 @@ export default defineOperationApi<Options>({
 			return { status: result.status, statusText: result.statusText, headers: result.headers, data: result.data };
 		} catch (error: unknown) {
 			if (isAxiosError(error)) {
+				// eslint-disable-next-line @typescript-eslint/only-throw-error -- A flow operation's thrown value becomes the data on its reject path.
 				throw JSON.stringify({
 					status: error.response?.status,
 					statusText: error.response?.statusText,

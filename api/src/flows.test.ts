@@ -1914,3 +1914,227 @@ describe('data operations read their stored targets before interpolation', () =>
 		}
 	);
 });
+
+describe('executeFlow — flow secrets on a Request step', () => {
+	const KEY_VALUE = 'flow-secret-key-DO-NOT-LEAK';
+	const URL_VALUE = 'https://api.flow-secret.test/orders';
+
+	const context = {
+		accountability: { user: 'u-1', role: 'r-1', admin: true, ip: '127.0.0.1' },
+		database: {} as any,
+		schema: { collections: {}, relations: [] } as any,
+	};
+
+	function provide(name: string, value: string | undefined): void {
+		vi.stubEnv(`CAIRNCMS_FLOW_${name}`, value);
+	}
+
+	function requestFlow(options: Record<string, unknown>, resolve: Record<string, unknown> | null = null) {
+		return {
+			id: 'flow-secrets',
+			name: 'flow-secrets',
+			status: 'active',
+			trigger: 'webhook',
+			accountability: 'all',
+			options: { method: 'POST', return: '$last', async: false },
+			operation: { id: 'op-request', key: 'send', type: 'request', options, resolve, reject: null },
+		};
+	}
+
+	function recordedRun(): { steps: Step[]; data: Record<string, unknown> } {
+		expect(revisionsCreateSpy).toHaveBeenCalledTimes(1);
+		return (revisionsCreateSpy.mock.calls[0]![0] as { data: { steps: Step[]; data: Record<string, unknown> } }).data;
+	}
+
+	beforeEach(() => {
+		revisionsCreateSpy.mockReset();
+		logSpy.info.mockClear();
+	});
+
+	afterEach(() => {
+		getFlowManager().clearOperations();
+		vi.unstubAllEnvs();
+		for (const key of Object.keys(envOverrides)) delete envOverrides[key];
+	});
+
+	test('sends stored flow secrets, records only their names, and returns the reply unchanged', async () => {
+		provide('UNIT_URL', URL_VALUE);
+		provide('UNIT_KEY', KEY_VALUE);
+
+		const handler = vi.fn(async (options: any) => ({ status: 200, data: { echoed: options.headers[0].value } }));
+		getFlowManager().addOperation('request', handler, true);
+
+		const result = await (getFlowManager() as any).executeFlow(
+			requestFlow({
+				method: 'POST',
+				url: { $flowSecret: 'UNIT_URL' },
+				headers: [{ header: 'X-API-Key', value: { $flowSecret: 'UNIT_KEY' } }],
+			}),
+			{ x: 1 },
+			context
+		);
+
+		expect(handler).toHaveBeenCalledTimes(1);
+
+		expect(handler.mock.calls[0]![0]).toMatchObject({
+			url: URL_VALUE,
+			headers: [{ header: 'X-API-Key', value: KEY_VALUE }],
+		});
+
+		expect(result).toEqual({ status: 200, data: { echoed: KEY_VALUE } });
+
+		const run = recordedRun();
+
+		expect(run.steps[0]!.options).toMatchObject({
+			url: { $flowSecret: 'UNIT_URL' },
+			headers: [{ header: 'X-API-Key', value: { $flowSecret: 'UNIT_KEY' } }],
+		});
+
+		expect(JSON.stringify(run)).not.toContain(KEY_VALUE);
+		expect(JSON.stringify(run)).not.toContain(URL_VALUE);
+	});
+
+	test('never resolves a reference that interpolation produces from incoming data', async () => {
+		provide('UNIT_KEY', KEY_VALUE);
+
+		const handler = vi.fn(async () => null);
+		getFlowManager().addOperation('request', handler, true);
+
+		await (getFlowManager() as any).executeFlow(
+			requestFlow({
+				url: 'https://api.example.test',
+				headers: [{ header: 'X-API-Key', value: '{{ $trigger.auth }}' }],
+			}),
+			{ auth: { $flowSecret: 'UNIT_KEY' } },
+			context
+		);
+
+		expect(handler).toHaveBeenCalledTimes(1);
+		expect((handler.mock.calls[0] as any)[0].headers[0].value).toEqual({ $flowSecret: 'UNIT_KEY' });
+		expect(JSON.stringify((handler.mock.calls[0] as any)[0])).not.toContain(KEY_VALUE);
+	});
+
+	test('treats a marker outside the declared positions as data', async () => {
+		provide('UNIT_KEY', KEY_VALUE);
+
+		const handler = vi.fn(async () => null);
+		getFlowManager().addOperation('request', handler, true);
+
+		await (getFlowManager() as any).executeFlow(
+			requestFlow({ url: 'https://api.example.test', body: { $flowSecret: 'UNIT_KEY' } }),
+			{},
+			context
+		);
+
+		expect((handler.mock.calls[0] as any)[0].body).toEqual({ $flowSecret: 'UNIT_KEY' });
+	});
+
+	test.each([
+		['a missing variable', { $flowSecret: 'UNIT_MISSING' }, 'SERVICE_UNAVAILABLE', 'The flow secret UNIT_MISSING'],
+		['a malformed reference', { $flowSecret: 'unit missing' }, 'INVALID_CONFIG', 'headers.0.value'],
+	])('fails before sending anything for %s', async (_case, reference, code, message) => {
+		provide('UNIT_MISSING', undefined);
+
+		const handler = vi.fn(async () => null);
+		getFlowManager().addOperation('request', handler, true);
+
+		const result = await (getFlowManager() as any).executeFlow(
+			requestFlow({ url: 'https://api.example.test', headers: [{ header: 'X-API-Key', value: reference }] }),
+			{},
+			context
+		);
+
+		expect(handler).not.toHaveBeenCalled();
+		expect(result).toMatchObject({ code, status: 503 });
+		expect(String(result.message)).toContain(message);
+		expect(recordedRun().steps[0]).toMatchObject({ key: 'send', status: 'reject' });
+	});
+
+	test('redacts a flow secret from the run record when the step fails after the vendor echoes it', async () => {
+		provide('UNIT_KEY', KEY_VALUE);
+
+		const handler = vi.fn(async (options: any) => {
+			throw JSON.stringify({ status: 400, data: { received: options.headers[0].value } });
+		});
+
+		getFlowManager().addOperation('request', handler, true);
+
+		const result = await (getFlowManager() as any).executeFlow(
+			requestFlow({
+				url: 'https://api.example.test',
+				headers: [{ header: 'X-API-Key', value: { $flowSecret: 'UNIT_KEY' } }],
+			}),
+			{},
+			context
+		);
+
+		expect(result).toEqual({ status: 400, data: { received: KEY_VALUE } });
+		expect(JSON.stringify(recordedRun())).not.toContain(KEY_VALUE);
+	});
+
+	test('redacts the echo from a later Log to Console step and from its recorded options', async () => {
+		provide('UNIT_KEY', KEY_VALUE);
+
+		getFlowManager().addOperation(
+			'request',
+			async (options: any) => ({ status: 200, data: { received: options.headers[0].value } }),
+			true
+		);
+
+		getFlowManager().addOperation('log', logOp.handler as any, true);
+
+		await (getFlowManager() as any).executeFlow(
+			requestFlow(
+				{ url: 'https://api.example.test', headers: [{ header: 'X-API-Key', value: { $flowSecret: 'UNIT_KEY' } }] },
+				{
+					id: 'op-log',
+					key: 'log',
+					type: 'log',
+					options: { message: 'Vendor saw {{ $last.data.received }}' },
+					resolve: null,
+					reject: null,
+				}
+			),
+			{},
+			context
+		);
+
+		expect(logSpy.info).toHaveBeenCalledTimes(1);
+		expect(String(logSpy.info.mock.calls[0]![0])).toBe(`Vendor saw ${REDACT_TEXT}`);
+
+		const run = recordedRun();
+
+		expect(run.steps[1]).toMatchObject({ key: 'log', options: { message: `Vendor saw ${REDACT_TEXT}` } });
+		expect(JSON.stringify(run)).not.toContain(KEY_VALUE);
+	});
+
+	test.each(['SITE_URL,CAIRNCMS_FLOW_UNIT_KEY', 'SITE_URL,[CAIRNCMS_FLOW_UNIT_KEY]'])(
+		'leaves flow secrets out of $env when the allow list is %j',
+		async (allowList) => {
+			envOverrides['FLOWS_ENV_ALLOW_LIST'] = allowList;
+			envOverrides['SITE_URL'] = 'https://site.test';
+			envOverrides['CAIRNCMS_FLOW_UNIT_KEY'] = KEY_VALUE;
+
+			const capture = vi.fn(async (_options: unknown, handlerContext: any) => handlerContext.data.$env);
+			getFlowManager().addOperation('capture-env', capture, true);
+
+			const result = await (getFlowManager() as any).executeFlow(
+				{
+					...requestFlow({}),
+					operation: {
+						id: 'op-capture',
+						key: 'capture',
+						type: 'capture-env',
+						options: {},
+						resolve: null,
+						reject: null,
+					},
+				},
+				{},
+				context
+			);
+
+			expect(result).toEqual({ SITE_URL: 'https://site.test' });
+		}
+	);
+});

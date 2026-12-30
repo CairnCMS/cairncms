@@ -316,7 +316,7 @@ module.exports = defineConfig([
 	},
 	{
 		// A flow operation's thrown value becomes the data on its reject path.
-		files: ['api/src/operations/condition/index.ts', 'api/src/operations/request/index.ts'],
+		files: ['api/src/operations/condition/index.ts'],
 		rules: { '@typescript-eslint/only-throw-error': 'off' },
 	},
 	{

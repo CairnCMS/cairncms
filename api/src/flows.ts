@@ -32,6 +32,16 @@ import {
 	type StoredQuery,
 	type StoredTargets,
 } from './utils/operation-targets.js';
+import {
+	acceptsFlowSecrets,
+	classifyStoredFlowSecretsColumn,
+	omitFlowSecrets,
+	readStoredFlowSecrets,
+	resolveFlowSecrets,
+	withFlowSecretValues,
+	type ResolvedFlowSecret,
+	type StoredFlowSecrets,
+} from './utils/flow-secrets.js';
 import { safeLogFragment } from './utils/safe-log-fragment.js';
 import { RevisionsService } from './services/revisions.js';
 import type { EventHandler } from './types/index.js';
@@ -101,6 +111,10 @@ const REDACTING_BUILTIN_OPERATION_TYPES = new Set(['log', 'exec']);
 const TARGETING_BUILTIN_OPERATION_TYPES = new Set(['item-read', 'item-update', 'item-delete']);
 
 const CORE_OPERATION_METADATA = new Map(CORE_OPERATIONS.map((entry) => [entry.id, entry]));
+
+const FLOW_SECRET_BUILTIN_OPERATION_METADATA = new Map(
+	CORE_OPERATIONS.filter(acceptsFlowSecrets).map((entry) => [entry.id, entry])
+);
 
 type StepFailure = { data: unknown; rejection?: { status: number; code: string; message: string } };
 
@@ -206,6 +220,7 @@ class FlowManager {
 
 	// Keyed by the loaded tree node, so a run that started before a reload keeps its own definition's answer.
 	private savedQueries: WeakMap<Operation, StoredQuery> = new WeakMap();
+	private savedFlowSecrets: WeakMap<Operation, StoredFlowSecrets> = new WeakMap();
 
 	private triggerHandlers: TriggerHandler[] = [];
 	private operationFlowHandlers: Record<string, any> = {};
@@ -336,7 +351,11 @@ class FlowManager {
 		return handler(data, context);
 	}
 
-	private bindSavedQueries(root: Operation | null, byId: ReadonlyMap<string, StoredQuery>): void {
+	private bindSavedClassifications(
+		root: Operation | null,
+		queries: ReadonlyMap<string, StoredQuery>,
+		flowSecrets: ReadonlyMap<string, StoredFlowSecrets>
+	): void {
 		const pending = root ? [root] : [];
 		const seen = new Set<Operation>();
 
@@ -345,8 +364,11 @@ class FlowManager {
 			if (seen.has(node)) continue;
 			seen.add(node);
 
-			const saved = byId.get(node.id);
-			if (saved !== undefined) this.savedQueries.set(node, saved);
+			const savedQuery = queries.get(node.id);
+			if (savedQuery !== undefined) this.savedQueries.set(node, savedQuery);
+
+			const savedFlowSecrets = flowSecrets.get(node.id);
+			if (savedFlowSecrets !== undefined) this.savedFlowSecrets.set(node, savedFlowSecrets);
 
 			if (node.resolve) pending.push(node.resolve);
 			if (node.reject) pending.push(node.reject);
@@ -368,6 +390,7 @@ class FlowManager {
 		// memory until the confined execution decrypts its declared keys.
 		const storedOptions = new Map<string, unknown>();
 		const savedQueries = new Map<string, StoredQuery>();
+		const savedFlowSecrets = new Map<string, StoredFlowSecrets>();
 
 		for (const row of await database.select('id', 'type', 'options').from('directus_operations')) {
 			let options: unknown;
@@ -383,6 +406,11 @@ class FlowManager {
 
 			if (TARGETING_BUILTIN_OPERATION_TYPES.has(row.type))
 				savedQueries.set(row.id, classifyStoredQueryColumn(row.options));
+
+			const flowSecretMetadata = FLOW_SECRET_BUILTIN_OPERATION_METADATA.get(row.type);
+
+			if (flowSecretMetadata !== undefined)
+				savedFlowSecrets.set(row.id, classifyStoredFlowSecretsColumn(flowSecretMetadata, row.options));
 
 			for (const key of findUnencryptedSecretOptions(row.type, options)) {
 				logger.warn(
@@ -405,7 +433,7 @@ class FlowManager {
 
 		const flowTrees = flows.map((flow) => constructFlowTree(flow));
 
-		for (const flow of flowTrees) this.bindSavedQueries(flow.operation, savedQueries);
+		for (const flow of flowTrees) this.bindSavedClassifications(flow.operation, savedQueries, savedFlowSecrets);
 
 		for (const flow of flowTrees) {
 			if (flow.trigger === 'event') {
@@ -597,7 +625,7 @@ class FlowManager {
 			[TRIGGER_KEY]: data,
 			[LAST_KEY]: data,
 			[ACCOUNTABILITY_KEY]: context?.['accountability'] ?? null,
-			[ENV_KEY]: pick(env, env['FLOWS_ENV_ALLOW_LIST'] ? toArray(env['FLOWS_ENV_ALLOW_LIST']) : []),
+			[ENV_KEY]: omitFlowSecrets(pick(env, env['FLOWS_ENV_ALLOW_LIST'] ? toArray(env['FLOWS_ENV_ALLOW_LIST']) : [])),
 		};
 
 		let nextOperation = flow.operation;
@@ -754,6 +782,22 @@ class FlowManager {
 			}
 		}
 
+		let flowSecrets: ResolvedFlowSecret[] = [];
+
+		if (entry?.trusted) {
+			try {
+				flowSecrets = resolveFlowSecrets(
+					this.savedFlowSecrets.get(operation) ??
+						readStoredFlowSecrets(CORE_OPERATION_METADATA.get(operation.type), operation.options)
+				);
+			} catch (error) {
+				return { successor: operation.reject, status: 'reject', options: null, ...toStepFailure(error) };
+			}
+		}
+
+		const redaction =
+			flowSecrets.length > 0 ? { values: flowSecrets.map(({ value }) => value), keys: [] as string[] } : undefined;
+
 		const options = applyOptionsData(storedOptions, keyedData);
 
 		try {
@@ -782,7 +826,10 @@ class FlowManager {
 
 			if (storedTargets !== undefined) handlerContext['storedTargets'] = storedTargets;
 
-			let result = await handler(options, handlerContext as Parameters<OperationHandler>[1]);
+			let result = await handler(
+				withFlowSecretValues(options, flowSecrets),
+				handlerContext as Parameters<OperationHandler>[1]
+			);
 
 			// Keep serialization failures on the operation's reject branch.
 			JSON.stringify(result ?? null);
@@ -792,9 +839,21 @@ class FlowManager {
 				result = mapValuesDeep(result, (_, value) => (value === undefined ? null : value));
 			}
 
-			return { successor: operation.resolve, status: 'resolve', data: result ?? null, options };
+			return {
+				successor: operation.resolve,
+				status: 'resolve',
+				data: result ?? null,
+				options,
+				...(redaction && { redaction }),
+			};
 		} catch (error) {
-			return { successor: operation.reject, status: 'reject', options, ...toStepFailure(error) };
+			return {
+				successor: operation.reject,
+				status: 'reject',
+				options,
+				...toStepFailure(error),
+				...(redaction && { redaction }),
+			};
 		}
 	}
 
