@@ -26,6 +26,8 @@
 
 <script lang="ts" setup>
 import { BaseConditionalFillOperators, PanelFunction } from '@/types/panels';
+import { checkMatchingConditionalFill } from '@/utils/conditional-fill';
+import { isNil } from 'lodash';
 import { computed, unref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -41,9 +43,10 @@ interface Props {
 	decimals?: number;
 	strokeWidth?: number;
 	roundedStroke?: boolean;
+	showPercentage?: boolean;
 	color?: string;
 	max?: number;
-	conditionalFill?: { operator: BaseConditionalFillOperators; color: string; value: number }[];
+	conditionalFill?: { operator: BaseConditionalFillOperators; color: string; value: number | string | null }[] | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -51,6 +54,7 @@ const props = withDefaults(defineProps<Props>(), {
 	data: () => [],
 	strokeWidth: 20,
 	roundedStroke: false,
+	showPercentage: true,
 	color: 'var(--primary)',
 	max: 100,
 	conditionalFill: () => [],
@@ -67,28 +71,23 @@ const percent = computed(() => {
 
 const displayValue = computed(() => {
 	const percentDecimal = Number((unref(percent) * 100).toFixed(1));
-	return n(percentDecimal) + '%';
+	return props.showPercentage ? n(percentDecimal) + '%' : '';
 });
 
 const radius = computed(() => {
-	// 40 is 20*2 padding, 4 is 2*2 border
-	const widthPx = props.width * 20 - 40 - 4;
-	let heightPx = props.height * 20 - 40 - 4;
+	// 24 is 12*2 padding, 4 is 2*2 border
+	const widthPx = props.width * 20 - 24 - 4;
+	let heightPx = props.height * 20 - 24 - 4;
 
 	// Adjust for header if enabled, v-workspace-tile header has a fixed height of 42px
 	if (props.showHeader) heightPx = heightPx - 42;
 
-	const strokeOffset = props.strokeWidth / 2;
+	const stroke = props.strokeWidth;
 
-	if (widthPx >= heightPx) {
-		if (props.size === 'half') {
-			return heightPx * 0.75 - strokeOffset;
-		}
+	// The SVG is the diameter plus the stroke wide, and for a half circle the radius plus the stroke tall
+	if (props.size === 'half') return Math.max(0, Math.min((widthPx - stroke) / 2, heightPx - stroke));
 
-		return heightPx / 2 - strokeOffset;
-	}
-
-	return widthPx / 2 - strokeOffset;
+	return Math.max(0, (Math.min(widthPx, heightPx) - stroke) / 2);
 });
 
 const svgSize = computed(() => {
@@ -119,35 +118,14 @@ const dashOffset = computed(() => {
 
 const conditionalColor = computed(() => {
 	const defaultColor = props.color ?? 'var(--primary)';
+	const rules = props.conditionalFill ?? [];
 
-	if (props.data.length === 0 || props.conditionalFill.length === 0) {
-		return defaultColor;
-	}
+	if (props.data.length === 0 || rules.length === 0) return defaultColor;
+	if (!props.fn || !props.field || isNil(props.data[0]?.[props.fn]?.[props.field])) return defaultColor;
 
 	const percentValue = unref(percent) * 100;
 
-	if (Number.isNaN(percentValue)) return defaultColor;
-
-	return (
-		props.conditionalFill.find((format) => {
-			const compareValue = +(format.value ?? 0);
-
-			switch (format.operator || '>=') {
-				case '=':
-					return percentValue === compareValue;
-				case '!=':
-					return percentValue !== compareValue;
-				case '>':
-					return percentValue > compareValue;
-				case '>=':
-					return percentValue >= compareValue;
-				case '<':
-					return percentValue < compareValue;
-				case '<=':
-					return percentValue <= compareValue;
-			}
-		})?.color ?? defaultColor
-	);
+	return rules.find((format) => checkMatchingConditionalFill(percentValue, format, true))?.color ?? defaultColor;
 });
 
 const fontSize = computed(() => Math.min(Math.ceil(unref(circumference) / 100) * 7, 48) + 'px');
@@ -160,7 +138,7 @@ const halfSizeOutputOffset = computed(() => unref(radius) / 4 + props.strokeWidt
 	width: 100%;
 	height: 100%;
 	position: relative;
-	padding: 1.25rem;
+	padding: 0.75rem;
 	display: grid;
 	align-items: center;
 	justify-items: center;

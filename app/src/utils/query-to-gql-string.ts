@@ -1,4 +1,5 @@
 import { useFieldsStore } from '@/stores/fields';
+import { PANEL_FUNCTIONS, type PanelFunction } from '@/types/panels';
 import { Filter, Query } from '@cairncms/types';
 import { parseJSON, toArray } from '@cairncms/utils';
 import { jsonToGraphQLQuery } from 'json-to-graphql-query';
@@ -31,19 +32,24 @@ export function formatQuery({ collection, query }: QueryInfo): Record<string, an
 		__aliasFor: alias,
 	};
 
-	const fields = query.fields ?? [useFieldsStore().getPrimaryKeyFieldForCollection(collection)!.field];
-
 	if (query?.aggregate && !isEmpty(query.aggregate)) {
 		formattedQuery.__aliasFor = alias + '_aggregated';
 
-		for (const [aggregateFunc, fields] of Object.entries(query.aggregate)) {
-			if (!formattedQuery[aggregateFunc]) {
-				formattedQuery[aggregateFunc] = {};
-			}
+		const { selections, countsRows } = getAggregateSelections(query.aggregate);
 
-			fields.forEach((field) => {
-				formattedQuery[aggregateFunc][field] = true;
-			});
+		for (const [operation, fields] of selections) {
+			formattedQuery[operation] = Object.fromEntries(Array.from(fields, (field) => [field, true]));
+		}
+
+		// GraphQL has no `count { * }`, so a row count is the scalar `countAll`, aliased to `count` when it can be
+		if (countsRows) {
+			if (selections.has('count')) formattedQuery.countAll = true;
+			else formattedQuery.count = { __aliasFor: 'countAll' };
+
+			if (Array.isArray(formattedQuery.__args.sort)) {
+				const rowCountSorts: Record<string, string> = { 'count.*': 'countAll', '-count.*': '-countAll' };
+				formattedQuery.__args.sort = formattedQuery.__args.sort.map((sort: string) => rowCountSorts[sort] ?? sort);
+			}
 		}
 
 		if (query.group) {
@@ -51,6 +57,9 @@ export function formatQuery({ collection, query }: QueryInfo): Record<string, an
 			formattedQuery.__args.groupBy = query.group;
 		}
 	} else {
+		const primaryKey = useFieldsStore().getPrimaryKeyFieldForCollection(collection)?.field;
+		const fields = query.fields ?? (primaryKey ? [primaryKey] : []);
+
 		for (const field of fields) {
 			set(formattedQuery, field, true);
 		}
@@ -70,6 +79,56 @@ export function formatQuery({ collection, query }: QueryInfo): Record<string, an
 	}
 
 	return formattedQuery;
+}
+
+/**
+ * Splits an aggregate into the per-field GraphQL selections it can send, and whether it asks for a row count.
+ * A `*` entry is a row count for `count` and `countAll`, and can't be sent for any other operation. Operations
+ * and fields come from stored panel options, so unsupported operations are left out and fields are only ever
+ * set as own properties.
+ */
+function getAggregateSelections(aggregate: NonNullable<Query['aggregate']>) {
+	const selections = new Map<PanelFunction, Set<string>>();
+	let countsRows = false;
+
+	for (const [operation, entries] of Object.entries(aggregate)) {
+		const values = toArray<unknown>(entries ?? []);
+
+		if (operation === 'countAll') {
+			if (values.length > 0) countsRows = true;
+			continue;
+		}
+
+		if (!isPanelFunction(operation)) continue;
+
+		for (const entry of values) {
+			if (entry === '*') {
+				if (operation === 'count') countsRows = true;
+				continue;
+			}
+
+			if (typeof entry !== 'string') continue;
+
+			selections.set(operation, (selections.get(operation) ?? new Set<string>()).add(entry));
+		}
+	}
+
+	return { selections, countsRows };
+}
+
+function isPanelFunction(operation: string): operation is PanelFunction {
+	return (PANEL_FUNCTIONS as readonly string[]).includes(operation);
+}
+
+/**
+ * Checks whether a panel query has something GraphQL can select. An aggregate whose only entries are `*` on
+ * operations other than a row count has nothing to send.
+ */
+export function isSendableQuery(query: Query): boolean {
+	if (!query?.aggregate || isEmpty(query.aggregate)) return true;
+
+	const { selections, countsRows } = getAggregateSelections(query.aggregate);
+	return countsRows || selections.size > 0;
 }
 
 /**

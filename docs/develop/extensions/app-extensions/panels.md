@@ -74,7 +74,7 @@ export default definePanel({
   query: (options) => ({
     collection: options.collection,
     query: {
-      aggregate: { count: '*' },
+      aggregate: { count: ['*'] },
       filter: options.filter ?? {},
     },
   }),
@@ -96,7 +96,9 @@ The query function signature is `(options) => PanelQuery | PanelQuery[] | undefi
 - **`collection`** — the collection to query
 - **`query`** — a standard CairnCMS query object (filter, fields, sort, limit, aggregate, groupBy, search, page)
 
-When the function returns multiple queries, the platform runs each one and passes the results to the component as an array on the `data` prop in the same order. The `PanelQuery` type also has an optional `key` field, but the current runtime ignores it and generates its own internal hash for caching.
+When the function returns multiple queries, the platform runs each one and passes the results to the component as an array on the `data` prop in the same order. The `PanelQuery` type also has an optional `key` field, which the platform ignores.
+
+Return `undefined` or an empty array when the panel has nothing to request for its current options. The component then renders without data, and any data from earlier options is cleared.
 
 If a panel does not need server data, for example, a label panel, omit `query` entirely.
 

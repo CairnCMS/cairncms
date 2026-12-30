@@ -3,21 +3,38 @@ import type { StringConditionalFillOperators } from '@/types/panels';
 export type ConditionalFillFormat = {
 	operator: StringConditionalFillOperators;
 	color: string;
-	value: string | number;
+	value: string | number | null;
 };
 
+function toNumber(value: unknown): number | null {
+	if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+	if (typeof value !== 'string' || value.trim() === '') return null;
+
+	const parsed = Number(value);
+	return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Checks whether a value matches one conditional colour rule. A missing value or threshold never matches. For a
+ * number column, a value or threshold that isn't a number never matches, including an empty or blank threshold.
+ */
 export function checkMatchingConditionalFill(
-	value: string | number,
+	value: string | number | null | undefined,
 	format: ConditionalFillFormat,
 	isNumberColumn: boolean
 ): boolean {
+	if (value === null || value === undefined) return false;
+	if (format.value === null || format.value === undefined) return false;
+
 	let baseValue: string | number = value;
-	let compareValue: string | number = format.value;
+	let compareValue: string | number | null = format.value;
 
 	if (isNumberColumn) {
-		if (isNaN(Number(value)) || isNaN(Number(format.value))) return false;
-		baseValue = Number(value);
-		compareValue = Number(format.value);
+		const numericValue = toNumber(value);
+		const numericThreshold = toNumber(format.value);
+		if (numericValue === null || numericThreshold === null) return false;
+		baseValue = numericValue;
+		compareValue = numericThreshold;
 	}
 
 	switch (format.operator || '>=') {
@@ -26,13 +43,13 @@ export function checkMatchingConditionalFill(
 		case '!=':
 			return baseValue !== compareValue;
 		case '>':
-			return Number(baseValue) > compareValue;
+			return Number(baseValue) > Number(compareValue);
 		case '>=':
-			return Number(baseValue) >= compareValue;
+			return Number(baseValue) >= Number(compareValue);
 		case '<':
-			return Number(baseValue) < compareValue;
+			return Number(baseValue) < Number(compareValue);
 		case '<=':
-			return Number(baseValue) <= compareValue;
+			return Number(baseValue) <= Number(compareValue);
 		case 'contains':
 			return typeof baseValue === 'string' && typeof compareValue === 'string'
 				? baseValue.includes(compareValue)

@@ -114,4 +114,34 @@ describe('pie chart panel', () => {
 			tooltip(chartOptions({ data: slices(FRACTIONAL_SUMS, 'sum'), function: 'sum', decimals: 0 }, 'de-DE'), 0)
 		).toBe('40% (0,004)');
 	});
+
+	it('keeps comparing rules against the scaled series at nonzero precision', () => {
+		const options = chartOptions({
+			data: slices(COUNTS),
+			decimals: 2,
+			conditionalFill: [{ operator: '>=', value: '150', color: RED }],
+		});
+
+		expect(options['colors'][0]).not.toBe(RED);
+		expect(options['colors'][1]).toBe(RED);
+	});
+
+	it.each([0, 2])('never matches a missing aggregate against a zero rule at precision %i', (decimals) => {
+		const data = [
+			{ group: { choice: 7 }, count: { choice: null } },
+			{ group: { choice: 8 }, count: { choice: 0 } },
+		];
+
+		const options = chartOptions({ data, decimals, conditionalFill: [{ operator: '=', value: '0', color: RED }] });
+
+		expect(options['colors'][0]).not.toBe(RED);
+		expect(options['colors'][1]).toBe(RED);
+	});
+
+	it('treats saved rules of null as no rules', () => {
+		const options = chartOptions({ data: slices(COUNTS), decimals: 0, conditionalFill: null });
+
+		expect(options['colors']).toHaveLength(2);
+		expect(options['colors']).not.toContain(RED);
+	});
 });
