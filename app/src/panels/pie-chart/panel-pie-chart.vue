@@ -13,7 +13,7 @@ import { isNil } from 'lodash';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { monoThemeGenerator } from './color-generator';
-import { checkMatchingConditionalFill, type ConditionalFillFormat } from './conditional-fill';
+import { checkMatchingConditionalFill, type ConditionalFillFormat } from '@/utils/conditional-fill';
 
 const props = withDefaults(
 	defineProps<{
@@ -113,6 +113,8 @@ async function setupChart() {
 
 	const colors = baseColors.map((baseColor, index) => {
 		const rawValue = props.data[index]?.['group']?.[props.column];
+		const aggregate = props.data[index]?.[props.function]?.[props.column];
+		if (isNumberColumn.value && isNil(aggregate)) return baseColor;
 		return formatColor(baseColor, isNumberColumn.value ? series[index] : rawValue);
 	});
 
@@ -224,10 +226,11 @@ function getPercentage(value: number) {
 }
 
 function formatColor(color: string | number, value: string | number) {
-	if (isNil(value) || props.conditionalFill.length === 0) return color;
+	const rules = props.conditionalFill ?? [];
+	if (isNil(value) || rules.length === 0) return color;
 	let formattedColor = color;
 
-	for (const format of props.conditionalFill) {
+	for (const format of rules) {
 		const shouldChangeColor = checkMatchingConditionalFill(value, format, isNumberColumn.value);
 		if (shouldChangeColor) formattedColor = format.color;
 	}

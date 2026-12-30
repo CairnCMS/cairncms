@@ -26,6 +26,8 @@
 
 <script lang="ts" setup>
 import { BaseConditionalFillOperators, PanelFunction } from '@/types/panels';
+import { checkMatchingConditionalFill } from '@/utils/conditional-fill';
+import { isNil } from 'lodash';
 import { computed, unref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -119,35 +121,14 @@ const dashOffset = computed(() => {
 
 const conditionalColor = computed(() => {
 	const defaultColor = props.color ?? 'var(--primary)';
+	const rules = props.conditionalFill ?? [];
 
-	if (props.data.length === 0 || props.conditionalFill.length === 0) {
-		return defaultColor;
-	}
+	if (props.data.length === 0 || rules.length === 0) return defaultColor;
+	if (!props.fn || !props.field || isNil(props.data[0]?.[props.fn]?.[props.field])) return defaultColor;
 
 	const percentValue = unref(percent) * 100;
 
-	if (Number.isNaN(percentValue)) return defaultColor;
-
-	return (
-		props.conditionalFill.find((format) => {
-			const compareValue = +(format.value ?? 0);
-
-			switch (format.operator || '>=') {
-				case '=':
-					return percentValue === compareValue;
-				case '!=':
-					return percentValue !== compareValue;
-				case '>':
-					return percentValue > compareValue;
-				case '>=':
-					return percentValue >= compareValue;
-				case '<':
-					return percentValue < compareValue;
-				case '<=':
-					return percentValue <= compareValue;
-			}
-		})?.color ?? defaultColor
-	);
+	return rules.find((format) => checkMatchingConditionalFill(percentValue, format, true))?.color ?? defaultColor;
 });
 
 const fontSize = computed(() => Math.min(Math.ceil(unref(circumference) / 100) * 7, 48) + 'px');

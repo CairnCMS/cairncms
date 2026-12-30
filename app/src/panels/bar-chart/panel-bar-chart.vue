@@ -7,6 +7,7 @@
 <script lang="ts" setup>
 import { useFieldsStore } from '@/stores/fields';
 import { PanelFunction, StringConditionalFillOperators } from '@/types/panels';
+import { checkMatchingConditionalFill } from '@/utils/conditional-fill';
 import type { Filter } from '@cairncms/types';
 import { cssVar } from '@cairncms/utils/browser';
 import ApexCharts from 'apexcharts';
@@ -99,12 +100,13 @@ function setUpChart() {
 			const x = metric['group']?.[props.xAxis];
 			if (!x) return null;
 
-			const yValue = props.function ? Number(metric?.[props.function]?.[props.yAxis]) : Number(metric?.[props.yAxis]);
+			const rawY = props.function ? metric?.[props.function]?.[props.yAxis] : metric?.[props.yAxis];
+			const yValue = Number(rawY);
 			const y = props.decimals >= 0 ? yValue.toFixed(props.decimals) : yValue;
 			if (isNaN(yValue)) return null;
 
 			return {
-				fillColor: getFillColor(x, yValue),
+				fillColor: getFillColor(x, isNil(rawY) ? null : yValue),
 				x: formatNumericValue(x),
 				y,
 			};
@@ -241,78 +243,21 @@ function setUpChart() {
 
 	chart.value.render();
 
-	function getFillColor(x: string | number, y: string | number) {
-		if (isNil(x) || isNil(y) || props.conditionalFill.length === 0) return props.color;
+	function getFillColor(x: string | number, y: number | null) {
+		const rules = props.conditionalFill ?? [];
+		if (isNil(x) || isNil(y) || rules.length === 0) return props.color;
 		let fillColor = props.color;
 
-		for (const format of props.conditionalFill) {
-			const shouldChangeFillColor = checkMatchingConditionalFill(format);
-			if (shouldChangeFillColor) fillColor = format.color;
+		for (const format of rules) {
+			const matches =
+				format.axis === 'X'
+					? checkMatchingConditionalFill(x.toString(), format, false)
+					: checkMatchingConditionalFill(y, format, true);
+
+			if (matches) fillColor = format.color;
 		}
 
 		return fillColor;
-
-		function checkMatchingConditionalFill(format: (typeof props)['conditionalFill'][number]): boolean {
-			let value: string | number;
-			let compareValue: string | number;
-
-			if (format.axis === 'X') {
-				value = x.toString();
-				compareValue = format.value;
-			} else {
-				value = y;
-				const formatValue = Number(format.value ?? 0);
-				if (isNaN(formatValue)) return false;
-				compareValue = formatValue;
-			}
-
-			switch (format.operator || '>=') {
-				case '=':
-					return value === compareValue;
-				case '!=':
-					return value !== compareValue;
-				case '>':
-					return Number(value) > compareValue;
-				case '>=':
-					return Number(value) >= compareValue;
-				case '<':
-					return Number(value) < compareValue;
-				case '<=':
-					return Number(value) <= compareValue;
-				case 'contains':
-					return typeof value === 'string' && typeof compareValue === 'string' ? value.includes(compareValue) : false;
-				case 'ncontains':
-					return typeof value === 'string' && typeof compareValue === 'string' ? !value.includes(compareValue) : false;
-				case 'starts_with':
-					return typeof value === 'string' && typeof compareValue === 'string' ? value.startsWith(compareValue) : false;
-				case 'nstarts_with':
-					return typeof value === 'string' && typeof compareValue === 'string'
-						? !value.startsWith(compareValue)
-						: false;
-				case 'istarts_with':
-					return typeof value === 'string' && typeof compareValue === 'string'
-						? value.toLowerCase().startsWith(compareValue.toLowerCase())
-						: false;
-				case 'nistarts_with':
-					return typeof value === 'string' && typeof compareValue === 'string'
-						? !value.toLowerCase().startsWith(compareValue.toLowerCase())
-						: false;
-				case 'ends_with':
-					return typeof value === 'string' && typeof compareValue === 'string' ? value.endsWith(compareValue) : false;
-				case 'nends_with':
-					return typeof value === 'string' && typeof compareValue === 'string' ? !value.endsWith(compareValue) : false;
-				case 'iends_with':
-					return typeof value === 'string' && typeof compareValue === 'string'
-						? value.toLowerCase().endsWith(compareValue.toLowerCase())
-						: false;
-				case 'niends_with':
-					return typeof value === 'string' && typeof compareValue === 'string'
-						? !value.toLowerCase().endsWith(compareValue.toLowerCase())
-						: false;
-				default:
-					return false;
-			}
-		}
 	}
 }
 </script>
