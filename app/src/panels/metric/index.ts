@@ -12,12 +12,13 @@ export default definePanel({
 	icon: 'functions',
 	component: PanelMetric,
 	query(options) {
-		if (!options || !options.function) return;
+		if (!options?.collection || !options.function) return [];
+		if (options.function !== 'count' && !options.field) return [];
+
 		const collectionsStore = useCollectionsStore();
 		const collectionInfo = collectionsStore.getCollection(options.collection);
 
-		if (!collectionInfo) return;
-		if (collectionInfo?.meta?.singleton) return;
+		if (!collectionInfo || collectionInfo.meta?.singleton) return [];
 
 		const isRawValue = ['first', 'last'].includes(options.function);
 
