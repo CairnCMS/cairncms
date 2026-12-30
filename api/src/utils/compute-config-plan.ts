@@ -26,7 +26,7 @@ export function computeConfigPlan(
 	const closure = dependencyOrder([...dependencyClosure([...managed], (kind) => getDescriptor(kind).dependencies)]);
 	const published = new Map<ConfigKind, unknown>();
 
-	const desiredSubjects = new Set((desired['extension-settings'] ?? []).map((document) => document.subject));
+	const desiredSubjects = new Set(desired['extension-settings'].map((document) => document.subject));
 
 	const schemaPlan = managed.has('schema')
 		? computeSchemaPlan(current.schema, desired.schema, options?.currentSchemaStoredFields)
@@ -87,7 +87,7 @@ function computeAdminContinuityProtections(
 	const admins = new Set<string>();
 
 	for (const role of current.roles) {
-		if (role?.admin_access) admins.add(role.key);
+		if (role.admin_access) admins.add(role.key);
 	}
 
 	for (const created of plan.roles.create) {

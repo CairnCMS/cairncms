@@ -3,10 +3,40 @@ import { execa } from 'execa';
 import fse from 'fs-extra';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { afterAll, expect, test } from 'vitest';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { afterAll, expect, test, vi } from 'vitest';
 import { create } from './src/cli/index.js';
 import { languageToShort } from './src/cli/utils/languages.js';
+
+// A release bumps versions before publishing, so scaffold installs take first-party packages from this checkout.
+vi.mock('./src/cli/commands/helpers/ensure-pnpm-settings.js', async (importOriginal) => {
+	const { default: ensurePnpmSettings } = await importOriginal<
+		typeof import('./src/cli/commands/helpers/ensure-pnpm-settings.js')
+	>();
+
+	const { default: fse } = await import('fs-extra');
+	const { join, relative } = await import('node:path');
+	const { fileURLToPath } = await import('node:url');
+	const packages = fileURLToPath(new URL('..', import.meta.url));
+
+	return {
+		default: async (packageManager: string, targetPath: string) => {
+			await ensurePnpmSettings(packageManager, targetPath);
+			const settings = join(targetPath, 'pnpm-workspace.yaml');
+
+			if (await fse.pathExists(settings)) {
+				const link = (name: string) => `link:${relative(targetPath, join(packages, name))}`;
+
+				await fse.appendFile(
+					settings,
+					`\noverrides:\n  '@cairncms/extensions-sdk': '${link(
+						'extensions-sdk'
+					)}'\n  '@cairncms/extensions-server-api': '${link('extensions-server-api')}'\n`
+				);
+			}
+		},
+	};
+});
 
 const testPrefix = `temp-extension`;
 
@@ -201,6 +231,8 @@ async function addLocalRuntimeDep(extPath: string, depName: string, { subpath = 
 async function addLocalSdk(extPath: string) {
 	const dir = resolve(extPath, 'node_modules', '@cairncms', 'extensions-sdk');
 
+	await fse.remove(dir);
+
 	await fse.outputJson(resolve(dir, 'package.json'), {
 		name: '@cairncms/extensions-sdk',
 		version: '1.0.0',
@@ -216,9 +248,43 @@ async function addLocalSdk(extPath: string) {
 	);
 }
 
+const sdkRoot = fileURLToPath(new URL('.', import.meta.url));
+const pnpmMajor = Number(/(?:^|\s)pnpm\/(\d+)/.exec(process.env['npm_config_user_agent'] ?? '')?.[1] ?? 0);
+
+/**
+ * On pnpm 11 and later a scaffold here is a standalone project, so it must have its settings file and resolve the SDK
+ * to this checkout. On earlier pnpm it belongs to the workspace and has no settings file.
+ */
+async function expectCheckoutSdk(extPath: string) {
+	if (pnpmMajor < 11) return;
+
+	expect(fse.pathExistsSync(resolve(extPath, 'pnpm-workspace.yaml'))).toBe(true);
+
+	expect(await fse.realpath(resolve(extPath, 'node_modules', '@cairncms', 'extensions-sdk'))).toBe(
+		await fse.realpath(sdkRoot)
+	);
+}
+
+test('the stub SDK replaces a linked SDK without writing through the link', async () => {
+	const ext = uniquePath('stub-link');
+	const target = resolve(uniquePath('stub-target'));
+	const installed = resolve(ext, 'node_modules', '@cairncms', 'extensions-sdk');
+
+	await fse.outputJson(resolve(target, 'package.json'), { name: 'link-target', version: '9.9.9' });
+	await fse.ensureSymlink(target, installed, 'dir');
+
+	await addLocalSdk(ext);
+
+	expect(await fse.readJson(resolve(target, 'package.json'))).toEqual({ name: 'link-target', version: '9.9.9' });
+	expect(fse.pathExistsSync(resolve(target, 'index.js'))).toBe(false);
+	expect((await fse.lstat(installed)).isSymbolicLink()).toBe(false);
+	expect((await fse.readJson(resolve(installed, 'package.json'))).version).toBe('1.0.0');
+});
+
 test('node endpoint build externalizes declared runtime deps and subpaths, bundles relative source and the SDK', async () => {
 	const ext = uniquePath('ext-node');
 	await create('endpoint', ext, { language: 'javascript' });
+	await expectCheckoutSdk(ext);
 	await addLocalRuntimeDep(ext, 'fixture-runtime-dep', { subpath: true });
 	await addLocalSdk(ext);
 

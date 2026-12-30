@@ -15,7 +15,7 @@ export function getConfigFromEnv(
 		if (key.toLowerCase().startsWith(prefix.toLowerCase()) === false) continue;
 
 		if (omitPrefix) {
-			let matches = false;
+			let matches: boolean;
 
 			if (Array.isArray(omitPrefix)) {
 				matches = omitPrefix.some((prefix) => key.toLowerCase().startsWith(prefix.toLowerCase()));
@@ -42,10 +42,8 @@ export function getConfigFromEnv(
 	function transform(key: string): string {
 		if (type === 'camelcase') {
 			return camelcase(key, { locale: false });
-		} else if (type === 'underscore') {
-			return key.toLowerCase();
 		}
 
-		return key;
+		return key.toLowerCase();
 	}
 }

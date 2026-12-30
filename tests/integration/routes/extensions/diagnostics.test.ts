@@ -11,6 +11,7 @@ const test = createIdentityTest({
 		'cairncms-extension-cairn-badmanifest',
 		'cairncms-extension-cairn-scoped',
 		'cairncms-extension-fixture-bundle',
+		'cairncms-extension-fixture-app-bundle',
 		'interfaces/cairn-fixture-interface',
 		'cairncms-extension-settings-fixture',
 		'cairncms-extension-bad-subject',
@@ -19,6 +20,7 @@ const test = createIdentityTest({
 	extensionStatuses: {
 		'cairn-broken': 'failed',
 		'cairncms-extension-cairn-badmanifest': 'failed',
+		'cairncms-extension-fixture-app-bundle': 'discovered',
 		'cairn-fixture-interface': 'discovered',
 	},
 	env: { CAIRNCMS_EXT_SETTINGS_FIXTURE_BILLING_KEY: 'billing-secret-from-config' },
@@ -70,6 +72,24 @@ describe('/extensions', () => {
 			// The suite runs SERVE_APP=false, so the app fixture proves the listing is
 			// topology-complete: found on this instance, not served by it.
 			expect(byName['cairn-fixture-interface']?.status).toBe('discovered');
+
+			// This bundle's server output throws when imported. An import would add a failed row
+			// that byName hides, so the raw rows must hold exactly the discovered one.
+			expect(
+				response.body.data.filter((entry: { name: string }) => entry.name === 'cairncms-extension-fixture-app-bundle')
+			).toEqual([
+				{
+					name: 'cairncms-extension-fixture-app-bundle',
+					type: 'bundle',
+					local: true,
+					version: '1.0.0',
+					status: 'discovered',
+					entries: [
+						{ name: 'cairn-fixture-app-bundle-interface', type: 'interface' },
+						{ name: 'cairn-fixture-app-bundle-display', type: 'display' },
+					],
+				},
+			]);
 
 			expect(byName['cairncms-extension-settings-fixture']?.settings).toEqual({ status: 'available' });
 

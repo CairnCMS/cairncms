@@ -12,26 +12,25 @@ type Attribute = 'meta' | 'schema';
  * Alignment changes only the current side, so inherited folder references cannot safely change interpretation.
  */
 export function reconcileDesiredSchema<T extends Snapshot | PortableSnapshot>(current: Snapshot, desired: T): T {
-	const currentCollections = new Map((current.collections ?? []).map((entry) => [entry.collection, entry]));
+	const currentCollections = new Map(current.collections.map((entry) => [entry.collection, entry]));
 
-	const currentFields = new Map(
-		(current.fields ?? []).map((entry) => [entityKey(entry.collection, entry.field), entry])
-	);
+	const currentFields = new Map(current.fields.map((entry) => [entityKey(entry.collection, entry.field), entry]));
 
-	const currentRelations = new Map(
-		(current.relations ?? []).map((entry) => [entityKey(entry.collection, entry.field), entry])
-	);
+	const currentRelations = new Map(current.relations.map((entry) => [entityKey(entry.collection, entry.field), entry]));
 
 	return {
 		...desired,
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- An uploaded snapshot doesn't have to include every list.
 		collections: (desired.collections ?? []).map((entry) => {
 			const currentEntry = currentCollections.get(entry.collection);
 			return currentEntry ? reconcileCollection(currentEntry, entry) : entry;
 		}),
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- An uploaded snapshot doesn't have to include every list.
 		fields: (desired.fields ?? []).map((entry) => {
 			const currentEntry = currentFields.get(entityKey(entry.collection, entry.field));
 			return currentEntry ? reconcileField(currentEntry, entry) : entry;
 		}),
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- An uploaded snapshot doesn't have to include every list.
 		relations: (desired.relations ?? []).map((entry) => {
 			const currentEntry = currentRelations.get(entityKey(entry.collection, entry.field));
 			return currentEntry ? reconcileRelation(currentEntry, entry) : entry;

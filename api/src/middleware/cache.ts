@@ -11,7 +11,7 @@ import { shouldSkipCache } from '../utils/should-skip-cache.js';
 const checkCacheMiddleware: RequestHandler = asyncHandler(async (req, res, next) => {
 	const { cache } = getCache();
 
-	if (req.method.toLowerCase() !== 'get' && req.originalUrl?.startsWith('/graphql') === false) return next();
+	if (req.method.toLowerCase() !== 'get' && req.originalUrl.startsWith('/graphql') === false) return next();
 	if (env['CACHE_ENABLED'] !== true) return next();
 	if (!cache) return next();
 

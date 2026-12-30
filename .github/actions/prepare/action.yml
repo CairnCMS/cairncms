@@ -11,7 +11,7 @@ inputs:
   node-version:
     description: Node.js version to install
     required: false
-    default: '22'
+    default: '24'
 
 runs:
   using: 'composite'
@@ -23,7 +23,7 @@ runs:
         registry-url: ${{ inputs.registry }}
 
     - name: Install pnpm
-      uses: pnpm/action-setup@v4
+      uses: pnpm/action-setup@v6
 
     - name: Get cache info
       id: cache-info
@@ -42,12 +42,12 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      run: pnpm install
+      run: pnpm install --frozen-lockfile
 
     - name: Build
       if: inputs.build == 'true'
       shell: bash
       env:
-        npm_config_workspace_concurrency: 1
+        pnpm_config_workspace_concurrency: 1
         NODE_OPTIONS: --max_old_space_size=6144
       run: pnpm run build

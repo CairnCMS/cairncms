@@ -12,40 +12,40 @@ const parseLocaltime = (columnType?: string) => {
 
 export class FnHelperPostgres extends FnHelper {
 	year(table: string, column: string, options: FnHelperOptions): Knex.Raw {
-		return this.knex.raw(`EXTRACT(YEAR FROM ??.??${parseLocaltime(options?.type)})`, [table, column]);
+		return this.knex.raw(`EXTRACT(YEAR FROM ??.??${parseLocaltime(options.type)})`, [table, column]);
 	}
 
 	month(table: string, column: string, options: FnHelperOptions): Knex.Raw {
-		return this.knex.raw(`EXTRACT(MONTH FROM ??.??${parseLocaltime(options?.type)})`, [table, column]);
+		return this.knex.raw(`EXTRACT(MONTH FROM ??.??${parseLocaltime(options.type)})`, [table, column]);
 	}
 
 	week(table: string, column: string, options: FnHelperOptions): Knex.Raw {
-		return this.knex.raw(`EXTRACT(WEEK FROM ??.??${parseLocaltime(options?.type)})`, [table, column]);
+		return this.knex.raw(`EXTRACT(WEEK FROM ??.??${parseLocaltime(options.type)})`, [table, column]);
 	}
 
 	day(table: string, column: string, options: FnHelperOptions): Knex.Raw {
-		return this.knex.raw(`EXTRACT(DAY FROM ??.??${parseLocaltime(options?.type)})`, [table, column]);
+		return this.knex.raw(`EXTRACT(DAY FROM ??.??${parseLocaltime(options.type)})`, [table, column]);
 	}
 
 	weekday(table: string, column: string, options: FnHelperOptions): Knex.Raw {
-		return this.knex.raw(`EXTRACT(DOW FROM ??.??${parseLocaltime(options?.type)})`, [table, column]);
+		return this.knex.raw(`EXTRACT(DOW FROM ??.??${parseLocaltime(options.type)})`, [table, column]);
 	}
 
 	hour(table: string, column: string, options: FnHelperOptions): Knex.Raw {
-		return this.knex.raw(`EXTRACT(HOUR FROM ??.??${parseLocaltime(options?.type)})`, [table, column]);
+		return this.knex.raw(`EXTRACT(HOUR FROM ??.??${parseLocaltime(options.type)})`, [table, column]);
 	}
 
 	minute(table: string, column: string, options: FnHelperOptions): Knex.Raw {
-		return this.knex.raw(`EXTRACT(MINUTE FROM ??.??${parseLocaltime(options?.type)})`, [table, column]);
+		return this.knex.raw(`EXTRACT(MINUTE FROM ??.??${parseLocaltime(options.type)})`, [table, column]);
 	}
 
 	second(table: string, column: string, options: FnHelperOptions): Knex.Raw {
-		return this.knex.raw(`EXTRACT(SECOND FROM ??.??${parseLocaltime(options?.type)})`, [table, column]);
+		return this.knex.raw(`EXTRACT(SECOND FROM ??.??${parseLocaltime(options.type)})`, [table, column]);
 	}
 
 	count(table: string, column: string, options?: FnHelperOptions): Knex.Raw {
 		const collectionName = options?.originalCollectionName || table;
-		const type = this.schema.collections?.[collectionName]?.fields?.[column]?.type ?? 'unknown';
+		const type = this.schema.collections[collectionName]?.fields[column]?.type ?? 'unknown';
 
 		if (type === 'json') {
 			const { dbType } = this.schema.collections[table]!.fields[column]!;

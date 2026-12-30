@@ -6,6 +6,7 @@
 		"moduleResolution": "Node16",
 		"verbatimModuleSyntax": true,
 		"lib": ["DOM", "ES2022"],
+		"types": ["node"],
 		"strict": true,
 		"esModuleInterop": true,
 		"skipLibCheck": true,

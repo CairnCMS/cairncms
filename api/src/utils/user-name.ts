@@ -1,6 +1,6 @@
 import type { User } from '@cairncms/types';
 
-export function userName(user: Partial<User>): string {
+export function userName(user: Partial<User> | undefined): string {
 	if (!user) {
 		return 'Unknown User';
 	}

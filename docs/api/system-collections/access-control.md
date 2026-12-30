@@ -70,7 +70,11 @@ Content-Type: application/json
 }
 ```
 
-`email` accepts a single email or an array. `role` is the UUID of the role to assign on acceptance. `invite_url` is optional; without it, the email points at `<PUBLIC_URL>/admin/accept-invite`. When supplied, the URL must be on the configured `USER_INVITE_URL_ALLOW_LIST` to prevent open-redirect attacks.
+`email` accepts a single email or an array. `role` is the UUID of the role the invited user gets. It's assigned when the invitation is created, or changed when an invited user is invited again with a different role. `invite_url` is optional. Without it, the email points at `<PUBLIC_URL>/admin/accept-invite`. When supplied, the URL must be on the configured `USER_INVITE_URL_ALLOW_LIST` to prevent open-redirect attacks.
+
+The caller must be an administrator, or have permission to create or update users. Other callers are refused before any address is checked. That includes requests without a signed-in user when the Public role has neither permission. When the Public role can create users, visitors can invite themselves, for example to sign up.
+
+A role preset doesn't limit which roles an invite can assign. To limit role assignments, add a validation rule on `role` to the create permission. If callers can also change an existing invitation's role, add the same rule to the update permission.
 
 ### `POST /users/invite/accept`
 

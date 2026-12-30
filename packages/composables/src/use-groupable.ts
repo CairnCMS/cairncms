@@ -163,15 +163,16 @@ export function useGroupableParent(
 
 	// It takes a tick before all children are rendered, this will make sure the start state of the
 	// children matches the start selection
+	// eslint-disable-next-line @typescript-eslint/no-floating-promises -- nextTick resolves after the next render, and updateChildren only sets refs.
 	nextTick().then(updateChildren);
 
 	watch(
-		() => options?.mandatory?.value,
+		() => options.mandatory?.value,
 		(newValue, oldValue) => {
 			if (isEqual(newValue, oldValue)) return;
 
 			// If you're required to select a value, make sure a value is selected on first render
-			if (!selection.value || (selection.value.length === 0 && options?.mandatory?.value === true)) {
+			if (selection.value.length === 0 && options.mandatory?.value === true) {
 				if (items.value[0]) selection.value = [getValueForItem(items.value[0])];
 			}
 		}
@@ -187,7 +188,7 @@ export function useGroupableParent(
 		const value = getValueForItem(item);
 
 		// If you're required to select a value, make sure a value is selected on first render
-		if (selection.value.length === 0 && options?.mandatory?.value === true && items.value.length === 1) {
+		if (selection.value.length === 0 && options.mandatory?.value === true && items.value.length === 1) {
 			selection.value = [value];
 		}
 
@@ -205,7 +206,7 @@ export function useGroupableParent(
 
 	// Toggle the active state for the given item
 	function toggle(item: GroupableInstance) {
-		if (options?.multiple?.value === true) {
+		if (options.multiple?.value === true) {
 			toggleMultiple(item);
 		} else {
 			toggleSingle(item);
@@ -219,7 +220,7 @@ export function useGroupableParent(
 	function toggleSingle(item: GroupableInstance) {
 		const itemValue = getValueForItem(item);
 
-		if (selection.value[0] === itemValue && options?.mandatory?.value !== true) {
+		if (selection.value[0] === itemValue && options.mandatory?.value !== true) {
 			selection.value = [];
 			return;
 		}
@@ -235,7 +236,7 @@ export function useGroupableParent(
 		// Remove the item if it is already selected. Don't remove it if it's the last item and
 		// the mandatory option is set
 		if (selection.value.includes(itemValue)) {
-			if (options?.mandatory?.value === true && selection.value.length === 1) {
+			if (options.mandatory?.value === true && selection.value.length === 1) {
 				updateChildren();
 				return;
 			}
@@ -245,7 +246,7 @@ export function useGroupableParent(
 		}
 
 		// Don't add it if when we're already at the maximum number of selections
-		if (options?.max?.value && options.max.value !== -1 && selection.value.length >= options.max.value) {
+		if (options.max?.value && options.max.value !== -1 && selection.value.length >= options.max.value) {
 			// Even though we don't alter selection, we should flush the internal active state of
 			// the children to make sure we don't have any invalid internal active states
 			updateChildren();

@@ -9,7 +9,6 @@ import { validateQuery } from '../utils/validate-query.js';
 
 const sanitizeQueryMiddleware: RequestHandler = (req, _res, next) => {
 	req.sanitizedQuery = {};
-	if (!req.query) return;
 
 	req.sanitizedQuery = sanitizeQuery(
 		{

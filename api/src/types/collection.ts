@@ -17,5 +17,5 @@ export type Collection = {
 	collection: string;
 	fields?: Field[];
 	meta: CollectionMeta | null;
-	schema: Table | null;
+	schema?: Table | null;
 };

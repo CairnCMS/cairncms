@@ -358,9 +358,11 @@ export default class MySQL implements SchemaInspector {
 		// Mapping casts "RowDataPacket" object from mysql to plain JS object
 
 		if (table) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- knex raw results are unchecked, and the driver can resolve undefined.
 			return result?.[0]?.filter((row) => row.table === table).map((row) => ({ ...row })) ?? [];
 		}
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- knex raw results are unchecked, and the driver can resolve undefined.
 		return result?.[0]?.map((row) => ({ ...row })) ?? [];
 	}
 }

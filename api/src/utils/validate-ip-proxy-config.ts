@@ -27,6 +27,6 @@ export function validateIpProxyConfig(): void {
 	try {
 		express().set('trust proxy', normalizeTrustProxy(env['IP_TRUST_PROXY']));
 	} catch (error) {
-		throw new Error(`"IP_TRUST_PROXY" is invalid: ${(error as Error).message}`);
+		throw new Error(`"IP_TRUST_PROXY" is invalid: ${(error as Error).message}`, { cause: error });
 	}
 }

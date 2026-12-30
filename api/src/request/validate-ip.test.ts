@@ -17,7 +17,7 @@ afterEach(() => {
 
 test(`Does nothing if IP is valid`, async () => {
 	vi.mocked(getEnv).mockReturnValue({ IMPORT_IP_DENY_LIST: [] });
-	await validateIP(sample.ip, sample.url);
+	await expect(validateIP(sample.ip, sample.url)).resolves.toBeUndefined();
 });
 
 test(`Throws error if passed IP is denylisted`, async () => {

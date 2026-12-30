@@ -125,7 +125,7 @@ export async function buildConfinedServerEntry(options: BuildConfinedServerEntry
 
 	await assertContained(containedInputs(result.metafile), rootAbs, realRoot);
 
-	const file = result.outputFiles?.[0];
+	const file = result.outputFiles[0];
 	if (file === undefined) throw new ConfinedBuildError('the confined server entry produced no output');
 
 	if (options.output !== undefined) {

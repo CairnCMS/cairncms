@@ -1,10 +1,10 @@
-import type { RequestHandler } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import env from '../env.js';
 import { AuthenticationService } from '../services/authentication.js';
 import asyncHandler from '../utils/async-handler.js';
 import { getPermissions } from '../utils/get-permissions.js';
 
-export const handler: RequestHandler = async (req, _res, next) => {
+export const handler = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
 	if (req.token) return next();
 	if (!req.accountability) return next();
 

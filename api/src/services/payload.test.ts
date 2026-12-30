@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Helpers } from '../../src/database/helpers/index.js';
 import { getHelpers } from '../../src/database/helpers/index.js';
 import type { Accountability, CollectionsOverview, FieldOverview, Relation } from '@cairncms/types';
-import { ItemsService, PayloadService } from '../../src/services/index.js';
+import { ItemsService, NO_QUERY_ALIASES, PayloadService } from '../../src/services/index.js';
 
 vi.mock('../../src/database/index', () => ({
 	default: vi.fn(),
@@ -320,7 +320,7 @@ describe('Integration Tests', () => {
 				const service = makeService();
 				const flatKey = `${op}->${fieldName}`;
 
-				const result = (await service.processValues('read', [{ [flatKey]: raw }])) as any[];
+				const result = (await service.processValues('read', [{ [flatKey]: raw }], NO_QUERY_ALIASES)) as any[];
 
 				expect(result[0][op][fieldName]).toBe('**********');
 			});
@@ -333,7 +333,7 @@ describe('Integration Tests', () => {
 				const service = makeService();
 				const flatKey = `${op}->${fieldName}`;
 
-				const result = (await service.processValues('read', [{ [flatKey]: count }])) as any[];
+				const result = (await service.processValues('read', [{ [flatKey]: count }], NO_QUERY_ALIASES)) as any[];
 
 				expect(result[0][op][fieldName]).toBe(count);
 			});
@@ -345,7 +345,7 @@ describe('Integration Tests', () => {
 				const service = makeService();
 				const flatKey = `${op}->${fieldName}`;
 
-				const result = (await service.processValues('read', [{ [flatKey]: value }])) as any[];
+				const result = (await service.processValues('read', [{ [flatKey]: value }], NO_QUERY_ALIASES)) as any[];
 
 				expect(result[0][op][fieldName]).toBe(value);
 			});
@@ -353,7 +353,7 @@ describe('Integration Tests', () => {
 			it('masks a numeric zero result on a concealed aggregate without corrupting it to null', async () => {
 				const service = makeService();
 
-				const result = (await service.processValues('read', [{ 'sum->tfa_secret': 0 }])) as any[];
+				const result = (await service.processValues('read', [{ 'sum->tfa_secret': 0 }], NO_QUERY_ALIASES)) as any[];
 
 				expect(result[0].sum.tfa_secret).toBe('**********');
 			});
@@ -361,7 +361,7 @@ describe('Integration Tests', () => {
 			it('passes null aggregate values through unchanged', async () => {
 				const service = makeService();
 
-				const result = (await service.processValues('read', [{ 'min->tfa_secret': null }])) as any[];
+				const result = (await service.processValues('read', [{ 'min->tfa_secret': null }], NO_QUERY_ALIASES)) as any[];
 
 				expect(result[0].min.tfa_secret).toBeNull();
 			});
@@ -369,7 +369,7 @@ describe('Integration Tests', () => {
 			it('still masks plain non-aggregate reads of concealed fields (regression)', async () => {
 				const service = makeService();
 
-				const result = (await service.processValues('read', [{ tfa_secret: 'raw-secret' }])) as any[];
+				const result = (await service.processValues('read', [{ tfa_secret: 'raw-secret' }], NO_QUERY_ALIASES)) as any[];
 
 				expect(result[0].tfa_secret).toBe('**********');
 			});
@@ -377,10 +377,14 @@ describe('Integration Tests', () => {
 			it('masks concealed aggregates in every row of a grouped result', async () => {
 				const service = makeService();
 
-				const result = (await service.processValues('read', [
-					{ 'min->tfa_secret': 'secret-A', 'max->tfa_secret': 'secret-Z', id: 1 },
-					{ 'min->tfa_secret': 'secret-B', 'max->tfa_secret': 'secret-Y', id: 2 },
-				])) as any[];
+				const result = (await service.processValues(
+					'read',
+					[
+						{ 'min->tfa_secret': 'secret-A', 'max->tfa_secret': 'secret-Z', id: 1 },
+						{ 'min->tfa_secret': 'secret-B', 'max->tfa_secret': 'secret-Y', id: 2 },
+					],
+					NO_QUERY_ALIASES
+				)) as any[];
 
 				for (const row of result) {
 					expect(row.min.tfa_secret).toBe('**********');
@@ -476,15 +480,19 @@ describe('Integration Tests', () => {
 					['auth_data', ['conceal']],
 				]);
 
-				const result = (await service.processValues('read', [
-					{
-						id: 'u1',
-						email: 'a@b.c',
-						first_name: 'Probe',
-						external_identifier: 'oauth-google|SENSITIVE-ID',
-						auth_data: '{"refresh_token":"REFRESH-TOKEN-SECRET"}',
-					},
-				])) as any[];
+				const result = (await service.processValues(
+					'read',
+					[
+						{
+							id: 'u1',
+							email: 'a@b.c',
+							first_name: 'Probe',
+							external_identifier: 'oauth-google|SENSITIVE-ID',
+							auth_data: '{"refresh_token":"REFRESH-TOKEN-SECRET"}',
+						},
+					],
+					NO_QUERY_ALIASES
+				)) as any[];
 
 				expect(result[0].external_identifier).toBe('**********');
 				expect(result[0].auth_data).toBe('**********');
@@ -504,12 +512,42 @@ describe('Integration Tests', () => {
 				expect(result[0].e).toBe('a@b.com');
 			});
 
-			it('still masks canonical concealed reads when no alias map is provided', async () => {
+			it('masks canonical concealed reads by name with NO_QUERY_ALIASES', async () => {
 				const service = usersService();
 
-				const result = (await service.processValues('read', [{ password: 'raw-hash' }])) as any[];
+				const result = (await service.processValues('read', [{ password: 'raw-hash' }], NO_QUERY_ALIASES)) as any[];
 
 				expect(result[0].password).toBe('**********');
+			});
+
+			it.each([
+				['a full payload', [{ password: 'raw-hash' }]],
+				['an empty payload', []],
+			])('rejects a read without an alias map, with %s', async (_label, payload) => {
+				const service = usersService();
+				const untyped = service as unknown as { processValues: (...args: unknown[]) => Promise<unknown> };
+
+				// @ts-expect-error: a read must name its alias map
+				const calls = [service.processValues('read', payload), untyped.processValues('read', payload, null)];
+
+				for (const call of calls) {
+					const error = await call.catch((caught: unknown) => caught);
+
+					expect(error).toBeInstanceOf(Error);
+					expect((error as Error).constructor).toBe(Error);
+
+					expect((error as Error).message).toBe(
+						'PayloadService.processValues requires an alias map for reads. Use NO_QUERY_ALIASES when the payload contains only canonical field names.'
+					);
+				}
+			});
+
+			it('accepts a write without an alias map', async () => {
+				const service = usersService();
+
+				await expect(service.processValues('update', [{ first_name: 'Probe' }])).resolves.toEqual([
+					{ first_name: 'Probe' },
+				]);
 			});
 
 			it('still masks canonical concealed reads when alias map is empty', async () => {
@@ -580,7 +618,12 @@ describe('Integration Tests', () => {
 				const parentService = usersService();
 				const childService = sharesService();
 
-				const parentResult = (await parentService.processValues('read', [{ id: 'u1', email: 'a@b.com' }])) as any[];
+				const parentResult = (await parentService.processValues(
+					'read',
+					[{ id: 'u1', email: 'a@b.com' }],
+					NO_QUERY_ALIASES
+				)) as any[];
+
 				expect(parentResult[0].id).toBe('u1');
 				expect(parentResult[0].email).toBe('a@b.com');
 

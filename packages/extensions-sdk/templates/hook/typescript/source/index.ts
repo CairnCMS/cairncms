@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 import { defineHook } from '@cairncms/extensions-sdk';
 
 export default defineHook(({ filter, action }) => {

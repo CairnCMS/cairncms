@@ -15,7 +15,7 @@ export function collectionDeleteOrder(snapshotDiff: SnapshotDiff): string[] {
 
 	for (const { collection, diff } of snapshotDiff.collections) {
 		if (!isEntityDelete(diff[0])) continue;
-		groupOf.set(collection, (diff[0] as DiffDeleted<Collection>).lhs?.meta?.group ?? null);
+		groupOf.set(collection, (diff[0] as DiffDeleted<Collection | null>).lhs?.meta?.group ?? null);
 	}
 
 	return groupOrder(groupOf, 'children-first');
@@ -32,7 +32,7 @@ export function collectionCreateOrder(snapshotDiff: SnapshotDiff): string[] {
 
 	for (const { collection, diff } of snapshotDiff.collections) {
 		if (diff[0]?.kind !== DiffKind.NEW || isNestedMetaUpdate(diff[0])) continue;
-		groupOf.set(collection, (diff[0] as DiffNew<Collection>).rhs?.meta?.group ?? null);
+		groupOf.set(collection, (diff[0] as DiffNew<Collection | null>).rhs?.meta?.group ?? null);
 	}
 
 	return groupOrder(groupOf, 'parents-first');

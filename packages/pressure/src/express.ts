@@ -13,7 +13,7 @@ export const handlePressure = (
 				res.header('Retry-After', options.retryAfter);
 			}
 
-			return next(options?.error ?? new Error('Pressure limit exceeded'));
+			return next(options.error ?? new Error('Pressure limit exceeded'));
 		}
 
 		return next();

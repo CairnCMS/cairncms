@@ -24,7 +24,7 @@ test('does not stall if elapsed time has already past the stall time', () => {
 	// intentionally advance past the stall time first
 	performanceNowSpy.mockReturnValueOnce(1000);
 
-	stall(STALL_TIME, startTime);
+	void stall(STALL_TIME, startTime);
 
 	expect(vi.getTimerCount()).toBe(0);
 });
@@ -32,7 +32,7 @@ test('does not stall if elapsed time has already past the stall time', () => {
 test('should stall for a set amount of time', () => {
 	const startTime = performance.now();
 
-	stall(STALL_TIME, startTime);
+	void stall(STALL_TIME, startTime);
 
 	expect(vi.getTimerCount()).toBe(1);
 

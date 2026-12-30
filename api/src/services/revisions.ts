@@ -10,6 +10,7 @@ export class RevisionsService extends ItemsService {
 	async revert(pk: PrimaryKey): Promise<void> {
 		const revision = await super.readOne(pk);
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can remove the revision, so this denies instead of failing.
 		if (!revision) throw new ForbiddenException();
 
 		if (!revision['data']) throw new InvalidPayloadException(`Revision doesn't contain data to revert to`);

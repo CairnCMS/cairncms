@@ -80,7 +80,7 @@ test('expandVendors expands families, passes keys through, de-duplicates, and re
 
 	assert.deepEqual(expandVendors(['sqlite3']), ['sqlite3']);
 	const mysql = vendorsOf('mysql');
-	assert.deepEqual(expandVendors(['mysql5', 'mysql']), ['mysql5', ...mysql.filter((vendor) => vendor !== 'mysql5')]);
+	assert.deepEqual(expandVendors(['mysql84', 'mysql']), ['mysql84', ...mysql.filter((vendor) => vendor !== 'mysql84')]);
 	assert.deepEqual(expandVendors(['sqlite', 'sqlite3']), ['sqlite3']);
 	assert.throws(() => expandVendors(['postgres', 'nope']), /Unknown vendor or family: nope/);
 	assert.throws(() => expandVendors(['']), /Unknown vendor or family: /);

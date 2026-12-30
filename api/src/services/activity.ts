@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@cairncms/exceptions';
-import type { Accountability } from '@cairncms/types';
+import type { Accountability, Notification } from '@cairncms/types';
 import { Action } from '@cairncms/constants';
 import { uniq } from 'lodash-es';
 import validateUUID from 'uuid-validate';
@@ -25,6 +25,8 @@ export class ActivityService extends ItemsService {
 	}
 
 	override async createOne(data: Partial<Item>, opts?: MutationOptions): Promise<PrimaryKey> {
+		const notifications: Partial<Notification>[] = [];
+
 		if (data['action'] === Action.COMMENT && typeof data['comment'] === 'string') {
 			const usersRegExp = new RegExp(/@[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}/gi);
 
@@ -70,7 +72,6 @@ export class ActivityService extends ItemsService {
 
 					for (const mention of mentions) {
 						const uuid = mention.substring(1);
-						// We only match on UUIDs in the first place. This is just an extra sanity check
 						if (validateUUID(uuid) === false) continue;
 						comment = comment.replace(new RegExp(mention, 'gm'), userPreviews[uuid] ?? '@Unknown User');
 					}
@@ -89,7 +90,7 @@ ${comment}
 						.toString()}">Click here to view.</a>
 `;
 
-					await this.notificationsService.createOne({
+					notifications.push({
 						recipient: userID,
 						sender: sender['id'],
 						subject: `You were mentioned in ${data['collection']}`,
@@ -107,6 +108,16 @@ ${comment}
 			}
 		}
 
-		return super.createOne(data, opts);
+		const primaryKey = await super.createOne(data, opts);
+
+		for (const notification of notifications) {
+			try {
+				await this.notificationsService.createOne(notification);
+			} catch {
+				logger.error(`Couldn't notify user ${notification.recipient} of a comment mention`);
+			}
+		}
+
+		return primaryKey;
 	}
 }

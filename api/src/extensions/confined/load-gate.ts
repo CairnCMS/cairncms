@@ -136,9 +136,10 @@ function matchesDiscovered(extension: Extension, manifestName: string, options: 
 		if (options.path.app !== extension.entrypoint.app || options.path.api !== extension.entrypoint.api) return false;
 		if (options.entries.length !== extension.entries.length) return false;
 
-		return options.entries.every(
-			(entry, index) => entry.type === extension.entries[index]?.type && entry.name === extension.entries[index]?.name
-		);
+		return options.entries.every((entry, index) => {
+			const loaded = extension.entries[index];
+			return loaded !== undefined && entry.type === loaded.type && entry.name === loaded.name;
+		});
 	}
 
 	return false;

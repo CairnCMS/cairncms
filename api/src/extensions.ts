@@ -69,9 +69,14 @@ import {
 } from './extensions/confined/load-gate.js';
 import { resolveSettingsSubjects, safeExtensionName } from './extensions/settings-subjects.js';
 import { resolveConfinedRuntime, type ConfinedSupervisor } from './extensions/confined/supervisor.js';
-import { describePosture, type SandboxPosture } from './extensions/confined/sandbox-hardening.js';
+import {
+	describeLayersNotRetained,
+	describePosture,
+	type SandboxPosture,
+} from './extensions/confined/sandbox-hardening.js';
 import getModuleDefault from './utils/get-module-default.js';
 import { filterServerExtensions } from './utils/filter-server-extensions.js';
+import { isAppOnlyBundle } from './utils/is-app-only-bundle.js';
 import { sanitizeExtensionError, type SanitizedExtensionError } from './utils/sanitize-extension-error.js';
 import { safeLogFragment } from './utils/safe-log-fragment.js';
 import { JobQueue } from './utils/job-queue.js';
@@ -94,7 +99,7 @@ export function getExtensionManager(): ExtensionManager {
 type BundleConfig = {
 	endpoints: { name: string; config: EndpointConfig }[];
 	hooks: { name: string; config: HookConfig }[];
-	operations: { name: string; config: OperationApiConfig }[];
+	operations: { name?: string; config: OperationApiConfig }[];
 };
 
 // Only available owners expose their raw subject and declaration; others expose sanitized diagnostics.
@@ -391,6 +396,10 @@ export class ExtensionManager {
 		this.confinedRuntimePosture = resolution.posture;
 
 		logger.info(describePosture(resolution.posture));
+
+		if (resolution.layersNotRetained.length > 0) {
+			logger.warn(describeLayersNotRetained(resolution.layersNotRetained));
+		}
 	}
 
 	/**
@@ -584,7 +593,13 @@ export class ExtensionManager {
 				? discovered
 				: discovered.filter((extension) => APP_EXTENSION_TYPES.includes(extension.type as any) === false);
 
-			this.discoveredAppExtensions = discovered.filter((extension) => isIn(extension.type, APP_EXTENSION_TYPES));
+			// A confined app-only bundle stays on the confined path, whose load gate refuses it.
+			this.discoveredAppExtensions = discovered.filter(
+				(extension) =>
+					isIn(extension.type, APP_EXTENSION_TYPES) ||
+					(isAppOnlyBundle(extension) && extension.runtime !== CONFINED_RUNTIME)
+			);
+
 			discoverySucceeded = true;
 		} catch (err: any) {
 			const reason = sanitizeExtensionError(err, 'DISCOVERY_FAILED');

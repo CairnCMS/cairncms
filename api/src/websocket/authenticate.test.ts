@@ -227,7 +227,7 @@ describe('ConnectionAuth closed-state guard', () => {
 });
 
 describe('ConnectionAuth admission reclaim', () => {
-	async function reclaimsOnClose(reach: (auth: ConnectionAuth) => Promise<void>) {
+	async function expectReclaimedOnClose(reach: (auth: ConnectionAuth) => Promise<void>) {
 		const admission = new Admission({ process: 100, ip: 100, user: 100, transports: { rest: 1 } });
 		const lease = admission.reserve('rest', CONTEXT.ip)!;
 		const auth = new ConnectionAuth(CONTEXT, lease, DEPS);
@@ -241,16 +241,16 @@ describe('ConnectionAuth admission reclaim', () => {
 
 	it('reclaims after an authenticated outcome', async () => {
 		resolver.mockResolvedValue(userIdentity('alice'));
-		await reclaimsOnClose((auth) => auth.authenticate('token').then(() => undefined));
+		await expectReclaimedOnClose((auth) => auth.authenticate('token').then(() => undefined));
 	});
 
 	it('reclaims after a rejected outcome', async () => {
 		resolver.mockRejectedValue(new Error('bad token'));
-		await reclaimsOnClose((auth) => auth.authenticate('token').then(() => undefined));
+		await expectReclaimedOnClose((auth) => auth.authenticate('token').then(() => undefined));
 	});
 
 	it('reclaims after a different-user outcome', async () => {
-		await reclaimsOnClose(async (auth) => {
+		await expectReclaimedOnClose(async (auth) => {
 			resolver.mockResolvedValueOnce(userIdentity('alice'));
 			await auth.authenticate('token');
 			resolver.mockResolvedValueOnce(userIdentity('bob'));

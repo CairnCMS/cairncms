@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { Request, Response } from 'express';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const emitFilter = vi.fn(async () => false);
@@ -17,15 +17,12 @@ async function run(originalUrl: string): Promise<{ error: any; req: Request }> {
 	} as unknown as Request;
 
 	const res = {} as Response;
-	let error: unknown;
+	const next = vi.fn();
 
-	const next = ((err?: unknown) => {
-		error = err;
-	}) as NextFunction;
+	notFound(req, res, next);
+	await vi.waitFor(() => expect(next).toHaveBeenCalled());
 
-	await notFound(req, res, next);
-
-	return { error, req };
+	return { error: next.mock.calls[0]![0], req };
 }
 
 describe('not found handler diagnostic', () => {

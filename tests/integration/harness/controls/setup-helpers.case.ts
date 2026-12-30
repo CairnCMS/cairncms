@@ -71,33 +71,35 @@ const helpers: Array<[string, string, (api: Api) => Promise<unknown>]> = [
 for (const [name, endpoint, invoke] of helpers)
 	for (const mode of ['valid', 'rejected-400', 'rejected-500', 'missing-data', 'empty-data'])
 		test(`${name} helper handles ${mode}`, async () => {
-			const server = createServer(async (request, response) => {
-				const chunks: Buffer[] = [];
-				for await (const chunk of request) chunks.push(chunk);
-				const payload = JSON.parse(Buffer.concat(chunks).toString() || '{}');
-				const path = request.url!.split('?')[0];
-				response.setHeader('content-type', 'application/json');
+			const server = createServer((request, response) => {
+				void (async () => {
+					const chunks: Buffer[] = [];
+					for await (const chunk of request) chunks.push(chunk);
+					const payload = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+					const path = request.url!.split('?')[0];
+					response.setHeader('content-type', 'application/json');
 
-				if (path === endpoint && mode.startsWith('rejected')) {
-					response.statusCode = Number(mode.slice(-3));
+					if (path === endpoint && mode.startsWith('rejected')) {
+						response.statusCode = Number(mode.slice(-3));
 
-					response.end(
-						JSON.stringify({
-							errors: [{ message: `SETUP_REJECTION_DETAIL ${secret}`, extensions: { code: 'INVALID_PAYLOAD' } }],
-						})
-					);
-				} else if (path === endpoint && ['missing-data', 'empty-data'].includes(mode)) {
-					response.end(mode === 'missing-data' ? '{}' : '{"data":{}}');
-				} else {
-					const row = { ...payload, id: 'fixture-id' };
-					if (path.startsWith('/fields/')) row.collection = path.split('/')[2];
+						response.end(
+							JSON.stringify({
+								errors: [{ message: `SETUP_REJECTION_DETAIL ${secret}`, extensions: { code: 'INVALID_PAYLOAD' } }],
+							})
+						);
+					} else if (path === endpoint && ['missing-data', 'empty-data'].includes(mode)) {
+						response.end(mode === 'missing-data' ? '{}' : '{"data":{}}');
+					} else {
+						const row = { ...payload, id: 'fixture-id' };
+						if (path.startsWith('/fields/')) row.collection = path.split('/')[2];
 
-					response.end(
-						JSON.stringify({
-							data: request.method === 'GET' && path === '/roles' ? [{ id: 'role-id', name: 'Role' }] : row,
-						})
-					);
-				}
+						response.end(
+							JSON.stringify({
+								data: request.method === 'GET' && path === '/roles' ? [{ id: 'role-id', name: 'Role' }] : row,
+							})
+						);
+					}
+				})();
 			});
 
 			server.listen(0, '127.0.0.1');

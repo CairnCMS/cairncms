@@ -23,10 +23,10 @@ export const respond: RequestHandler = asyncHandler(async (req, res) => {
 		exceedsMaxSize = valueSize > maxSize;
 	}
 
-	const isAuthRoute = req.originalUrl?.startsWith('/auth') ?? false;
+	const isAuthRoute = req.originalUrl.startsWith('/auth');
 
 	const isCacheableRequest =
-		(req.method.toLowerCase() === 'get' || req.originalUrl?.startsWith('/graphql')) && !isAuthRoute;
+		(req.method.toLowerCase() === 'get' || req.originalUrl.startsWith('/graphql')) && !isAuthRoute;
 
 	const uncacheableControl = isWebhookTriggerRoute(req) ? 'no-store' : 'no-cache';
 
@@ -94,6 +94,7 @@ export const respond: RequestHandler = asyncHandler(async (req, res) => {
 			return res.status(200).send(exportService.transform(res.locals['payload']?.data, 'xml'));
 		}
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The export format can also be yaml, which the published Query type leaves out.
 		if (req.sanitizedQuery.export === 'csv') {
 			res.attachment(`${filename}.csv`);
 			res.set('Content-Type', 'text/csv');

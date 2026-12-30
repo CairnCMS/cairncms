@@ -78,6 +78,18 @@ const bundle = {
 	],
 };
 
+const discoveredBundle = {
+	name: 'cairncms-extension-app-bundle',
+	type: 'bundle',
+	local: true,
+	version: '1.0.0',
+	status: 'discovered',
+	entries: [
+		{ name: 'cairn-app-bundle-interface', type: 'interface' },
+		{ name: 'cairn-app-bundle-display', type: 'display' },
+	],
+};
+
 const sandboxedBundle = {
 	name: 'cairncms-extension-api-metric',
 	type: 'bundle',
@@ -491,6 +503,26 @@ describe('Settings Extensions collection', () => {
 			expect(entries.exists()).toBe(true);
 			expect(entries.text()).toContain('cairn-bundle-interface');
 			expect(entries.text()).toContain('cairn-bundle-endpoint');
+		});
+
+		it('presents a discovered bundle as a browser app with its nested extensions', async () => {
+			vi.mocked(api.get).mockResolvedValue({ data: { data: [discoveredBundle] } });
+
+			const wrapper = mountCollection();
+			await flushPromises();
+			await rowFor(wrapper, 'cairncms-extension-app-bundle')!.trigger('click');
+			await nextTick();
+
+			const runtime = wrapper.find('.v-dialog .detail-runtime').text();
+			expect(runtime).toContain('Browser App');
+			expect(runtime).not.toContain('Full Authority');
+
+			expect(wrapper.find('.v-dialog .v-notice[data-type="success"]').text()).toContain('Discovered on this instance.');
+			expect(wrapper.find('.v-dialog').text()).not.toContain('Loaded and running on the server');
+
+			const entries = wrapper.find('.v-dialog .detail-entries').text();
+			expect(entries).toContain('cairn-app-bundle-interface');
+			expect(entries).toContain('cairn-app-bundle-display');
 		});
 
 		it('renders declared capabilities and defaults an omitted request method to GET', async () => {

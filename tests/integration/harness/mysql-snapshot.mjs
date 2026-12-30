@@ -152,7 +152,6 @@ export async function snapshotInventory(
 	assert(vendor, 'Snapshot inventory requires a vendor');
 	assert(snapshotVendors.includes(vendor), 'Unsupported snapshot vendor');
 	const maria = familyOf(vendor) === 'maria';
-	const modern = familyOf(vendor) === 'mysql' && vendor !== 'mysql5';
 
 	const query = async (builder) => {
 		signal?.throwIfAborted();
@@ -169,19 +168,15 @@ export async function snapshotInventory(
 	/** @type {{schema: Record<string, Record<string, unknown>[]>, rows: Record<string, Record<string, unknown>[]>}} */
 	const result = { schema: {}, rows: {} };
 	// MySQL caches these statistics; restoration checks require the current auto-increment values.
-	if (modern) await query(database.raw('SET SESSION information_schema_stats_expiry=0'));
+	if (!maria) await query(database.raw('SET SESSION information_schema_stats_expiry=0'));
 
 	for (const [table, scope, original] of definitions) {
-		// MySQL 5.7 has no enforced checks; the pinned engines expose different index metadata.
-		if (vendor === 'mysql5' && table === 'check_constraints') continue;
 		let fields = original;
 
-		if (!modern && table === 'statistics') {
-			fields = fields.filter((field) => !['IS_VISIBLE', 'EXPRESSION'].includes(field));
-			if (maria) fields = [...fields, 'IGNORED'];
-		}
+		if (maria && table === 'statistics')
+			fields = [...fields.filter((field) => !['IS_VISIBLE', 'EXPRESSION'].includes(field)), 'IGNORED'];
 
-		if (!modern && table === 'table_constraints') fields = fields.filter((field) => field !== 'ENFORCED');
+		if (maria && table === 'table_constraints') fields = fields.filter((field) => field !== 'ENFORCED');
 		if (maria && table === 'check_constraints') fields = [...fields, 'TABLE_NAME', 'LEVEL'];
 
 		const rows = await query(

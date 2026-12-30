@@ -14,11 +14,11 @@ export default async function count(collection: string): Promise<void> {
 		const count = Number(records[0]!.count);
 
 		process.stdout.write(`${count}\n`);
-		database.destroy();
+		await database.destroy();
 		process.exit(0);
 	} catch (err: any) {
 		logger.error(err);
-		database.destroy();
+		await database.destroy();
 		process.exit(1);
 	}
 }

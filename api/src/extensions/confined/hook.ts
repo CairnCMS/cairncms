@@ -56,6 +56,7 @@ function withinBytes(value: unknown, cap: number): boolean {
 	let serialized: string;
 
 	try {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JSON.stringify returns undefined for undefined, functions, and symbols.
 		serialized = JSON.stringify(value) ?? 'null';
 	} catch {
 		return false;

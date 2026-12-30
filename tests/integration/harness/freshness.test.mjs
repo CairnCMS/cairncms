@@ -123,3 +123,17 @@ for (const mode of ['failed build', 'inputs changed during build'])
 			await rm(root, { recursive: true, force: true });
 		}
 	});
+
+test('the build fixture carries the repository pnpm pin', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'cairn-freshness-'));
+
+	try {
+		await seedBuildWorkspace(root);
+		const seeded = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+		const repository = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'));
+		assert.match(repository.packageManager, /^pnpm@/);
+		assert.equal(seeded.packageManager, repository.packageManager);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});

@@ -182,6 +182,7 @@ export async function activateRealtime(deps: RealtimeDeps): Promise<RealtimeActi
 					return;
 				}
 
+				// eslint-disable-next-line @typescript-eslint/no-floating-promises -- runUpgrade catches its failure and rejects the socket.
 				void target.handleUpgrade(req, socket, head);
 			},
 			stop,

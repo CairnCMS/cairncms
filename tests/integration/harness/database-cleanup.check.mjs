@@ -12,7 +12,7 @@ import { dropDatabase } from '../fixtures/drop-database.mjs';
 
 async function withLockedDatabase(use) {
 	const directory = await mkdtemp(join(tmpdir(), 'cairn-database-cleanup-'));
-	const definition = databaseVendors.mysql5;
+	const definition = databaseVendors.mysql84;
 	const name = `test_${randomUUID().replaceAll('-', '')}`;
 	let container;
 	let admin;
@@ -98,7 +98,7 @@ test(
 			});
 
 			try {
-				await Promise.all([dropDatabase(admin, name, 'mysql5'), unlock]);
+				await Promise.all([dropDatabase(admin, name, 'mysql84'), unlock]);
 
 				const [remaining] = await admin.raw(
 					'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
@@ -115,7 +115,7 @@ test(
 
 test('blocked database deletion still fails at its own deadline', { timeout: 180_000 }, async () => {
 	await withLockedDatabase(async ({ admin, name }) => {
-		await assert.rejects(dropDatabase(admin, name, 'mysql5'), (error) => {
+		await assert.rejects(dropDatabase(admin, name, 'mysql84'), (error) => {
 			assert.equal(error.name, 'KnexTimeoutError');
 			assert.equal(error.timeout, 60_000);
 			return true;

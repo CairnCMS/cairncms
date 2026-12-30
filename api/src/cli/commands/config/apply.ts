@@ -114,13 +114,13 @@ export async function configApply(
 
 	if ((await hasDatabaseConnection(database)) === false) {
 		logger.error(`Can't connect to the database.`);
-		database.destroy();
+		await database.destroy();
 		process.exit(3);
 	}
 
 	if ((await isInstalled()) === false) {
 		logger.error(`System tables are not installed on this database. Please run "cairncms bootstrap" first.`);
-		database.destroy();
+		await database.destroy();
 		process.exit(3);
 	}
 
@@ -132,7 +132,7 @@ export async function configApply(
 		yes: options?.yes === true,
 	});
 
-	database.destroy();
+	await database.destroy();
 	process.exit(exitCode);
 }
 

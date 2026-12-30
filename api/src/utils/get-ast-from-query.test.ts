@@ -1,5 +1,6 @@
-import type { Accountability, Permission, SchemaOverview } from '@cairncms/types';
+import type { Accountability, Permission, Query, SchemaOverview } from '@cairncms/types';
 import { describe, expect, it, vi } from 'vitest';
+import type { AST, FieldNode, FunctionFieldNode, M2ONode, NestedCollectionNode } from '../types/index.js';
 import getASTFromQuery from './get-ast-from-query.js';
 
 vi.mock('../database/index', () => ({
@@ -272,5 +273,158 @@ describe('getASTFromQuery strict mode', () => {
 		await expect(
 			getASTFromQuery('directus_users', { fields: ['year)(birthday'] }, makeStrictSchema(), { strict: true })
 		).rejects.toThrow('Invalid field path');
+	});
+});
+
+function makeAliasSchema(): SchemaOverview {
+	return {
+		collections: {
+			directus_users: makeCollection('directus_users', {
+				label: makeField('label'),
+				token: makeField('token'),
+				secret: makeField('secret'),
+				org: makeField('org', 'uuid'),
+				team: makeField('team', 'uuid'),
+				favorite: makeField('favorite'),
+				favorite_collection: makeField('favorite_collection'),
+			}),
+			orgs: makeCollection('orgs', { name: makeField('name'), secret: makeField('secret') }),
+			teams: makeCollection('teams', { name: makeField('name'), secret: makeField('secret') }),
+		},
+		relations: [
+			{ collection: 'directus_users', field: 'org', related_collection: 'orgs', schema: null, meta: null },
+			{ collection: 'directus_users', field: 'team', related_collection: 'teams', schema: null, meta: null },
+			{
+				collection: 'directus_users',
+				field: 'favorite',
+				related_collection: null,
+				schema: null,
+				meta: { one_collection_field: 'favorite_collection', one_allowed_collections: ['orgs', 'teams'] },
+			},
+		],
+	} as unknown as SchemaOverview;
+}
+
+/** `_alias` is accepted in `deep` at runtime but absent from the deep query type. */
+const deepWith = (deep: Record<string, unknown>) => deep as NonNullable<Query['deep']>;
+
+const relationNamed = (ast: AST, fieldKey: string) =>
+	ast.children.find((child) => child.fieldKey === fieldKey) as M2ONode;
+
+const resolved = (children: (NestedCollectionNode | FieldNode | FunctionFieldNode)[]) =>
+	children.map((child) => [child.fieldKey, child.type === 'a2o' ? child.names : child.name]);
+
+describe('getASTFromQuery aliases at each level', () => {
+	it('keeps the root alias map after parsing a relation with its own aliases', async () => {
+		const ast = await getASTFromQuery(
+			'directus_users',
+			{ fields: ['t', 'org.n'], alias: { t: 'token' }, deep: deepWith({ org: { _alias: { n: 'name' } } }) },
+			makeAliasSchema()
+		);
+
+		expect(ast.query.alias).toEqual({ t: 'token' });
+		expect(ast.children.find((child) => child.fieldKey === 't')).toMatchObject({ type: 'field', name: 'token' });
+
+		const org = relationNamed(ast, 'org');
+
+		expect(org.query.alias).toEqual({ n: 'name' });
+		expect(resolved(org.children)).toEqual([['n', 'name']]);
+	});
+
+	it.each([
+		['org first', ['org.name', 'team.name']],
+		['team first', ['team.name', 'org.name']],
+	])('resolves each sibling relation through its own aliases, %s', async (_order, fields) => {
+		const ast = await getASTFromQuery(
+			'directus_users',
+			{ fields, deep: deepWith({ org: { _alias: { name: 'secret' } } }) },
+			makeAliasSchema()
+		);
+
+		expect(resolved(relationNamed(ast, 'org').children)).toEqual([['name', 'secret']]);
+		expect(resolved(relationNamed(ast, 'team').children)).toEqual([['name', 'name']]);
+	});
+
+	it('resolves a nested level without aliases of its own as written', async () => {
+		const ast = await getASTFromQuery(
+			'directus_users',
+			{ fields: ['name', 'org.name'], alias: { name: 'label' } },
+			makeAliasSchema()
+		);
+
+		expect(ast.children.find((child) => child.fieldKey === 'name')).toMatchObject({ type: 'field', name: 'label' });
+		expect(resolved(relationNamed(ast, 'org').children)).toEqual([['name', 'name']]);
+	});
+
+	it('keeps a field named after an object built-in when an unrelated alias is present', async () => {
+		const schema = makeAliasSchema();
+		schema.collections['directus_users']!.fields['toString'] = makeField('toString');
+		schema.collections['orgs']!.fields['toString'] = makeField('toString');
+
+		const ast = await getASTFromQuery(
+			'directus_users',
+			{
+				fields: ['toString', 't', 'org.toString'],
+				alias: { t: 'token' },
+				deep: deepWith({ org: { _alias: { n: 'name' } } }),
+			},
+			schema
+		);
+
+		expect(ast.children.find((child) => child.fieldKey === 'toString')).toMatchObject({
+			type: 'field',
+			name: 'toString',
+		});
+
+		expect(resolved(relationNamed(ast, 'org').children)).toEqual([['toString', 'toString']]);
+	});
+
+	it('parses each collection of a many-to-any relation with its own aliases', async () => {
+		const ast = await getASTFromQuery(
+			'directus_users',
+			{
+				fields: ['favorite:orgs.n', 'favorite:teams.n'],
+				deep: deepWith({
+					'favorite:orgs': { _alias: { n: 'name' } },
+					'favorite:teams': { _alias: { n: 'secret' } },
+				}),
+			},
+			makeAliasSchema()
+		);
+
+		const favorite = ast.children.find((child) => child.fieldKey === 'favorite');
+
+		expect(favorite?.type).toBe('a2o');
+		if (favorite?.type !== 'a2o') return;
+
+		expect(resolved(favorite.children['orgs']!)).toEqual([['n', 'name']]);
+		expect(resolved(favorite.children['teams']!)).toEqual([['n', 'secret']]);
+		expect(favorite.query['orgs']?.alias).toEqual({ n: 'name' });
+		expect(favorite.query['teams']?.alias).toEqual({ n: 'secret' });
+	});
+
+	it('adds only the level own aliases when expanding a wildcard', async () => {
+		const ast = await getASTFromQuery(
+			'directus_users',
+			{
+				fields: ['s', 'org.*', 'team.*'],
+				alias: { s: 'secret' },
+				deep: deepWith({ team: { _alias: { k: 'name' } } }),
+			},
+			makeAliasSchema()
+		);
+
+		expect(resolved(relationNamed(ast, 'org').children)).toEqual([
+			['id', 'id'],
+			['name', 'name'],
+			['secret', 'secret'],
+		]);
+
+		expect(resolved(relationNamed(ast, 'team').children)).toEqual([
+			['id', 'id'],
+			['name', 'name'],
+			['secret', 'secret'],
+			['k', 'name'],
+		]);
 	});
 });

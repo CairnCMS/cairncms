@@ -26,19 +26,3 @@ export function cockroachAfterCreate(conn: any, callback: AfterCreateCallback): 
 			(error: unknown) => callback(error)
 		);
 }
-
-export function createMysqlAfterCreate(onVersion: (version: string) => void) {
-	return function mysqlAfterCreate(conn: any, callback: AfterCreateCallback): void {
-		logger.trace('Retrieving database version');
-		const run = promisify(conn.query.bind(conn));
-
-		run('SELECT @@version;')
-			.then((rows: any) => {
-				onVersion(rows[0]['@@version']);
-			})
-			.then(
-				() => callback(null, conn),
-				(error: unknown) => callback(error)
-			);
-	};
-}

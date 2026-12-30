@@ -1,3 +1,5 @@
+/// <reference types="node" />
+
 import { defineOperationApi } from '@cairncms/extensions-sdk';
 
 type Options = {

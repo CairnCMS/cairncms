@@ -23,7 +23,7 @@ export async function up(knex: Knex): Promise<void> {
 			continue;
 		}
 
-		if (parsedSpecial && isArray(parsedSpecial)) {
+		if (isArray(parsedSpecial)) {
 			// Perform the update again in case it was not performed prior
 			parsedSpecial = parsedSpecial.map((special) => {
 				switch (special) {

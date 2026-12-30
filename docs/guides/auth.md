@@ -89,6 +89,12 @@ For example, with `AUTH_PROVIDERS="google"` and a CairnCMS instance at `https://
 
 `ALLOW_PUBLIC_REGISTRATION` controls whether new users are auto-created on first login. With it set to `true`, anyone the IdP authenticates gets a CairnCMS user record assigned to `DEFAULT_ROLE_ID`. With it set to `false`, only users who already exist with a matching identifier can sign in.
 
+### When sign-in fails
+
+When a provider rejects a sign-in, or a SAML user doesn't exist and `ALLOW_PUBLIC_REGISTRATION` is off, the server log records a `warn` entry naming the configured provider and the failure. For an OpenID Connect or OAuth 2.0 provider, the entry also includes the provider's error code and description, or the reason the provider's response failed a check. Secrets and tokens CairnCMS holds for that sign-in are removed from it.
+
+A state mismatch usually means sign-in was started again in another tab or window. Signing in again fixes it. For a nonce mismatch with OpenID Connect, try a fresh sign-in first. If it recurs, check how the provider handles the nonce in its ID token.
+
 ### Worked example: Google OpenID Connect
 
 1. In the Google Cloud Console, create or select a project.

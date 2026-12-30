@@ -293,10 +293,6 @@ export class LDAPAuthDriver extends AuthDriver {
 			return userId;
 		}
 
-		if (!userInfo) {
-			throw new InvalidCredentialsException();
-		}
-
 		const userPayload = {
 			provider: this.config['provider'],
 			first_name: userInfo.firstName,
@@ -319,7 +315,11 @@ export class LDAPAuthDriver extends AuthDriver {
 			await this.usersService.createOne(updatedUserPayload);
 		} catch (e) {
 			if (e instanceof RecordNotUniqueException) {
-				logger.warn(e, '[LDAP] Failed to register user. User not unique');
+				logger.warn(
+					{ provider: this.config['provider'], field: this.knownUserField(e.extensions.field) },
+					'[LDAP] Failed to register user. User not unique'
+				);
+
 				throw new InvalidProviderException();
 			}
 
@@ -450,7 +450,7 @@ export function createLDAPAuthRouter(provider: string): Router {
 					domain: env['REFRESH_TOKEN_COOKIE_DOMAIN'],
 					maxAge: getMilliseconds(env['REFRESH_TOKEN_TTL']),
 					secure: env['REFRESH_TOKEN_COOKIE_SECURE'] ?? false,
-					sameSite: (env['REFRESH_TOKEN_COOKIE_SAME_SITE'] as 'lax' | 'strict' | 'none') || 'strict',
+					sameSite: (env['REFRESH_TOKEN_COOKIE_SAME_SITE'] || 'strict') as 'lax' | 'strict' | 'none',
 				});
 			}
 

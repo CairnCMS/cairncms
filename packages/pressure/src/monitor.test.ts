@@ -1,4 +1,4 @@
-import type { EventLoopUtilization, IntervalHistogram } from 'node:perf_hooks';
+import type { EventLoopUtilization } from 'node:perf_hooks';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { memoryUsage } from 'node:process';
 import { setTimeout } from 'node:timers';
@@ -11,7 +11,7 @@ vi.mock('node:timers');
 vi.mock('node:process');
 
 let monitor: PressureMonitor;
-let mockIntervalHistogram: IntervalHistogram;
+let mockIntervalHistogram: ReturnType<typeof monitorEventLoopDelay>;
 let mockTimer: NodeJS.Timeout;
 
 let sample: {
@@ -43,7 +43,7 @@ beforeEach(() => {
 		disable: vi.fn(),
 		reset: vi.fn(),
 		mean: sample.meanEventLoopDelay,
-	} as unknown as IntervalHistogram;
+	} as unknown as ReturnType<typeof monitorEventLoopDelay>;
 
 	mockTimer = {
 		refresh: vi.fn(),

@@ -106,6 +106,7 @@ function scheduleRecovery(): void {
 
 	recoveryTimer = setTimeout(() => {
 		recoveryTimer = undefined;
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- attemptProbe catches its own failure.
 		void attemptProbe();
 	}, delay);
 }
@@ -147,6 +148,7 @@ async function attemptProbe(): Promise<void> {
 		// A superseded probe cannot release or reschedule the current generation's work.
 		if (generation === probeGeneration) {
 			recovering = false;
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- connected can change while the probe awaits.
 			if (state !== 'ready' && connected) scheduleRecovery();
 		}
 	}
@@ -157,6 +159,7 @@ function onReady(target: Redis): void {
 	connected = true;
 	recoveryAttempt = 0;
 	clearRecoveryTimer();
+	// eslint-disable-next-line @typescript-eslint/no-floating-promises -- attemptProbe catches its own failure.
 	void attemptProbe();
 }
 

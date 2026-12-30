@@ -198,3 +198,22 @@ describe('spatial operand strings', async () => {
 		expect(() => validateQuery({ filter } as Query)).toThrowError('valid GeoJSON');
 	});
 });
+
+describe('nested filter values', async () => {
+	const validateQuery = await getValidateQuery();
+
+	test('validates the operators inside an array field value', () => {
+		expect(() => validateQuery({ filter: { title: [{ _eq: 'a' }] } } as Query)).not.toThrowError();
+		expect(() => validateQuery({ filter: { title: [{ _eq: '' }] } } as Query)).toThrowError('empty string');
+	});
+
+	test('validates the operators inside a nested object field value', () => {
+		expect(() => validateQuery({ filter: { author: { name: { _eq: 'a' } } } })).not.toThrowError();
+		expect(() => validateQuery({ filter: { author: { name: { _eq: '' } } } })).toThrowError('empty string');
+	});
+
+	test('treats a primitive field value as an equality check', () => {
+		expect(() => validateQuery({ filter: { title: 'a' } } as Query)).not.toThrowError();
+		expect(() => validateQuery({ filter: { title: '' } } as Query)).toThrowError('"_eq"');
+	});
+});

@@ -34,6 +34,14 @@ The scaffolder always prompts interactively; CLI arguments are not read.
 
 If you want to combine several extensions into one distributable package, scaffold a [Bundle](/docs/develop/extensions/bundles/) instead and add entries to it.
 
+### If pnpm stops the install
+
+If pnpm reports `ERR_PNPM_IGNORED_BUILDS` while you create an extension or add to a bundle, run `pnpm approve-builds` in the extension's folder, or at the workspace root if the extension is part of a pnpm workspace.
+
+Choose which of the listed packages may run their install scripts. esbuild works without its install script unless you've turned off optional dependencies, so you can deny it.
+
+Then run `pnpm install` to finish. Your extension's files are already in place, so you don't need to create the extension again.
+
 ## Project structure
 
 The scaffolder creates an npm package that looks like this (for a non-bundle extension):
@@ -156,6 +164,12 @@ What to import:
 The scaffold pins exact toolchain versions for reproducibility, so an extension scaffolded today behaves the
 same later regardless of new `typescript` releases. To move to a newer toolchain, bump the versions in your
 `package.json`.
+
+TypeScript 6 no longer loads installed `@types` packages automatically. New full-authority hook, endpoint, and
+operation scaffolds start their server source with `/// <reference types="node" />`, which makes Node's types
+available to the whole extension. When you move an older full-authority server extension to TypeScript 6, add
+that line to the top of its server source, such as `src/index.ts`, and keep `@types/node` installed. The line
+adds Node's types without replacing the types your `tsconfig.json` lists or inherits.
 
 ## Live reloading during development
 

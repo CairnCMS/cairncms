@@ -36,7 +36,7 @@ export function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T |
 				signal.removeEventListener('abort', onAbort);
 				resolve(value);
 			},
-			(error) => {
+			(error: unknown) => {
 				signal.removeEventListener('abort', onAbort);
 				reject(error);
 			}

@@ -74,6 +74,7 @@ function shapeBody(raw: unknown): { ok: true; body: unknown } | { ok: false } {
 	let serialized: string;
 
 	try {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JSON.stringify returns undefined for undefined, functions, and symbols.
 		serialized = JSON.stringify(raw) ?? 'null';
 	} catch {
 		return { ok: false };

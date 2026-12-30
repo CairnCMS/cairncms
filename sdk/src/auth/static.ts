@@ -10,6 +10,7 @@ import type { StaticTokenClient } from './types.js';
  */
 export const staticToken = (access_token: string) => {
 	return <Schema>(_client: CairnCMSClient<Schema>): StaticTokenClient<Schema> => {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JavaScript callers may pass undefined.
 		let token: string | null = access_token ?? null;
 		return {
 			async getToken() {

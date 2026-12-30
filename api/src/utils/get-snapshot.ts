@@ -44,7 +44,7 @@ export async function getSnapshot(options?: { database?: Knex; schema?: SchemaOv
 }
 
 function excludeSystem(item: { meta?: { system?: boolean } }) {
-	if (item?.meta?.system === true) return false;
+	if (item.meta?.system === true) return false;
 	return true;
 }
 

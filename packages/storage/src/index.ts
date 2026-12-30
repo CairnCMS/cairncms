@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 import type { Readable } from 'node:stream';
 
 export class StorageManager {

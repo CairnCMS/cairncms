@@ -31,6 +31,7 @@ export const handler = async (req: Request, _res: Response, next: NextFunction) 
 		}
 	);
 
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- An authenticate filter can return null, which would remove permission checks.
 	if (customAccountability && isEqual(customAccountability, defaultAccountability) === false) {
 		req.accountability = customAccountability;
 		return next();

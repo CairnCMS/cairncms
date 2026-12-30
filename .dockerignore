@@ -19,6 +19,8 @@
 **/.claude
 **/.codex
 **/CLAUDE.md
+**/AGENTS.md
+/policy
 **/.gitpod.yml
 **/.netlify
 
@@ -38,8 +40,7 @@
 **/debug
 
 # Secrets and local data
-**/.env
-**/.env.*
+**/.env*
 **/*.db
 
 # Repo-specific local artifacts

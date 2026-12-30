@@ -26,6 +26,7 @@ export class RecordedContainer extends GenericContainer {
 					try {
 						await this.captureStartupFailure(container, cause);
 					} catch (error) {
+						// eslint-disable-next-line preserve-caught-error -- The aggregate's errors include the caught error.
 						throw new AggregateError([cause, error], 'Container readiness and diagnostics failed');
 					}
 
@@ -90,6 +91,7 @@ export class RecordedContainer extends GenericContainer {
 				}
 			}
 
+			// eslint-disable-next-line preserve-caught-error -- The aggregate's errors include the caught error.
 			if (errors.length > 1) throw new AggregateError(errors, 'Container startup and diagnostics/cleanup failed');
 			throw cause;
 		}

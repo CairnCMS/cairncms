@@ -5,7 +5,7 @@ import {
 	UnsupportedMediaTypeException,
 } from '@cairncms/exceptions';
 import type { Accountability, Query, SchemaOverview } from '@cairncms/types';
-import { parseJSON, toArray } from '@cairncms/utils';
+import { parseJSON } from '@cairncms/utils';
 import { queue } from 'async';
 import csv from 'csv-parser';
 import destroyStream from 'destroy';
@@ -25,6 +25,7 @@ import { isInternalTable } from '../database/internal-tables.js';
 import emitter from '../emitter.js';
 import env from '../env.js';
 import logger from '../logger.js';
+import { defaultStorageLocation } from '../storage/get-storage-locations.js';
 import type { AbstractServiceOptions, ActionEventParams, File } from '../types/index.js';
 import { getDateFormatted } from '../utils/get-date-formatted.js';
 import { setOwn } from '../utils/set-own.js';
@@ -83,6 +84,7 @@ export class ImportService {
 				accountability: this.accountability,
 			});
 
+			// eslint-disable-next-line @typescript-eslint/no-misused-promises -- The async library runs an async worker directly and reports its rejection to saveQueue.error.
 			const saveQueue = queue(async (value: Record<string, unknown>) => {
 				return await service.upsertOne(value, { bypassEmitAction: (params) => nestedActionEvents.push(params) });
 			});
@@ -108,6 +110,7 @@ export class ImportService {
 				stream.pipe(extractJSON);
 
 				extractJSON.on('data', ({ value }: Record<string, any>) => {
+					// eslint-disable-next-line @typescript-eslint/no-floating-promises -- push resolves even when the worker fails. Failures reach saveQueue.error.
 					if (!settled) saveQueue.push(value);
 				});
 
@@ -141,6 +144,7 @@ export class ImportService {
 				accountability: this.accountability,
 			});
 
+			// eslint-disable-next-line @typescript-eslint/no-misused-promises -- The async library runs an async worker directly and reports its rejection to saveQueue.error.
 			const saveQueue = queue(async (value: Record<string, unknown>) => {
 				return await service.upsertOne(value, { bypassEmitAction: (action) => nestedActionEvents.push(action) });
 			});
@@ -186,6 +190,7 @@ export class ImportService {
 							}
 						});
 
+						// eslint-disable-next-line @typescript-eslint/no-floating-promises -- push resolves even when the worker fails. Failures reach saveQueue.error.
 						saveQueue.push(obj);
 					})
 					.on('error', (err: any) => {
@@ -242,6 +247,7 @@ export class ExportService {
 				yaml: 'text/yaml',
 			};
 
+			const storage = options?.file?.storage ?? defaultStorageLocation();
 			const database = getDatabase();
 
 			const { path, cleanup } = await createTmpFile();
@@ -260,6 +266,7 @@ export class ExportService {
 							count: ['*'],
 						},
 					})
+					// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A read filter can replace the result with null.
 					.then((result) => Number(result?.[0]?.['count'] ?? 0));
 
 				const requestedLimit = query.limit ?? -1;
@@ -304,8 +311,6 @@ export class ExportService {
 				schema: this.schema,
 			});
 
-			const storage: string = toArray(env['STORAGE_LOCATIONS'])[0];
-
 			const title = `export-${collection}-${getDateFormatted()}`;
 			const filename = `${title}.${format}`;
 
@@ -313,7 +318,7 @@ export class ExportService {
 				...(options?.file ?? {}),
 				title: options?.file?.title ?? title,
 				filename_download: options?.file?.filename_download ?? filename,
-				storage: options?.file?.storage ?? storage,
+				storage,
 				type: mimeTypes[format],
 			};
 
@@ -366,6 +371,7 @@ export class ExportService {
 		}
 	): string {
 		if (format === 'json') {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The response data passed in can be empty.
 			let string = JSON.stringify(input || null, null, '\t');
 
 			if (options?.includeHeader === false) string = string.split('\n').slice(1).join('\n');
@@ -410,6 +416,7 @@ export class ExportService {
 			return string;
 		}
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The export format comes from the request body and is only checked for presence.
 		if (format === 'yaml') {
 			return toYAML(input);
 		}

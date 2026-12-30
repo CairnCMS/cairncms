@@ -4,6 +4,7 @@ import { parseJSON } from '@cairncms/utils';
 import contentDisposition from 'content-disposition';
 import { Router } from 'express';
 import { merge, pick } from 'lodash-es';
+import { finished } from 'node:stream';
 import { ASSET_TRANSFORM_QUERY_KEYS, SYSTEM_ASSET_ALLOW_LIST } from '../constants.js';
 import getDatabase from '../database/index.js';
 import env from '../env.js';
@@ -12,7 +13,7 @@ import logger from '../logger.js';
 import extractCookieSession from '../middleware/extract-cookie-session.js';
 import useCollection from '../middleware/use-collection.js';
 import { AssetsService } from '../services/assets.js';
-import { PayloadService } from '../services/payload.js';
+import { NO_QUERY_ALIASES, PayloadService } from '../services/payload.js';
 import type { TransformationFormat, TransformationParams } from '../types/assets.js';
 import { TransformationMethods } from '../types/assets.js';
 import asyncHandler from '../utils/async-handler.js';
@@ -47,7 +48,7 @@ router.get(
 			.first();
 
 		if (savedAssetSettings) {
-			await payloadService.processValues('read', savedAssetSettings);
+			await payloadService.processValues('read', savedAssetSettings, NO_QUERY_ALIASES);
 		}
 
 		const assetSettings = savedAssetSettings || defaults;
@@ -175,7 +176,7 @@ router.get(
 		let range: Range | undefined = undefined;
 
 		if (req.headers.range) {
-			const rangeParts = /bytes=([0-9]*)-([0-9]*)/.exec(req.headers.range);
+			const rangeParts = /^bytes=([0-9]*)-([0-9]*)/i.exec(req.headers.range);
 
 			if (rangeParts && rangeParts.length > 1) {
 				range = {
@@ -196,12 +197,12 @@ router.get(
 		}
 
 		if (req.method.toLowerCase() === 'head') {
-			const { file, stat } = await service.statAsset(id, { transformationParams, acceptFormat }, range);
+			const { file, stat, transformed } = await service.statAsset(id, { transformationParams, acceptFormat });
 
 			const filename = req.params['filename'] ?? file.filename_download;
 			res.attachment(filename);
 			res.setHeader('Content-Type', file.type);
-			res.setHeader('Accept-Ranges', 'bytes');
+			res.setHeader('Accept-Ranges', transformed ? 'none' : 'bytes');
 
 			res.setHeader('Cache-Control', getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true));
 
@@ -225,13 +226,19 @@ router.get(
 			return res.end();
 		}
 
-		const { stream, file, stat } = await service.getAsset(id, { transformationParams, acceptFormat }, range);
+		const {
+			stream,
+			file,
+			stat,
+			range: applied,
+			transformed,
+		} = await service.getAsset(id, { transformationParams, acceptFormat }, range);
 
 		try {
 			const filename = req.params['filename'] ?? file.filename_download;
 			res.attachment(filename);
 			res.setHeader('Content-Type', file.type);
-			res.setHeader('Accept-Ranges', 'bytes');
+			res.setHeader('Accept-Ranges', transformed ? 'none' : 'bytes');
 			res.setHeader('Cache-Control', getCacheControlHeader(req, getMilliseconds(env['ASSETS_CACHE_TTL']), false, true));
 			res.setHeader('Vary', vary.join(', '));
 
@@ -242,10 +249,10 @@ router.get(
 				res.setHeader('Last-Modified', lastModifiedDate.toUTCString());
 			}
 
-			if (range) {
-				res.setHeader('Content-Range', `bytes ${range.start}-${range.end || stat.size - 1}/${stat.size}`);
+			if (applied) {
+				res.setHeader('Content-Range', `bytes ${applied.start}-${applied.end}/${stat.size}`);
 				res.status(206);
-				res.setHeader('Content-Length', (range.end ? range.end + 1 : stat.size) - (range.start || 0));
+				res.setHeader('Content-Length', applied.end - applied.start + 1);
 			} else {
 				res.setHeader('Content-Length', stat.size);
 			}
@@ -258,24 +265,18 @@ router.get(
 			throw error;
 		}
 
-		let isDataSent = false;
-
-		stream.on('data', (chunk) => {
-			isDataSent = true;
-			res.write(chunk);
-		});
-
-		stream.on('end', () => {
-			res.end();
-		});
+		// Reading must stop whenever the response ends, including when the client disconnects. Otherwise
+		// a source that pipe() has paused keeps its storage connection open.
+		finished(res, () => stream.destroy());
 
 		stream.on('error', (e) => {
 			logger.error(e, `Couldn't stream file ${file.id} to the client`);
 
-			if (!isDataSent) {
+			if (!res.headersSent) {
 				res.removeHeader('Content-Type');
 				res.removeHeader('Content-Disposition');
 				res.removeHeader('Cache-Control');
+				res.removeHeader('Content-Range');
 
 				res.status(500).json({
 					errors: [
@@ -291,6 +292,8 @@ router.get(
 				res.destroy();
 			}
 		});
+
+		stream.pipe(res);
 
 		return undefined;
 	})

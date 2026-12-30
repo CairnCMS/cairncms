@@ -289,6 +289,7 @@ export class MessengerRedis implements Messenger {
 
 		this.recoveryAttempt = 0;
 		this.clearRecoveryTimer();
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- attemptRecovery catches its own failure.
 		void this.attemptRecovery();
 	}
 
@@ -432,6 +433,7 @@ export class MessengerRedis implements Messenger {
 
 		this.recoveryTimer = setTimeout(() => {
 			this.recoveryTimer = undefined;
+			// eslint-disable-next-line @typescript-eslint/no-floating-promises -- attemptRecovery catches its own failure.
 			void this.attemptRecovery();
 		}, delay);
 	}

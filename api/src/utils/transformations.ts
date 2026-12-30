@@ -80,8 +80,9 @@ function getFormat(
  */
 export function maybeExtractFormat(transforms: Transformation[]): string | undefined {
 	const toFormats = transforms.filter((t) => t[0] === 'toFormat');
-	const lastToFormat = toFormats[toFormats.length - 1];
-	return lastToFormat ? lastToFormat[1]?.toString() : undefined;
+	// The asset controller checks transformation names, not their arguments.
+	const format: unknown = toFormats[toFormats.length - 1]?.[1];
+	return format === undefined || format === null ? undefined : String(format);
 }
 
 /**

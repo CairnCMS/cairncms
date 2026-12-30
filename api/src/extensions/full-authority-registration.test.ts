@@ -74,6 +74,7 @@ vi.mock('./confined/supervisor.js', async (importOriginal) => {
 			decision: 'run',
 			cgroupMechanic: null,
 		},
+		layersNotRetained: [],
 	});
 
 	return { ...actual, resolveConfinedRuntime: () => (confinedRuntime.resolve ?? baseline)() };
@@ -714,6 +715,32 @@ describe('an extension operation that claims a built-in id', () => {
 		});
 
 		expect(rowFor(instance, 'stale-bundle').entries[0]).not.toHaveProperty('status');
+	});
+
+	it('names a refused bundle operation without an entry name by its operation id', async () => {
+		const full = path.join(root, 'unnamed-bundle');
+		mkdirSync(full, { recursive: true });
+
+		writeFileSync(
+			path.join(full, 'api.js'),
+			"export default { hooks: [], endpoints: [], operations: [{ config: { id: 'log', handler: () => ({ ran: 'unnamed' }) } }] };\n"
+		);
+
+		const warn = vi.spyOn(logger, 'warn');
+		const instance = await loadedManager([bundle('unnamed-bundle', [{ type: 'operation', name: 'log' }])]);
+
+		expect(rowFor(instance, 'unnamed-bundle')).toMatchObject({
+			status: 'failed',
+			entries: [{ name: 'log', type: 'operation', status: 'failed', reason: reserved }],
+		});
+
+		expect(rowFor(instance, 'unnamed-bundle').entries).toHaveLength(1);
+
+		expect(warn).toHaveBeenCalledWith(
+			'Couldn\'t register operation "log" of bundle "unnamed-bundle": OPERATION_RESERVED the operation id "log" belongs to a built-in operation'
+		);
+
+		expect(await runStep('log')).toEqual({ ran: 'built-in' });
 	});
 
 	it('keeps an extension-provided entry name from adding lines to the refusal warning', async () => {

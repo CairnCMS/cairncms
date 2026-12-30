@@ -5,6 +5,7 @@ import { validateBatch } from '../middleware/validate-batch.js';
 import { MetaService } from '../services/meta.js';
 import { RevisionsService } from '../services/revisions.js';
 import asyncHandler from '../utils/async-handler.js';
+import { dataOrNull } from '../utils/data-or-null.js';
 
 const router = express.Router();
 
@@ -24,7 +25,7 @@ const readHandler = asyncHandler(async (req, res, next) => {
 	const records = await service.readByQuery(req.sanitizedQuery);
 	const meta = await metaService.getMetaForQuery('directus_revisions', req.sanitizedQuery);
 
-	res.locals['payload'] = { data: records || null, meta };
+	res.locals['payload'] = { data: dataOrNull(records), meta };
 	return next();
 });
 
@@ -41,7 +42,7 @@ router.get(
 
 		const record = await service.readOne(req.params['pk']!, req.sanitizedQuery);
 
-		res.locals['payload'] = { data: record || null };
+		res.locals['payload'] = { data: dataOrNull(record) };
 		return next();
 	}),
 	respond

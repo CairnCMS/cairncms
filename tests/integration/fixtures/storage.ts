@@ -13,10 +13,15 @@ export type StorageService = {
 	available: () => boolean;
 };
 
+export type StorageOptions = {
+	servicePath?: string;
+};
+
 export async function withStorage(
 	directory: string,
 	signal: AbortSignal,
-	use: (storage: StorageService) => Promise<void>
+	use: (storage: StorageService) => Promise<void>,
+	{ servicePath = '' }: StorageOptions = {}
 ) {
 	await withService(
 		{
@@ -31,12 +36,13 @@ export async function withStorage(
 				JCLOUDS_FILESYSTEM_BASEDIR: '/data',
 				LANG: 'C.UTF-8',
 				LC_ALL: 'C.UTF-8',
+				...(servicePath ? { S3PROXY_SERVICE_PATH: servicePath } : {}),
 			},
 		},
 		directory,
 		signal,
 		async (service) => {
-			const endpoint = `http://${service.host}:${service.port}`;
+			const endpoint = `http://${service.host}:${service.port}${servicePath}`;
 			const bucket = `integration-${randomUUID()}`;
 
 			const client = new S3Client({
@@ -73,7 +79,7 @@ export async function withStorage(
 	);
 }
 
-export function createStorageTest(options: EnvironmentOptions = {}) {
+export function createStorageTest(options: EnvironmentOptions = {}, storageOptions: StorageOptions = {}) {
 	return createEnvironmentTest()
 		.extend<{
 			storageState: Prerequisite<StorageService>;
@@ -83,7 +89,7 @@ export function createStorageTest(options: EnvironmentOptions = {}) {
 			storageState: [
 				async ({ cancellationSignal, teardownFailures }, use) => {
 					await capturePrerequisite(
-						(ready) => withStorage(inject('integration').directory, cancellationSignal, ready),
+						(ready) => withStorage(inject('integration').directory, cancellationSignal, ready, storageOptions),
 						use,
 						teardownFailures
 					);

@@ -33,7 +33,7 @@ describe('OperationSequencer', () => {
 	it('delivers a fresh subscribe immediately and keeps its lane while it is live', async () => {
 		const { sequencer, delivered } = harness();
 
-		sequencer.route('x', 'subscribe', 'A');
+		void sequencer.route('x', 'subscribe', 'A');
 		await settle();
 
 		expect(delivered).toEqual(['A']);
@@ -43,11 +43,11 @@ describe('OperationSequencer', () => {
 	it('holds a reused subscribe until its predecessor lifetime settles', async () => {
 		const { sequencer, delivered, deliveries } = harness();
 
-		sequencer.route('x', 'subscribe', 'A');
+		void sequencer.route('x', 'subscribe', 'A');
 		await settle();
-		sequencer.route('x', 'complete', 'cA');
+		void sequencer.route('x', 'complete', 'cA');
 		await settle();
-		sequencer.route('x', 'subscribe', 'B');
+		void sequencer.route('x', 'subscribe', 'B');
 		await settle();
 
 		expect(delivered).toEqual(['A', 'cA']);
@@ -61,13 +61,13 @@ describe('OperationSequencer', () => {
 	it('orders a completion for a queued successor behind that successor starting', async () => {
 		const { sequencer, delivered, deliveries } = harness();
 
-		sequencer.route('x', 'subscribe', 'A');
+		void sequencer.route('x', 'subscribe', 'A');
 		await settle();
-		sequencer.route('x', 'complete', 'cA');
+		void sequencer.route('x', 'complete', 'cA');
 		await settle();
-		sequencer.route('x', 'subscribe', 'B');
+		void sequencer.route('x', 'subscribe', 'B');
 		await settle();
-		sequencer.route('x', 'complete', 'cB');
+		void sequencer.route('x', 'complete', 'cB');
 		await settle();
 
 		expect(delivered).toEqual(['A', 'cA']);
@@ -81,11 +81,11 @@ describe('OperationSequencer', () => {
 	it('cancels a queued successor on shutdown and drains without hanging', async () => {
 		const { sequencer, delivered, deliveries, tracked } = harness();
 
-		sequencer.route('x', 'subscribe', 'A');
+		void sequencer.route('x', 'subscribe', 'A');
 		await settle();
-		sequencer.route('x', 'complete', 'cA');
+		void sequencer.route('x', 'complete', 'cA');
 		await settle();
-		sequencer.route('x', 'subscribe', 'B');
+		void sequencer.route('x', 'subscribe', 'B');
 		await settle();
 
 		expect(delivered).toEqual(['A', 'cA']);
@@ -103,7 +103,7 @@ describe('OperationSequencer', () => {
 	it('retains no state for completions targeting unknown ids', async () => {
 		const { sequencer, delivered } = harness();
 
-		for (let index = 0; index < 50; index++) sequencer.route(`u${index}`, 'complete', `c${index}`);
+		for (let index = 0; index < 50; index++) void sequencer.route(`u${index}`, 'complete', `c${index}`);
 
 		await settle();
 
@@ -115,9 +115,9 @@ describe('OperationSequencer', () => {
 		const { sequencer, deliveries } = harness();
 
 		for (let index = 0; index < 50; index++) {
-			sequencer.route(`k${index}`, 'subscribe', `s${index}`);
+			void sequencer.route(`k${index}`, 'subscribe', `s${index}`);
 			await settle();
-			sequencer.route(`k${index}`, 'complete', `x${index}`);
+			void sequencer.route(`k${index}`, 'complete', `x${index}`);
 			await settle();
 			deliveries.get(`s${index}`)!.resolve();
 			await settle();
@@ -129,9 +129,9 @@ describe('OperationSequencer', () => {
 	it('delivers a live duplicate subscribe to the library so it can be rejected', async () => {
 		const { sequencer, delivered } = harness();
 
-		sequencer.route('x', 'subscribe', 'A');
+		void sequencer.route('x', 'subscribe', 'A');
 		await settle();
-		sequencer.route('x', 'subscribe', 'A2');
+		void sequencer.route('x', 'subscribe', 'A2');
 		await settle();
 
 		expect(delivered).toEqual(['A', 'A2']);
@@ -140,13 +140,13 @@ describe('OperationSequencer', () => {
 	it('delivers a duplicate queued behind a reuse once that reuse starts', async () => {
 		const { sequencer, delivered, deliveries } = harness();
 
-		sequencer.route('x', 'subscribe', 'A');
+		void sequencer.route('x', 'subscribe', 'A');
 		await settle();
-		sequencer.route('x', 'complete', 'cA');
+		void sequencer.route('x', 'complete', 'cA');
 		await settle();
-		sequencer.route('x', 'subscribe', 'B');
+		void sequencer.route('x', 'subscribe', 'B');
 		await settle();
-		sequencer.route('x', 'subscribe', 'B2');
+		void sequencer.route('x', 'subscribe', 'B2');
 		await settle();
 
 		expect(delivered).toEqual(['A', 'cA']);
@@ -165,9 +165,9 @@ describe('OperationSequencer', () => {
 	it('holds a reused subscribe route until the predecessor lifetime settles, then resolves', async () => {
 		const { sequencer, deliveries } = harness();
 
-		sequencer.route('x', 'subscribe', 'A');
+		void sequencer.route('x', 'subscribe', 'A');
 		await settle();
-		sequencer.route('x', 'complete', 'cA');
+		void sequencer.route('x', 'complete', 'cA');
 		await settle();
 
 		const reuse = sequencer.route('x', 'subscribe', 'B');
@@ -188,9 +188,9 @@ describe('OperationSequencer', () => {
 	it('resolves a route promise still waiting on its predecessor when the sequencer cancels', async () => {
 		const { sequencer } = harness();
 
-		sequencer.route('x', 'subscribe', 'A');
+		void sequencer.route('x', 'subscribe', 'A');
 		await settle();
-		sequencer.route('x', 'complete', 'cA');
+		void sequencer.route('x', 'complete', 'cA');
 		await settle();
 
 		const reuse = sequencer.route('x', 'subscribe', 'B');
@@ -226,7 +226,7 @@ describe('OperationSequencer', () => {
 			(work) => tracked.push(work)
 		);
 
-		sequencer.route('x', 'subscribe', 'A');
+		void sequencer.route('x', 'subscribe', 'A');
 		await settle();
 
 		await expect(sequencer.route('x', 'complete', 'cA')).resolves.toBeUndefined();

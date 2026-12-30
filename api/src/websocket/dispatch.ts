@@ -196,6 +196,7 @@ export class DispatchCoordinator {
 		const worker = this.runWorker(collection, queue);
 		this.workers.add(worker);
 
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- runWorker catches and logs each entry's failure.
 		void worker.finally(() => {
 			this.workers.delete(worker);
 			this.maybeRecover();
@@ -251,6 +252,7 @@ export class DispatchCoordinator {
 			if (!acquired) return;
 
 			try {
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The token can be cancelled while the semaphore is awaited.
 				if (entry.token.isCancelled) return;
 				if (!reservation.isActive()) continue;
 

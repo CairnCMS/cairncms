@@ -663,7 +663,7 @@ describe('errors that cannot be inspected completely', () => {
 	function hiddenByIterator(items: unknown[]): unknown[] {
 		items[Symbol.iterator] = function* () {
 			yield {};
-		};
+		} as unknown as unknown[][typeof Symbol.iterator];
 
 		return items;
 	}

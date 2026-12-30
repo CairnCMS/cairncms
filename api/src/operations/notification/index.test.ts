@@ -58,7 +58,7 @@ async function sentRows(options: Record<string, unknown>): Promise<Record<string
 		{ accountability: testAccountability, getSchema } as any
 	);
 
-	return vi.mocked(NotificationsService).prototype.createMany.mock.calls[0]![0] as Record<string, unknown>[];
+	return vi.mocked(NotificationsService.prototype.createMany).mock.calls[0]![0] as Record<string, unknown>[];
 }
 
 test('omits collection and item when no target is set', async () => {
@@ -114,7 +114,7 @@ test('sends the same target to every recipient', async () => {
 		{ accountability: testAccountability, getSchema } as any
 	);
 
-	const rows = vi.mocked(NotificationsService).prototype.createMany.mock.calls[0]![0] as Record<string, unknown>[];
+	const rows = vi.mocked(NotificationsService.prototype.createMany).mock.calls[0]![0] as Record<string, unknown>[];
 
 	expect(rows.map((row) => [row['recipient'], row['collection'], row['item']])).toEqual([
 		[testId, 'articles', '5'],

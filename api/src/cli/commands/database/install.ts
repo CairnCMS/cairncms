@@ -7,11 +7,11 @@ export default async function start(): Promise<void> {
 
 	try {
 		await installSeeds(database);
-		database.destroy();
+		await database.destroy();
 		process.exit(0);
 	} catch (err: any) {
 		logger.error(err);
-		database.destroy();
+		await database.destroy();
 		process.exit(1);
 	}
 }

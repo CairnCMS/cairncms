@@ -48,7 +48,7 @@ export function rawColumnToColumn(rawColumn: RawColumn): Column {
 	function parseMaxLength(rawColumn: RawColumn) {
 		const max_length = Number(rawColumn.max_length);
 
-		if (Number.isNaN(max_length) || rawColumn.max_length === null || rawColumn.max_length === undefined) {
+		if (Number.isNaN(max_length) || rawColumn.max_length === null) {
 			return null;
 		}
 
@@ -419,6 +419,7 @@ export default class MSSQL implements SchemaInspector {
 		);
 
 		if (table) {
+			// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- knex raw results are unchecked, and the driver can resolve undefined.
 			return result?.filter((row) => row.table === table);
 		}
 

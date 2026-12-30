@@ -157,7 +157,7 @@ export function resolveSubscriptionTarget(
 	variables: Record<string, unknown>
 ): SubscriptionTarget {
 	const coerced = getVariableValues(schema, operation.variableDefinitions ?? [], variables);
-	if ('errors' in coerced && coerced.errors !== undefined) return { collection: '', errors: coerced.errors };
+	if ('errors' in coerced) return { collection: '', errors: coerced.errors };
 
 	const field = collectRootField(operation.selectionSet.selections, collectFragments(document));
 	if (field === null || !field.name.value.endsWith(MUTATED_SUFFIX)) return { collection: '' };
@@ -380,6 +380,7 @@ export function createSubscriptionGenerator(self: GraphQLService, event: string)
 						if (active !== null && active.index < active.keys.length) {
 							const current = active;
 							const value = await readKey(current, current.keys[current.index++]!);
+							// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- return() or throw() can set closed while this call awaits.
 							if (closed) return { value: undefined, done: true };
 							if (value === undefined) continue;
 							return { value, done: false };
@@ -388,9 +389,11 @@ export function createSubscriptionGenerator(self: GraphQLService, event: string)
 						active = null;
 
 						const pulled = await operation.channel.pull();
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- return() or throw() can set closed while this call awaits.
 						if (closed || pulled.done) return { value: undefined, done: true };
 
 						await beginEvent(pulled.event);
+						// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- return() or throw() can set closed while this call awaits.
 						if (closed) return { value: undefined, done: true };
 						if (retired) operation.retire();
 					}

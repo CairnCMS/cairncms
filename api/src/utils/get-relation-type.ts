@@ -13,7 +13,7 @@ export function getRelationType(getRelationOptions: {
 		relation.collection === collection &&
 		relation.field === field &&
 		relation.meta?.one_collection_field &&
-		relation.meta?.one_allowed_collections
+		relation.meta.one_allowed_collections
 	) {
 		return 'a2o';
 	}

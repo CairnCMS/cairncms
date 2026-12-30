@@ -744,7 +744,7 @@ describe('applyDiff folder references', () => {
 		await applyDiff(diff, { expectedHash: HASH });
 
 		const payload = collections.createOne.mock.calls[0]![0] as { fields: SnapshotField[] };
-		expect(payload.fields[0]!.meta.options).toEqual({ folder: IMAGES_ID });
+		expect(payload.fields[0]!.meta?.options).toEqual({ folder: IMAGES_ID });
 	});
 
 	it('writes the target folder ID for a new field on an existing collection', async () => {
@@ -758,7 +758,7 @@ describe('applyDiff folder references', () => {
 
 		await applyDiff(diff, { expectedHash: HASH });
 
-		expect((fields.createField.mock.calls[0]![1] as SnapshotField).meta.options).toEqual({ folder: IMAGES_ID });
+		expect((fields.createField.mock.calls[0]![1] as SnapshotField).meta?.options).toEqual({ folder: IMAGES_ID });
 	});
 
 	it('writes the target folder ID for an updated field, rebuilt from the stored field', async () => {
@@ -778,8 +778,8 @@ describe('applyDiff folder references', () => {
 		await applyDiff(diff, { expectedHash: HASH });
 
 		const written = fields.updateField.mock.calls[0]![1] as SnapshotField;
-		expect(written.meta.options).toEqual({ folder: IMAGES_ID });
-		expect(written.meta.note).toBe('Hero image');
+		expect(written.meta?.options).toEqual({ folder: IMAGES_ID });
+		expect(written.meta?.note).toBe('Hero image');
 	});
 
 	it('writes version 1 IDs as given and keeps unchanged IDs', async () => {
@@ -801,7 +801,7 @@ describe('applyDiff folder references', () => {
 
 		await applyDiff(diff, { expectedHash: HASH });
 
-		const written = fields.updateField.mock.calls.map(([, values]) => (values as SnapshotField).meta.options);
+		const written = fields.updateField.mock.calls.map(([, values]) => (values as SnapshotField).meta?.options);
 		expect(written).toEqual([{ folder: OTHER_ID }, { folder: IMAGES_ID }]);
 	});
 
@@ -839,7 +839,7 @@ describe('applyDiff folder references', () => {
 		const [body, items] = fields.updateField.mock.calls.map(([, values]) => values as SnapshotField);
 		expect(body!.meta).toMatchObject({ interface: 'custom-md', options: { folder: IMAGES_ID } });
 
-		expect((items!.meta.options as any).fields[0].meta).toEqual({
+		expect((items!.meta?.options as any).fields[0].meta).toEqual({
 			interface: 'custom-md',
 			options: { folder: IMAGES_ID },
 		});
@@ -861,7 +861,7 @@ describe('applyDiff folder references', () => {
 
 		await applyDiff(diff, { expectedHash: HASH });
 
-		expect((fields.updateField.mock.calls[0]![1] as SnapshotField).meta.options).toEqual({ folder: IMAGES_ID });
+		expect((fields.updateField.mock.calls[0]![1] as SnapshotField).meta?.options).toEqual({ folder: IMAGES_ID });
 	});
 
 	it('refuses a missing folder key before any write', async () => {
@@ -934,7 +934,7 @@ describe('applyDiff folder references', () => {
 
 			const written = fields.updateField.mock.calls[0]![1] as SnapshotField;
 
-			expect((written.meta.options as any).fields[0].meta).toEqual({
+			expect((written.meta?.options as any).fields[0].meta).toEqual({
 				interface: 'custom-md',
 				options: { folder: 'images' },
 			});
@@ -971,7 +971,7 @@ describe('applyDiff folder references', () => {
 			currentSnapshotValue = current;
 			await applyDiff(diff, { expectedHash: HASH });
 
-			expect((fields.updateField.mock.calls[0]![1] as SnapshotField).meta.options).toEqual(options);
+			expect((fields.updateField.mock.calls[0]![1] as SnapshotField).meta?.options).toEqual(options);
 		});
 	});
 });

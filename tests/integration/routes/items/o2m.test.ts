@@ -18,7 +18,6 @@ import {
 	seedDBStructure,
 } from './o2m.seed';
 import { CheckQueryFilters } from '../../query/filter';
-import { findIndex } from 'lodash';
 import { requestGraphQL } from '../../fixtures/data';
 import { initializeFixtures } from '../../harness/fixture-setup.mjs';
 
@@ -779,7 +778,7 @@ describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 					});
 
 					describe('without limit', () => {
-						test('REST and GraphQL', async ({ api, vendor }) => {
+						test('REST and GraphQL', async ({ api }) => {
 							// Action
 							const response = await request(api.url)
 								.get(`/items/${localCollectionCountries}`)
@@ -827,37 +826,6 @@ describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 							expect(gqlResponse.statusCode).toEqual(200);
 							expect(gqlResponse2.statusCode).toEqual(200);
 
-							// Oddity in MySQL5, looks to be indexing delays resulting in missing values
-							if (vendor === 'mysql5') {
-								let lastIndex = -1;
-
-								for (const item of response2.body.data.reverse()) {
-									const foundIndex = findIndex(response.body.data, { id: item.id });
-									if (foundIndex === -1) continue;
-
-									expect(foundIndex).toBeGreaterThan(lastIndex);
-
-									if (foundIndex > lastIndex) {
-										lastIndex = foundIndex;
-									}
-								}
-
-								lastIndex = -1;
-
-								for (const item of gqlResponse2.body.data[localCollectionCountries].reverse()) {
-									const foundIndex = findIndex(gqlResponse.body.data[localCollectionCountries], { id: item.id });
-									if (foundIndex === -1) continue;
-
-									expect(foundIndex).toBeGreaterThan(lastIndex);
-
-									if (foundIndex > lastIndex) {
-										lastIndex = foundIndex;
-									}
-								}
-
-								return;
-							}
-
 							expect(response.body.data.length).toBe(5);
 							expect(response.body.data).toEqual(response2.body.data.reverse());
 							expect(gqlResponse.body.data[localCollectionCountries].length).toBe(5);
@@ -869,7 +837,7 @@ describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 					});
 
 					describe.each([-1, 1, 3])('where limit = %s', (limit) => {
-						test('REST and GraphQL', async ({ api, vendor }) => {
+						test('REST and GraphQL', async ({ api }) => {
 							// Setup
 							const expectedLength = limit === -1 ? 5 : limit;
 							const expectedAsc = [1, 2, 3, 4, 5].slice(0, expectedLength);
@@ -933,49 +901,6 @@ describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 							expect(response2.statusCode).toEqual(200);
 							expect(gqlResponse.statusCode).toEqual(200);
 							expect(gqlResponse2.statusCode).toEqual(200);
-
-							// Oddity in MySQL5, looks to be indexing delays resulting in missing values
-							if (vendor === 'mysql5') {
-								for (const data of [
-									{ response: response.body.data, expected: expectedAsc },
-									{ response: response2.body.data, expected: expectedDesc },
-								]) {
-									expect(data.response.length).toBeLessThanOrEqual(expectedLength);
-
-									let lastIndex = -1;
-
-									for (const item of data.response) {
-										const foundIndex = data.expected.indexOf(parseInt(item.states[0].name.slice(-1)));
-
-										expect(foundIndex).toBeGreaterThan(lastIndex);
-
-										if (foundIndex > lastIndex) {
-											lastIndex = foundIndex;
-										}
-									}
-								}
-
-								for (const data of [
-									{ response: gqlResponse.body.data[localCollectionCountries], expected: expectedAsc },
-									{ response: gqlResponse2.body.data[localCollectionCountries], expected: expectedDesc },
-								]) {
-									expect(data.response.length).toBeLessThanOrEqual(expectedLength);
-
-									let lastIndex = -1;
-
-									for (const item of data.response) {
-										const foundIndex = data.expected.indexOf(parseInt(item.states[0].name.slice(-1)));
-
-										expect(foundIndex).toBeGreaterThan(lastIndex);
-
-										if (foundIndex > lastIndex) {
-											lastIndex = foundIndex;
-										}
-									}
-								}
-
-								return;
-							}
 
 							expect(response.body.data.length).toBe(expectedLength);
 							expect(response.body.data).not.toEqual(response2.body.data);
@@ -1222,7 +1147,7 @@ describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 					});
 
 					describe('without limit', () => {
-						test('REST and GraphQL', async ({ api, vendor }) => {
+						test('REST and GraphQL', async ({ api }) => {
 							// Action
 							const response = await request(api.url)
 								.get(`/items/${localCollectionCountries}`)
@@ -1270,37 +1195,6 @@ describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 							expect(gqlResponse.statusCode).toEqual(200);
 							expect(gqlResponse2.statusCode).toEqual(200);
 
-							// Oddity in MySQL5, looks to be indexing delays resulting in missing values
-							if (vendor === 'mysql5') {
-								let lastIndex = -1;
-
-								for (const item of response2.body.data.reverse()) {
-									const foundIndex = findIndex(response.body.data, { id: item.id });
-									if (foundIndex === -1) continue;
-
-									expect(foundIndex).toBeGreaterThan(lastIndex);
-
-									if (foundIndex > lastIndex) {
-										lastIndex = foundIndex;
-									}
-								}
-
-								lastIndex = -1;
-
-								for (const item of gqlResponse2.body.data[localCollectionCountries].reverse()) {
-									const foundIndex = findIndex(gqlResponse.body.data[localCollectionCountries], { id: item.id });
-									if (foundIndex === -1) continue;
-
-									expect(foundIndex).toBeGreaterThan(lastIndex);
-
-									if (foundIndex > lastIndex) {
-										lastIndex = foundIndex;
-									}
-								}
-
-								return;
-							}
-
 							expect(response.body.data.length).toBe(5);
 							expect(response.body.data).toEqual(response2.body.data.reverse());
 							expect(gqlResponse.body.data[localCollectionCountries].length).toBe(5);
@@ -1312,7 +1206,7 @@ describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 					});
 
 					describe.each([-1, 1, 3])('where limit = %s', (limit) => {
-						test('REST and GraphQL', async ({ api, vendor }) => {
+						test('REST and GraphQL', async ({ api }) => {
 							// Setup
 							const expectedLength = limit === -1 ? 5 : limit;
 							const expectedAsc = [1, 2, 3, 4, 5].slice(0, expectedLength);
@@ -1380,52 +1274,6 @@ describe.each(common.PRIMARY_KEY_TYPES)('/items', (pkType) => {
 							expect(response2.statusCode).toEqual(200);
 							expect(gqlResponse.statusCode).toEqual(200);
 							expect(gqlResponse2.statusCode).toEqual(200);
-
-							if (vendor === 'mysql5') {
-								for (const data of [
-									{ response: response.body.data, expected: expectedAsc },
-									{ response: response2.body.data, expected: expectedDesc },
-								]) {
-									expect(data.response.length).toBeLessThanOrEqual(expectedLength);
-
-									let lastIndex = -1;
-
-									for (const item of data.response) {
-										const foundIndex = data.expected.indexOf(
-											parseInt(item.states[0].test_datetime_year.toString().slice(-1))
-										);
-
-										expect(foundIndex).toBeGreaterThan(lastIndex);
-
-										if (foundIndex > lastIndex) {
-											lastIndex = foundIndex;
-										}
-									}
-								}
-
-								for (const data of [
-									{ response: gqlResponse.body.data[localCollectionCountries], expected: expectedAsc },
-									{ response: gqlResponse2.body.data[localCollectionCountries], expected: expectedDesc },
-								]) {
-									expect(data.response.length).toBeLessThanOrEqual(expectedLength);
-
-									let lastIndex = -1;
-
-									for (const item of data.response) {
-										const foundIndex = data.expected.indexOf(
-											parseInt(item.states[0].test_datetime_func.year.toString().slice(-1))
-										);
-
-										expect(foundIndex).toBeGreaterThan(lastIndex);
-
-										if (foundIndex > lastIndex) {
-											lastIndex = foundIndex;
-										}
-									}
-								}
-
-								return;
-							}
 
 							expect(response.body.data.length).toBe(expectedLength);
 							expect(response.body.data).not.toEqual(response2.body.data);

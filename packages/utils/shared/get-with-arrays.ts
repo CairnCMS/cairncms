@@ -14,6 +14,7 @@ export function get(object: Record<string, any> | any[], path: string, defaultVa
 
 	if (key.includes(':')) key = key.split(':')[0]!;
 
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The recursive call passes undefined for a missing segment, which the published type leaves out.
 	const result = Array.isArray(object) ? object.map((entry) => entry?.[key]).filter((entry) => entry) : object?.[key];
 
 	if (follow.length > 0) {

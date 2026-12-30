@@ -645,6 +645,14 @@ describe('#delete', () => {
 });
 
 describe('#list', () => {
+	beforeEach(() => {
+		driver['fullPath'] = vi.fn().mockImplementation((input) => {
+			if (input === sample.path.input) return sample.path.inputFull;
+
+			return '.';
+		});
+	});
+
 	test('Constructs list objects params based on input prefix', async () => {
 		vi.mocked(driver['client'].send).mockResolvedValue({} as unknown as void);
 
@@ -671,42 +679,16 @@ describe('#list', () => {
 		expect(driver['client'].send).toHaveBeenCalledWith(mockListObjectsV2Command);
 	});
 
-	test('Yields file Key omitting root', async () => {
-		const sampleRoot = randDirectoryPath();
-		const sampleFile = randFilePath();
-		const sampleFull = `${sampleRoot}${sampleFile}`;
-
-		vi.mocked(driver['client'].send).mockResolvedValue({
-			Contents: [
-				{
-					Key: sampleFull,
-				},
-			],
-		} as unknown as void);
-
-		driver['root'] = sampleRoot;
-
-		const iterator = driver.list(sample.path.input);
-
-		const output = [];
-
-		for await (const filepath of iterator) {
-			output.push(filepath);
-		}
-
-		expect(output).toStrictEqual([sampleFile]);
-	});
-
 	test('Continuously fetches until all pages are returned', async () => {
 		vi.mocked(driver['client'].send)
 			.mockResolvedValueOnce({
 				NextContinuationToken: randWord(),
 				Contents: [
 					{
-						Key: randFilePath(),
+						Key: 'abc-1.png',
 					},
 					{
-						Key: randFilePath(),
+						Key: 'abc-2.png',
 					},
 				],
 			} as unknown as void)
@@ -714,7 +696,7 @@ describe('#list', () => {
 				NextContinuationToken: randWord(),
 				Contents: [
 					{
-						Key: randFilePath(),
+						Key: 'abc-3.png',
 					},
 				],
 			} as unknown as void)
@@ -722,7 +704,7 @@ describe('#list', () => {
 				NextContinuationToken: undefined,
 				Contents: [
 					{
-						Key: randFilePath(),
+						Key: 'abc-4.png',
 					},
 				],
 			} as unknown as void);
@@ -736,6 +718,88 @@ describe('#list', () => {
 		}
 
 		expect(driver['client'].send).toHaveBeenCalledTimes(3);
-		expect(output.length).toBe(4);
+		expect(output).toStrictEqual(['abc-1.png', 'abc-2.png', 'abc-3.png', 'abc-4.png']);
+	});
+});
+
+describe('#list with a configured root', () => {
+	const roots = [
+		{ label: 'uploads', root: 'uploads', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: 'uploads/', root: 'uploads/', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: '/uploads/', root: '/uploads/', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: './uploads', root: './uploads', directory: 'uploads/', prefixed: 'uploads/abc' },
+		{ label: '/', root: '/', directory: '/', prefixed: '/abc' },
+		{ label: '.', root: '.', directory: '', prefixed: 'abc' },
+		{ label: 'no root', root: undefined, directory: '', prefixed: 'abc' },
+	];
+
+	beforeEach(async () => {
+		const actualPath = await vi.importActual<typeof import('node:path')>('node:path');
+		const actualUtils = await vi.importActual<typeof import('@cairncms/utils')>('@cairncms/utils');
+
+		vi.mocked(join).mockImplementation(actualPath.join);
+		vi.mocked(normalizePath).mockImplementation(actualUtils.normalizePath);
+	});
+
+	function rootedDriver(root: string | undefined) {
+		return new DriverS3({
+			key: sample.config.key,
+			secret: sample.config.secret,
+			bucket: sample.config.bucket,
+			...(root === undefined ? {} : { root }),
+		});
+	}
+
+	async function listAll(rooted: DriverS3, prefix?: string) {
+		const output: string[] = [];
+
+		for await (const filepath of rooted.list(prefix)) {
+			output.push(filepath);
+		}
+
+		return output;
+	}
+
+	test.each(roots)('Lists stored files relative to the root for $label', async ({ root }) => {
+		const rooted = rootedDriver(root);
+		const stored = [rooted['fullPath']('abc.png'), rooted['fullPath']('sub/abc.png')];
+
+		vi.mocked(rooted['client'].send).mockResolvedValue({
+			Contents: stored.map((Key) => ({ Key })),
+		} as unknown as void);
+
+		expect(await listAll(rooted)).toStrictEqual(['abc.png', 'sub/abc.png']);
+	});
+
+	test.each(roots)('Lists a prefix under the root for $label', async ({ root, prefixed }) => {
+		const rooted = rootedDriver(root);
+		const stored = [rooted['fullPath']('abc.png'), rooted['fullPath']('abc-replacement.png')];
+
+		vi.mocked(rooted['client'].send).mockResolvedValue({
+			Contents: stored.map((Key) => ({ Key })),
+		} as unknown as void);
+
+		expect(await listAll(rooted, 'abc')).toStrictEqual(['abc.png', 'abc-replacement.png']);
+		expect(ListObjectsV2Command).toHaveBeenCalledWith(expect.objectContaining({ Prefix: prefixed }));
+	});
+
+	test.each(roots)('Lists the whole location from its directory for $label', async ({ root, directory }) => {
+		const rooted = rootedDriver(root);
+
+		vi.mocked(rooted['client'].send).mockResolvedValue({} as unknown as void);
+
+		await rooted.list().next();
+
+		expect(ListObjectsV2Command).toHaveBeenCalledWith(expect.objectContaining({ Prefix: directory }));
+	});
+
+	test('Skips folder markers', async () => {
+		const rooted = rootedDriver('uploads');
+
+		vi.mocked(rooted['client'].send).mockResolvedValue({
+			Contents: [{ Key: 'uploads/' }, { Key: 'uploads/sub/' }, { Key: 'uploads/abc.png' }],
+		} as unknown as void);
+
+		expect(await listAll(rooted)).toStrictEqual(['abc.png']);
 	});
 });

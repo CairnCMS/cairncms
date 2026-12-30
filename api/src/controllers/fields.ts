@@ -24,7 +24,7 @@ router.get(
 
 		const fields = await service.readAll();
 
-		res.locals['payload'] = { data: fields || null };
+		res.locals['payload'] = { data: fields };
 		return next();
 	}),
 	respond
@@ -41,7 +41,7 @@ router.get(
 
 		const fields = await service.readAll(req.params['collection']);
 
-		res.locals['payload'] = { data: fields || null };
+		res.locals['payload'] = { data: fields };
 		return next();
 	}),
 	respond
@@ -58,7 +58,7 @@ router.get(
 
 		const field = await service.readOne(req.params['collection']!, req.params['field']!);
 
-		res.locals['payload'] = { data: field || null };
+		res.locals['payload'] = { data: field };
 		return next();
 	}),
 	respond
@@ -102,7 +102,7 @@ router.post(
 
 		try {
 			const createdField = await service.readOne(req.params['collection']!, field.field);
-			res.locals['payload'] = { data: createdField || null };
+			res.locals['payload'] = { data: createdField };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();
@@ -195,7 +195,7 @@ router.patch(
 
 		try {
 			const updatedField = await service.readOne(req.params['collection']!, req.params['field']!);
-			res.locals['payload'] = { data: updatedField || null };
+			res.locals['payload'] = { data: updatedField };
 		} catch (error: any) {
 			if (error instanceof ForbiddenException) {
 				return next();

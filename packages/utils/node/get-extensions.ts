@@ -38,10 +38,10 @@ async function parsePackageExtension(extensionName: string, extensionPath: strin
 		parsedManifest = ExtensionManifest.parse(extensionManifest);
 	} catch (error) {
 		if (isReservedEventNamespaceError(error)) {
-			throw new Error(RESERVED_EVENT_NAMESPACE_ERROR);
+			throw new Error(RESERVED_EVENT_NAMESPACE_ERROR, { cause: error });
 		}
 
-		throw new Error(`The extension manifest of "${extensionName}" is not valid.\n${error}`);
+		throw new Error(`The extension manifest of "${extensionName}" is not valid.\n${error}`, { cause: error });
 	}
 
 	const extensionOptions = parsedManifest[EXTENSION_PKG_KEY];
@@ -176,7 +176,7 @@ export async function getLocalExtensions(root: string): Promise<Extension[]> {
 				}
 			}
 		} catch (e) {
-			throw new Error(`Extension folder "${typePath}" couldn't be opened`);
+			throw new Error(`Extension folder "${typePath}" couldn't be opened`, { cause: e });
 		}
 	}
 

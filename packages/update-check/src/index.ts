@@ -28,6 +28,7 @@ export const isUpToDate = async (name: string, version: string): Promise<string 
 
 		const packageInformation = (await response.json()) as { 'dist-tags': { [key: string]: string } };
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- The npm registry response is external JSON and may lack dist-tags.
 		const latest = packageInformation?.['dist-tags']?.['latest'];
 
 		if (!latest) {

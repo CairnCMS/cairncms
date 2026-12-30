@@ -834,6 +834,10 @@ async function watchExtension(config: RollupConfig | RollupConfig[]) {
 
 					break;
 				}
+
+				case 'START':
+				case 'END':
+					break;
 			}
 		});
 	}

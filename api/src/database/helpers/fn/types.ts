@@ -15,21 +15,21 @@ export abstract class FnHelper extends DatabaseHelper {
 		this.schema = schema;
 	}
 
-	abstract year(table: string, column: string, options?: FnHelperOptions): Knex.Raw;
-	abstract month(table: string, column: string, options?: FnHelperOptions): Knex.Raw;
-	abstract week(table: string, column: string, options?: FnHelperOptions): Knex.Raw;
-	abstract day(table: string, column: string, options?: FnHelperOptions): Knex.Raw;
-	abstract weekday(table: string, column: string, options?: FnHelperOptions): Knex.Raw;
-	abstract hour(table: string, column: string, options?: FnHelperOptions): Knex.Raw;
-	abstract minute(table: string, column: string, options?: FnHelperOptions): Knex.Raw;
-	abstract second(table: string, column: string, options?: FnHelperOptions): Knex.Raw;
+	abstract year(table: string, column: string, options: FnHelperOptions): Knex.Raw;
+	abstract month(table: string, column: string, options: FnHelperOptions): Knex.Raw;
+	abstract week(table: string, column: string, options: FnHelperOptions): Knex.Raw;
+	abstract day(table: string, column: string, options: FnHelperOptions): Knex.Raw;
+	abstract weekday(table: string, column: string, options: FnHelperOptions): Knex.Raw;
+	abstract hour(table: string, column: string, options: FnHelperOptions): Knex.Raw;
+	abstract minute(table: string, column: string, options: FnHelperOptions): Knex.Raw;
+	abstract second(table: string, column: string, options: FnHelperOptions): Knex.Raw;
 	abstract count(table: string, column: string, options?: FnHelperOptions): Knex.Raw;
 
 	protected _relationalCount(table: string, column: string, options?: FnHelperOptions): Knex.Raw {
 		const collectionName = options?.originalCollectionName || table;
 
 		const relation = this.schema.relations.find(
-			(relation) => relation.related_collection === collectionName && relation?.meta?.one_field === column
+			(relation) => relation.related_collection === collectionName && relation.meta?.one_field === column
 		);
 
 		const currentPrimary = this.schema.collections[collectionName]!.primary;

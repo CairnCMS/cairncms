@@ -1,6 +1,6 @@
 import { BaseException, ForbiddenException } from '@cairncms/exceptions';
 import type { ApiExtensionContext } from '@cairncms/types';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { assertType, describe, expect, expectTypeOf, it } from 'vitest';
 import { exceptionsContextExports, exceptionsContextKeys } from '../__utils__/exceptions-context-fixtures.js';
 import { createExtensionExceptions } from './exceptions-context.js';
 
@@ -88,12 +88,12 @@ describe('the typed extension exceptions context', () => {
 
 	it('rejects calls the common classes do not support', () => {
 		// @ts-expect-error a forbidden error takes no message
-		new exceptions.ForbiddenException('x');
+		assertType(new exceptions.ForbiddenException('x'));
 
 		// @ts-expect-error the message must be a string
-		new exceptions.ServiceUnavailableException(1);
+		assertType(new exceptions.ServiceUnavailableException(1));
 
 		// @ts-expect-error a method-not-allowed error needs the allowed methods
-		new exceptions.MethodNotAllowedException('m');
+		assertType(new exceptions.MethodNotAllowedException('m'));
 	});
 });

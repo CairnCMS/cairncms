@@ -263,7 +263,7 @@ export class RelationsService {
 						let constraintName: string = getDefaultIndexName('foreign', collection, field);
 
 						// If the FK already exists in the DB, drop it first
-						if (existingRelation?.schema) {
+						if (existingRelation.schema) {
 							constraintName = existingRelation.schema.constraint_name || constraintName;
 							table.dropForeign(field, constraintName);
 
@@ -296,7 +296,7 @@ export class RelationsService {
 				});
 
 				if (relation.meta) {
-					if (existingRelation?.meta) {
+					if (existingRelation.meta) {
 						await relationsItemService.updateOne(existingRelation.meta.id, relation.meta, {
 							bypassEmitAction: (params) =>
 								opts?.bypassEmitAction ? opts.bypassEmitAction(params) : nestedActionEvents.push(params),
@@ -304,7 +304,7 @@ export class RelationsService {
 					} else {
 						await relationsItemService.createOne(
 							{
-								...(relation.meta || {}),
+								...relation.meta,
 								many_collection: effectiveRelation.collection,
 								many_field: effectiveRelation.field,
 								one_collection: existingRelation.related_collection || null,
@@ -479,7 +479,7 @@ export class RelationsService {
 	 * permissions to
 	 */
 	private async filterForbidden(relations: Relation[]): Promise<Relation[]> {
-		if (this.accountability === null || this.accountability?.admin === true) return relations;
+		if (this.accountability === null || this.accountability.admin === true) return relations;
 
 		const allowedCollections =
 			this.accountability.permissions
@@ -506,7 +506,7 @@ export class RelationsService {
 
 			if (
 				relation.meta?.one_allowed_collections &&
-				relation.meta?.one_allowed_collections.every((collection) => allowedCollections.includes(collection)) === false
+				relation.meta.one_allowed_collections.every((collection) => allowedCollections.includes(collection)) === false
 			) {
 				collectionsAllowed = false;
 			}

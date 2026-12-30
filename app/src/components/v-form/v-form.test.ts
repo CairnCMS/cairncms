@@ -3,6 +3,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { shallowMount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent, inject, ref } from 'vue';
 import FormField from './form-field.vue';
 import VForm from './v-form.vue';
 
@@ -47,5 +48,30 @@ describe('VForm renders a field only when it is present in fieldsMap', () => {
 		const wrapper = mountForm(false);
 
 		expect(wrapper.findComponent(FormField).exists()).toBe(true);
+	});
+});
+
+describe('VForm tells its fields whether the raw editor is enabled', () => {
+	beforeEach(() => {
+		setActivePinia(createTestingPinia({ createSpy: vi.fn }));
+	});
+
+	const FieldReadingFlag = defineComponent({
+		setup() {
+			return { flag: inject('rawEditorEnabled', ref('missing')) };
+		},
+		template: '<div class="flag">{{ flag }}</div>',
+	});
+
+	it.each([true, false])('provides %s', (rawEditorEnabled) => {
+		const wrapper = shallowMount(VForm, {
+			props: { fields: [field] as any, loading: false, rawEditorEnabled },
+			global: {
+				plugins: [i18n],
+				stubs: { FormField: FieldReadingFlag, 'v-info': true, 'v-divider': true },
+			},
+		});
+
+		expect(wrapper.find('.flag').text()).toBe(String(rawEditorEnabled));
 	});
 });

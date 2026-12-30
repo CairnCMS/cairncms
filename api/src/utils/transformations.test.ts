@@ -212,6 +212,12 @@ describe('maybeExtractFormat', () => {
 
 		expect(output).toBe(undefined);
 	});
+
+	test('returns undefined for a toFormat step without a format', () => {
+		const inputTransformations = [['toFormat']] as unknown as Transformation[];
+
+		expect(maybeExtractFormat(inputTransformations)).toBe(undefined);
+	});
 });
 
 /**

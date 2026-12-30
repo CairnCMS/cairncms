@@ -16,11 +16,11 @@ export async function getTargetSnapshotDiff(
 
 	const keyForm = options.currentKeyForm ?? (await toKeyFormSnapshot(options.current, { database: options.database }));
 	const reconciled = reconcileDesiredSchema(keyForm.snapshot, desired);
-	validateFolderReferences(reconciled.fields ?? [], keyForm.folderIdByKey);
+	validateFolderReferences(reconciled.fields, keyForm.folderIdByKey);
 
 	const comparison: Snapshot = {
 		...keyForm.snapshot,
-		fields: alignToDesiredReferences(keyForm.snapshot.fields, options.current.fields, reconciled.fields ?? []),
+		fields: alignToDesiredReferences(keyForm.snapshot.fields, options.current.fields, reconciled.fields),
 	};
 
 	return getSnapshotDiff(comparison, reconciled);

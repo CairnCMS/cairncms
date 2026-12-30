@@ -153,7 +153,7 @@ export function traverse(
 						rootItemPrimaryKey,
 						relation.related_collection!,
 						[...parentCollections, currentCollection],
-						[...path, relation.meta?.one_field]
+						[...path, relation.meta.one_field]
 					)
 				);
 			}

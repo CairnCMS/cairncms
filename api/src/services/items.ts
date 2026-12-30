@@ -338,7 +338,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 
 			for (const payload of data) {
 				const primaryKey = await service.createOne(payload, {
-					...(opts || {}),
+					...opts,
 					autoPurgeCache: false,
 					bypassEmitAction: (params) => nestedActionEvents.push(params),
 					mutationTracker: opts.mutationTracker,
@@ -445,7 +445,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 					collection: this.collection,
 				},
 				{
-					database: this.knex || getDatabase(),
+					database: this.knex,
 					schema: this.schema,
 					accountability: this.accountability,
 				}
@@ -717,8 +717,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 								activity: activity,
 								collection: this.collection,
 								item: keys[index],
-								data:
-									snapshots && Array.isArray(snapshots) ? JSON.stringify(snapshots[index]) : JSON.stringify(snapshots),
+								data: Array.isArray(snapshots) ? JSON.stringify(snapshots[index]) : JSON.stringify(snapshots),
 								delta: await payloadService.prepareDelta(payloadWithTypeCasting),
 							}))
 						)
@@ -792,7 +791,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 	 */
 	async upsertOne(payload: Partial<Item>, opts?: MutationOptions): Promise<PrimaryKey> {
 		const primaryKeyField = this.schema.collections[this.collection]!.primary;
-		const primaryKey: PrimaryKey | undefined = payload[primaryKeyField];
+		const primaryKey: PrimaryKey | null | undefined = payload[primaryKeyField];
 		const hasPrimaryKey = primaryKey !== undefined && primaryKey !== null;
 
 		if (hasPrimaryKey) {
@@ -830,7 +829,7 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 			const primaryKeys: PrimaryKey[] = [];
 
 			for (const payload of payloads) {
-				const primaryKey = await service.upsertOne(payload, { ...(opts || {}), autoPurgeCache: false });
+				const primaryKey = await service.upsertOne(payload, { ...opts, autoPurgeCache: false });
 				primaryKeys.push(primaryKey);
 			}
 

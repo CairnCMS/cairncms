@@ -1,6 +1,6 @@
 {
 	"name": "cairncms",
-	"version": "1.8.1",
+	"version": "1.9.0",
 	"description": "CairnCMS is a real-time API and App dashboard for managing SQL database content",
 	"type": "module",
 	"keywords": [
@@ -39,11 +39,14 @@
 	"bin": {
 		"cairncms": "cli.js"
 	},
+	"files": [
+		"cli.js"
+	],
 	"dependencies": {
 		"@cairncms/api": "workspace:*",
 		"@cairncms/update-check": "workspace:*"
 	},
 	"engines": {
-		"node": ">=22.0.0"
+		"node": "^24.16.0 || ^26.1.0"
 	}
 }

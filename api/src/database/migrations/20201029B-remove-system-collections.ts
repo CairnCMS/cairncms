@@ -87,7 +87,7 @@ export async function down(knex: Knex): Promise<void> {
 		},
 	].map((row) => {
 		for (const [key, value] of Object.entries(row)) {
-			if (value !== null && (typeof value === 'object' || Array.isArray(value))) {
+			if (typeof value === 'object' || Array.isArray(value)) {
 				(row as any)[key] = JSON.stringify(value);
 			}
 		}

@@ -21,7 +21,7 @@ async function workspacePackages(root) {
 			maxBuffer: 4 * 1024 * 1024,
 		}));
 	} catch (error) {
-		throw new Error(`Could not read pnpm build graph (${error.code}). ${instruction}`);
+		throw new Error(`Could not read pnpm build graph (${error.code}). ${instruction}`, { cause: error });
 	}
 
 	const packages = JSON.parse(stdout).map(({ name, path }) => ({ name, path: relative(root, path) }));
@@ -104,7 +104,9 @@ export async function buildArtifacts(root, packages) {
 		try {
 			await files(root, join(pkg.path, 'dist'), () => true, artifacts);
 		} catch (error) {
-			throw new Error(`Compiled output ${pkg.path}/dist is unavailable (${error.code}). ${instruction}`);
+			throw new Error(`Compiled output ${pkg.path}/dist is unavailable (${error.code}). ${instruction}`, {
+				cause: error,
+			});
 		}
 	}
 

@@ -25,7 +25,7 @@ export default async function usersCreate({
 
 		const id = await service.createOne({ email, password, role, status: 'active' });
 		process.stdout.write(`${String(id)}\n`);
-		database.destroy();
+		await database.destroy();
 		process.exit(0);
 	} catch (err: any) {
 		logger.error(err);

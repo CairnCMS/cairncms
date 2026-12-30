@@ -126,7 +126,7 @@ export async function requireFilterCondition(
 	if (!filter) throw noTargetError();
 
 	// An unknown collection is left for the items service to report, as it does for any other step.
-	const primary = context.schema.collections?.[collection]?.primary;
+	const primary = context.schema.collections[collection]?.primary;
 	if (!primary) return;
 
 	if (context.accountability && context.accountability.admin !== true) {

@@ -35,6 +35,7 @@ export function injectFunctionResults(payload: Record<string, any>, filter: Filt
 			if (key.includes('(') && key.includes(')')) {
 				const functionName = key.split('(')[0] as FieldFunction;
 				const fieldKey = getBetweenParens(key);
+				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A filter key like (field) yields an empty function name.
 				if (!fieldKey || !functionName) continue;
 				const currentValuePath = parentPath ? parentPath + '.' + fieldKey : fieldKey;
 				const currentValue = get(newInput, currentValuePath);

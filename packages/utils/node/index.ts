@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 export * from './array-helpers.js';
 export * from './ensure-extension-dirs.js';
 export * from './generate-extensions-entrypoint.js';

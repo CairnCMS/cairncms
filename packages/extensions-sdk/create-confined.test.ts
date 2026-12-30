@@ -15,6 +15,37 @@ import { languageToShort } from './src/cli/utils/languages.js';
 const { prompt } = vi.hoisted(() => ({ prompt: vi.fn() }));
 vi.mock('inquirer', () => ({ default: { prompt } }));
 
+// A release bumps versions before publishing, so scaffold installs take first-party packages from this checkout.
+vi.mock('./src/cli/commands/helpers/ensure-pnpm-settings.js', async (importOriginal) => {
+	const { default: ensurePnpmSettings } = await importOriginal<
+		typeof import('./src/cli/commands/helpers/ensure-pnpm-settings.js')
+	>();
+
+	const { default: fse } = await import('fs-extra');
+	const { join, relative } = await import('node:path');
+	const { fileURLToPath } = await import('node:url');
+	const packages = fileURLToPath(new URL('..', import.meta.url));
+
+	return {
+		default: async (packageManager: string, targetPath: string) => {
+			await ensurePnpmSettings(packageManager, targetPath);
+			const settings = join(targetPath, 'pnpm-workspace.yaml');
+
+			if (await fse.pathExists(settings)) {
+				const link = (name: string) => `link:${relative(targetPath, join(packages, name))}`;
+
+				// `add` installs into the bundle again, which a frozen lockfile, the default under CI, would refuse.
+				await fse.appendFile(
+					settings,
+					`\nfrozenLockfile: false\n\noverrides:\n  '@cairncms/extensions-sdk': '${link(
+						'extensions-sdk'
+					)}'\n  '@cairncms/extensions-server-api': '${link('extensions-server-api')}'\n`
+				);
+			}
+		},
+	};
+});
+
 // Disjoint from every other test file's cleanup prefix, because the suites run
 // in parallel and each afterAll sweeps its own prefix.
 const testPrefix = 'temp-scaffold-confined';
@@ -47,20 +78,25 @@ async function stageRegistryStyleDependency(dir: string): Promise<void> {
 	await fse.copy(resolve(serverApiRoot, 'package.json'), resolve(store, 'package.json'), { dereference: true });
 	await fse.copy(resolve(serverApiRoot, 'dist'), resolve(store, 'dist'), { dereference: true });
 
-	const link = resolve(dir, 'node_modules', '@cairncms', 'extensions-server-api');
+	await linkInPlace(store, resolve(dir, 'node_modules', '@cairncms', 'extensions-server-api'), 'dir');
+}
+
+async function linkInPlace(target: string, link: string, type: 'dir' | 'file'): Promise<void> {
 	await fse.remove(link);
-	await fse.ensureSymlink(store, link, 'dir');
+	await fse.ensureSymlink(target, link, type);
+}
+
+async function linkWorkspaceSdk(dir: string): Promise<void> {
+	await linkInPlace(sdkRoot, resolve(dir, 'node_modules', '@cairncms', 'extensions-sdk'), 'dir');
 }
 
 async function stageTypeScriptDependencies(dir: string): Promise<void> {
 	await stageRegistryStyleDependency(dir);
-
-	// The workspace skips self-linking the SDK into a package nested inside it.
-	await fse.ensureSymlink(sdkRoot, resolve(dir, 'node_modules', '@cairncms', 'extensions-sdk'), 'dir');
+	await linkWorkspaceSdk(dir);
 
 	// Concurrent scaffold installs rewrite the workspace's executable launchers.
 	// Own this launcher so the generated typecheck script can always find the pinned compiler.
-	await fse.ensureSymlink(tscPath, resolve(dir, 'node_modules', '.bin', 'tsc'), 'file');
+	await linkInPlace(tscPath, resolve(dir, 'node_modules', '.bin', 'tsc'), 'file');
 }
 
 afterAll(async () => {
@@ -220,7 +256,7 @@ test('scaffolds a confined bundle shell, fills it with add, and builds a probing
 	await runAdd(resolve(dir));
 
 	await stageRegistryStyleDependency(dir);
-	await fse.ensureSymlink(sdkRoot, resolve(dir, 'node_modules', '@cairncms', 'extensions-sdk'), 'dir');
+	await linkWorkspaceSdk(dir);
 
 	await execa('node', ['../cli.js', 'build'], { cwd: dir });
 

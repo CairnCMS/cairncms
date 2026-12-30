@@ -82,7 +82,7 @@ export class OperationSequencer {
 
 		const step = (async () => {
 			await Promise.race([priorTail, this.stopSignal]);
-			if (reuse && predecessor !== null) await Promise.race([predecessor.settled, this.stopSignal]);
+			if (reuse) await Promise.race([predecessor.settled, this.stopSignal]);
 
 			if (this.stopped) {
 				this.settleStart(lane, id, markStarted);

@@ -1,4 +1,5 @@
 import type { FlowRaw } from '@cairncms/types';
+import { appendMutationGuard } from '../database/mutation-guard.js';
 import { getFlowManager } from '../flows.js';
 import type { AbstractServiceOptions, Item, MutationOptions, PrimaryKey } from '../types/index.js';
 import { ItemsService } from './items.js';
@@ -47,10 +48,17 @@ export class FlowsService extends ItemsService<FlowRaw> {
 	override async deleteMany(keys: PrimaryKey[], opts?: MutationOptions): Promise<PrimaryKey[]> {
 		const flowManager = getFlowManager();
 
-		// this is to prevent foreign key constraint error on directus_operations resolve/reject during cascade deletion
-		await this.knex('directus_operations').update({ resolve: null, reject: null }).whereIn('flow', keys);
+		const result = await super.deleteMany(
+			keys,
+			appendMutationGuard(opts ?? {}, {
+				async beforeDelete(flowKeys, trx) {
+					// Operations link to each other through resolve and reject, so the links are cleared before the
+					// cascade deletes the operations, which would otherwise fail on those foreign keys.
+					await trx('directus_operations').update({ resolve: null, reject: null }).whereIn('flow', flowKeys);
+				},
+			})
+		);
 
-		const result = await super.deleteMany(keys, opts);
 		await flowManager.reload();
 
 		return result;

@@ -7,13 +7,14 @@ export function getRelationType(getRelationOptions: {
 }): 'm2o' | 'o2m' | 'm2a' | null {
 	const { relation, collection, field } = getRelationOptions;
 
+	// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Extension code may pass a missing relation.
 	if (!relation) return null;
 
 	if (
 		relation.collection === collection &&
 		relation.field === field &&
 		relation.meta?.one_collection_field &&
-		relation.meta?.one_allowed_collections
+		relation.meta.one_allowed_collections
 	) {
 		return 'm2a';
 	}

@@ -35,7 +35,7 @@ export class MailService {
 	constructor(opts: AbstractServiceOptions) {
 		this.schema = opts.schema;
 		this.accountability = opts.accountability || null;
-		this.knex = opts?.knex || getDatabase();
+		this.knex = opts.knex || getDatabase();
 		this.mailer = getMailer();
 		verifyMailerSetup(this.mailer);
 	}

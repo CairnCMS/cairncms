@@ -4,6 +4,7 @@ import type { Accountability } from '@cairncms/types';
 import type { Knex } from 'knex';
 import { clamp } from 'lodash-es';
 import { contentType } from 'mime-types';
+import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import hash from 'object-hash';
 import path from 'path';
@@ -17,6 +18,7 @@ import { RangeNotSatisfiableException } from '../exceptions/range-not-satisfiabl
 import logger from '../logger.js';
 import { getStorage } from '../storage/index.js';
 import type { AbstractServiceOptions, File, Transformation, TransformationSet } from '../types/index.js';
+import { getConfigFromEnv } from '../utils/get-config-from-env.js';
 import { getMilliseconds } from '../utils/get-milliseconds.js';
 import * as TransformationUtils from '../utils/transformations.js';
 import { AuthorizationService } from './authorization.js';
@@ -31,6 +33,32 @@ type ResolvedAsset = {
 	transformedFilename: string | null;
 	transformedExists: boolean;
 };
+
+type ByteRange = { start: number; end: number };
+
+/**
+ * The inclusive byte range a request asks for, within a stored file of `size` bytes. An empty file gets no range,
+ * because no `Content-Range` can describe zero bytes.
+ */
+function rangeWithin(range: Range, size: number): ByteRange | undefined {
+	if (size === 0) return undefined;
+
+	const { start, end } = range;
+	const lastByte = size - 1;
+
+	if (end !== undefined && end < 0) throw new RangeNotSatisfiableException(range, size);
+
+	if (start === undefined) {
+		if (end === undefined || end === 0) throw new RangeNotSatisfiableException(range, size);
+		return { start: Math.max(size - end, 0), end: lastByte };
+	}
+
+	const first = Math.max(start, 0);
+
+	if (first > lastByte || (end !== undefined && end < first)) throw new RangeNotSatisfiableException(range, size);
+
+	return { start: first, end: Math.min(end ?? lastByte, lastByte) };
+}
 
 let activeTransforms = 0;
 
@@ -47,147 +75,163 @@ export class AssetsService {
 
 	async statAsset(
 		id: string,
-		transformation: TransformationSet,
-		range?: Range
-	): Promise<{ file: any; stat: Stat | null }> {
+		transformation: TransformationSet = { transformationParams: {} }
+	): Promise<{ file: any; stat: Stat | null; transformed: boolean }> {
 		const { file, storageLocation, sourceFilename, transformedFilename, transformedExists } = await this._resolveAsset(
 			id,
-			transformation,
-			range
+			transformation
 		);
 
 		if (transformedFilename) {
 			if (transformedExists) {
-				return { file, stat: await storageLocation.stat(transformedFilename) };
+				return { file, stat: await storageLocation.stat(transformedFilename), transformed: true };
 			}
 
-			return { file, stat: null };
+			return { file, stat: null, transformed: true };
 		}
 
-		return { file, stat: await storageLocation.stat(sourceFilename) };
+		return { file, stat: await storageLocation.stat(sourceFilename), transformed: false };
 	}
 
 	async getAsset(
 		id: string,
-		transformation: TransformationSet,
+		transformation: TransformationSet = { transformationParams: {} },
 		range?: Range
-	): Promise<{ stream: Readable; file: any; stat: Stat }> {
+	): Promise<{ stream: Readable; file: any; stat: Stat; range: ByteRange | undefined; transformed: boolean }> {
 		const { file, storageLocation, sourceFilename, transforms, transformedFilename, transformedExists } =
-			await this._resolveAsset(id, transformation, range);
+			await this._resolveAsset(id, transformation);
 
-		if (transformedFilename) {
-			if (transformedExists) {
-				const stat = await storageLocation.stat(transformedFilename);
+		if (!transformedFilename) {
+			const stat = await storageLocation.stat(sourceFilename);
+			const applied = range ? rangeWithin(range, stat.size) : undefined;
 
-				return {
-					stream: await storageLocation.read(transformedFilename, range),
-					file,
-					stat,
-				};
-			}
+			return {
+				stream: await storageLocation.read(sourceFilename, applied),
+				file,
+				stat,
+				range: applied,
+				transformed: false,
+			};
+		}
 
-			// Dimension precheck must precede the read stream; sharp's own limitInputPixels fires too late.
-			const { width, height } = file;
+		if (transformedExists) {
+			const stat = await storageLocation.stat(transformedFilename);
+
+			return {
+				stream: await storageLocation.read(transformedFilename),
+				file,
+				stat,
+				range: undefined,
+				transformed: true,
+			};
+		}
+
+		// Dimension precheck must precede the read stream; sharp's own limitInputPixels fires too late.
+		const { width, height } = file;
+
+		if (
+			!width ||
+			!height ||
+			width > env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'] ||
+			height > env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION']
+		) {
+			throw new IllegalAssetTransformation(
+				`Image is too large to be transformed, or image size couldn't be determined.`
+			);
+		}
+
+		if (activeTransforms >= env['ASSETS_TRANSFORM_MAX_CONCURRENT']) {
+			throw new ServiceUnavailableException('Server too busy', {
+				service: 'files',
+			});
+		}
+
+		activeTransforms++;
+
+		try {
+			const options: SharpOptions = {
+				limitInputPixels: Math.pow(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'], 2),
+				sequentialRead: true,
+				failOn: env['ASSETS_INVALID_IMAGE_SENSITIVITY_LEVEL'],
+			};
+
+			const configure = (transformer: Sharp): Sharp => {
+				transformer.timeout({
+					seconds: clamp(Math.round(getMilliseconds(env['ASSETS_TRANSFORM_TIMEOUT'], 0) / 1000), 1, 3600),
+				});
+
+				if (transforms.find((transform) => transform[0] === 'rotate') === undefined) transformer.rotate();
+
+				transforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
+				return transformer;
+			};
+
+			// Transformation arguments are validated before the source is opened.
+			configure(sharp(options));
+
+			const readStream = await storageLocation.read(sourceFilename);
+
+			readStream.on('error', (e: Error) => {
+				logger.error(e, `Couldn't transform file ${file.id}`);
+			});
+
+			const chunks: Uint8Array[] = [];
+
+			for await (const chunk of readStream) chunks.push(chunk);
+
+			const source = Buffer.concat(chunks);
+			const maxDimension = Number(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION']);
+
+			// Reading metadata decodes no pixels. With the pixel limit, an oversized source fails before the size check.
+			const { autoOrient } = await sharp(source, { ...options, limitInputPixels: false }).metadata();
 
 			if (
-				!width ||
-				!height ||
-				width > env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'] ||
-				height > env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION']
+				!autoOrient.width ||
+				!autoOrient.height ||
+				autoOrient.width > maxDimension ||
+				autoOrient.height > maxDimension
 			) {
 				throw new IllegalAssetTransformation(
 					`Image is too large to be transformed, or image size couldn't be determined.`
 				);
 			}
 
-			if (activeTransforms >= env['ASSETS_TRANSFORM_MAX_CONCURRENT']) {
-				throw new ServiceUnavailableException('Server too busy', {
-					service: 'files',
-				});
+			const outputSize = TransformationUtils.getOutputSizeBound(transforms, autoOrient);
+
+			if (outputSize && (outputSize.width > maxDimension || outputSize.height > maxDimension)) {
+				throw new IllegalAssetTransformation(`Transformed image would exceed the maximum dimension.`);
 			}
 
-			activeTransforms++;
+			let output: Buffer;
 
 			try {
-				const options: SharpOptions = {
-					limitInputPixels: Math.pow(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION'], 2),
-					sequentialRead: true,
-					failOn: env['ASSETS_INVALID_IMAGE_SENSITIVITY_LEVEL'],
-				};
-
-				const configure = (transformer: Sharp): Sharp => {
-					transformer.timeout({
-						seconds: clamp(Math.round(getMilliseconds(env['ASSETS_TRANSFORM_TIMEOUT'], 0) / 1000), 1, 3600),
-					});
-
-					if (transforms.find((transform) => transform[0] === 'rotate') === undefined) transformer.rotate();
-
-					transforms.forEach(([method, ...args]) => (transformer[method] as any).apply(transformer, args));
-					return transformer;
-				};
-
-				// Transformation arguments are validated before the source is opened.
-				configure(sharp(options));
-
-				const readStream = await storageLocation.read(sourceFilename, range);
-
-				readStream.on('error', (e: Error) => {
-					logger.error(e, `Couldn't transform file ${file.id}`);
-				});
-
-				const chunks: Uint8Array[] = [];
-
-				for await (const chunk of readStream) chunks.push(chunk);
-
-				const source = Buffer.concat(chunks);
-				const maxDimension = Number(env['ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION']);
-
-				// Reading metadata decodes no pixels. With the pixel limit, an oversized source fails before the size check.
-				const { autoOrient } = await sharp(source, { ...options, limitInputPixels: false }).metadata();
-
-				if (
-					!autoOrient?.width ||
-					!autoOrient?.height ||
-					autoOrient.width > maxDimension ||
-					autoOrient.height > maxDimension
-				) {
-					throw new IllegalAssetTransformation(
-						`Image is too large to be transformed, or image size couldn't be determined.`
-					);
+				output = await configure(sharp(source, options)).toBuffer();
+			} catch (error) {
+				// libvips reports its timeout as "timeout: <percent> complete", and sharp gives it no error code.
+				if (error instanceof Error && error.message.startsWith('timeout: ')) {
+					throw new ServiceUnavailableException('The image transformation took too long.', { service: 'files' });
 				}
 
-				const outputSize = TransformationUtils.getOutputSizeBound(transforms, autoOrient);
-
-				if (outputSize && (outputSize.width > maxDimension || outputSize.height > maxDimension)) {
-					throw new IllegalAssetTransformation(`Transformed image would exceed the maximum dimension.`);
-				}
-
-				const output = await configure(sharp(source, options)).toBuffer();
-
-				await storageLocation.write(
-					transformedFilename,
-					Readable.from(output, { objectMode: false }),
-					file.type ?? undefined
-				);
-			} finally {
-				activeTransforms--;
+				throw error;
 			}
 
-			const stat = await storageLocation.stat(transformedFilename);
-
-			return {
-				stream: await storageLocation.read(transformedFilename, range),
-				stat,
-				file,
-			};
+			await publishPreview(file, storageLocation, transformedFilename, output);
+		} finally {
+			activeTransforms--;
 		}
 
-		const stat = await storageLocation.stat(sourceFilename);
-		const readStream = await storageLocation.read(sourceFilename, range);
-		return { stream: readStream, file, stat };
+		const stat = await storageLocation.stat(transformedFilename);
+
+		return {
+			stream: await storageLocation.read(transformedFilename),
+			stat,
+			file,
+			range: undefined,
+			transformed: true,
+		};
 	}
 
-	private async _resolveAsset(id: string, transformation: TransformationSet, range?: Range): Promise<ResolvedAsset> {
+	private async _resolveAsset(id: string, transformation: TransformationSet): Promise<ResolvedAsset> {
 		const storage = await getStorage();
 
 		const publicSettings = await this.knex
@@ -206,7 +250,7 @@ export class AssetsService {
 			await this.authorizationService.checkAccess('read', 'directus_files', id);
 		}
 
-		const file = (await this.knex.select('*').from('directus_files').where({ id }).first()) as File;
+		const file = (await this.knex.select('*').from('directus_files').where({ id }).first()) as File | undefined;
 
 		if (!file) throw new ForbiddenException();
 
@@ -214,40 +258,6 @@ export class AssetsService {
 		const exists = await storageLocation.exists(file.filename_disk);
 
 		if (!exists) throw new ForbiddenException();
-
-		if (range) {
-			const missingRangeLimits = range.start === undefined && range.end === undefined;
-			const endBeforeStart = range.start !== undefined && range.end !== undefined && range.end <= range.start;
-			const startOverflow = range.start !== undefined && range.start >= file.filesize;
-			const endUnderflow = range.end !== undefined && range.end <= 0;
-
-			if (missingRangeLimits || endBeforeStart || startOverflow || endUnderflow) {
-				throw new RangeNotSatisfiableException(range);
-			}
-
-			const lastByte = file.filesize - 1;
-
-			if (range.end) {
-				if (range.start === undefined) {
-					range.start = file.filesize - range.end;
-					range.end = lastByte;
-				}
-
-				if (range.end >= file.filesize) {
-					range.end = lastByte;
-				}
-			}
-
-			if (range.start) {
-				if (range.end === undefined) {
-					range.end = lastByte;
-				}
-
-				if (range.start < 0) {
-					range.start = 0;
-				}
-			}
-		}
 
 		const type = file.type;
 		const transforms = TransformationUtils.resolvePreset(transformation, file);
@@ -291,3 +301,32 @@ const getAssetSuffix = (transforms: Transformation[]) => {
 	if (Object.keys(transforms).length === 0) return '';
 	return `__${hash(transforms)}`;
 };
+
+/**
+ * Stores a generated preview so that it's never readable at its name before it's complete. Cloud storage
+ * publishes an object only once its upload completes. Local storage writes in place, so there the preview
+ * is written under a temporary name and moved into place.
+ */
+async function publishPreview(file: File, location: StorageLocation, filename: string, output: Buffer) {
+	const content = Readable.from(output, { objectMode: false });
+	const type = file.type ?? undefined;
+
+	if (getConfigFromEnv(`STORAGE_${file.storage.toUpperCase()}_`)['driver'] !== 'local') {
+		await location.write(filename, content, type);
+		return;
+	}
+
+	// Starting with the file id keeps a leftover within the cleanup that runs when the file is replaced or deleted.
+	const temporary = `${file.id}.${randomUUID()}.partial`;
+
+	try {
+		await location.write(temporary, content, type);
+		await location.move(temporary, filename);
+	} catch (error) {
+		await location.delete(temporary).catch((cleanupError) => {
+			logger.warn(cleanupError, `Couldn't remove the temporary preview ${temporary}`);
+		});
+
+		throw error;
+	}
+}

@@ -212,6 +212,10 @@ export function recordAppDiagnostics(
 
 		if (extension.version) diagnostic.version = extension.version;
 
+		if (extension.type === 'bundle') {
+			diagnostic.entries = extension.entries.map((entry) => ({ name: entry.name, type: entry.type }));
+		}
+
 		const settings = view.settingsStatusOf(extension);
 		if (settings !== undefined) diagnostic.settings = settings;
 

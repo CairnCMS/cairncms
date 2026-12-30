@@ -135,6 +135,7 @@ export class GraphQLController extends SocketController {
 	private retireOperation(client: SocketClient, id: string): void {
 		const adapter = this.adapters.get(client);
 		if (adapter === undefined || adapter.onMessage === null) return;
+		// eslint-disable-next-line @typescript-eslint/no-floating-promises -- route returns a handoff that only resolves.
 		void adapter.sequencer.route(id, 'complete', JSON.stringify({ id, type: 'complete' }));
 	}
 

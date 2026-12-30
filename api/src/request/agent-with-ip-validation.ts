@@ -20,7 +20,7 @@ export function makeValidatingLookup(validate: IpValidator = validateIPSync) {
 	) {
 		const callback = (typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback) as any;
 		const lookupOpts = (typeof optionsOrCallback === 'function' ? {} : optionsOrCallback) as LookupOptions;
-		const wantsAll = (lookupOpts as { all?: boolean })?.all === true;
+		const wantsAll = (lookupOpts as { all?: boolean }).all === true;
 
 		(dnsLookup as any)(hostname, lookupOpts, (err: NodeJS.ErrnoException | null, address: any, family?: number) => {
 			if (err) return callback(err);

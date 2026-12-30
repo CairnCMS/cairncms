@@ -16,11 +16,11 @@ export default async function migrate(direction: 'latest' | 'up' | 'down'): Prom
 			logger.info('Database up to date');
 		}
 
-		database.destroy();
+		await database.destroy();
 		process.exit();
 	} catch (err: any) {
 		logger.error(err);
-		database.destroy();
+		await database.destroy();
 		process.exit(1);
 	}
 }

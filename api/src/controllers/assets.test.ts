@@ -1,6 +1,11 @@
 import type { Request, Response, NextFunction } from 'express';
 import express from 'express';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import http, { type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { PassThrough, Readable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,7 +27,7 @@ vi.mock('../services/assets.js', () => {
 vi.mock('../services/payload.js', () => {
 	const PayloadService = vi.fn();
 	PayloadService.prototype.processValues = vi.fn(async () => undefined);
-	return { PayloadService };
+	return { PayloadService, NO_QUERY_ALIASES: Object.freeze({}) };
 });
 
 vi.mock('../database/index.js', () => ({
@@ -139,7 +144,17 @@ describe('GET/HEAD /assets/:pk (GHSA-rv78-qqrq-73m5)', () => {
 
 			expect(res.status).toBe(200);
 			expect(getAssetSpy).not.toHaveBeenCalled();
-			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything(), undefined);
+			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything());
+		});
+
+		it.each(['bytes=1-4', 'bytes=0-0', 'bytes=9999-'])('ignores Range: %s', async (header) => {
+			const res = await request(buildApp()).head(`/assets/${VALID_UUID}`).set('Range', header);
+
+			expect(res.status).toBe(200);
+			expect(res.headers['content-length']).toBe('1024');
+			expect(res.headers['content-range']).toBeUndefined();
+			expect(statAssetSpy.mock.calls[0]).toHaveLength(2);
+			expect(getAssetSpy).not.toHaveBeenCalled();
 		});
 
 		it('omits Content-Length when statAsset returns stat: null (uncached transform)', async () => {
@@ -181,7 +196,7 @@ describe('GET/HEAD /assets/:pk (GHSA-rv78-qqrq-73m5)', () => {
 
 			await request(app).head(`/assets/${VALID_UUID}?format=auto&width=100`).set('Accept', 'image/avif');
 
-			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expectedSet, undefined);
+			expect(statAssetSpy).toHaveBeenCalledWith(VALID_UUID, expectedSet);
 		});
 
 		it('passes the identical TransformationSet to getAsset on GET', async () => {
@@ -286,6 +301,32 @@ describe('GET /assets/:pk stream ownership', () => {
 		expect(res.body.errors[0].extensions.code).toBe('INTERNAL_SERVER_ERROR');
 	});
 
+	it('drops the range and download headers from the error when a ranged stream fails before any data', async () => {
+		const stream = new Readable({
+			read() {
+				this.destroy(new Error('storage read failed'));
+			},
+		});
+
+		getAssetSpy.mockReset().mockResolvedValue({
+			stream,
+			file: fakeFile(),
+			stat: { size: 1024 },
+			range: { start: 0, end: 99 },
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=0-99');
+
+		expect(res.status).toBe(500);
+		expect(res.body.errors[0].extensions.code).toBe('INTERNAL_SERVER_ERROR');
+		expect(res.headers['content-type']).toBe('application/json; charset=utf-8');
+		expect(res.headers['content-length']).toBe(String(Buffer.byteLength(res.text)));
+		expect(res.headers).not.toHaveProperty('content-range');
+		expect(res.headers).not.toHaveProperty('content-disposition');
+		expect(res.headers).not.toHaveProperty('cache-control');
+		expect(res.headers['accept-ranges']).toBe('bytes');
+	});
+
 	it('serves the asset body on success', async () => {
 		getAssetSpy.mockReset().mockResolvedValue({
 			stream: Readable.from(Buffer.from('test-body')),
@@ -297,6 +338,149 @@ describe('GET /assets/:pk stream ownership', () => {
 
 		expect(res.status).toBe(200);
 		expect(res.text).toBe('test-body');
+	});
+
+	it('serves a ranged download through the same stream', async () => {
+		getAssetSpy.mockReset().mockResolvedValue({
+			stream: Readable.from(Buffer.from('BCDE')),
+			file: { ...fakeFile(), type: 'text/plain' },
+			stat: { size: 9 },
+			range: { start: 1, end: 4 },
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=1-4');
+
+		expect(res.status).toBe(206);
+		expect(res.headers['content-range']).toBe('bytes 1-4/9');
+		expect(res.text).toBe('BCDE');
+	});
+});
+
+describe('GET /assets/:pk streaming to a client over a real connection', () => {
+	const TOTAL = 64 * 1024 * 1024;
+	const CHUNK = 64 * 1024;
+	const pattern = Buffer.from(Array.from({ length: CHUNK + 251 }, (_, index) => index % 251));
+
+	/** A 64 MiB source of a known byte pattern that counts the bytes it has produced. */
+	function countingSource() {
+		const state = { produced: 0 };
+
+		const stream = new Readable({
+			read() {
+				if (state.produced >= TOTAL) {
+					this.push(null);
+					return;
+				}
+
+				const size = Math.min(CHUNK, TOTAL - state.produced);
+				const offset = state.produced % 251;
+				state.produced += size;
+				this.push(pattern.subarray(offset, offset + size));
+			},
+		});
+
+		return { stream, state };
+	}
+
+	function expectedDigest() {
+		const hash = createHash('sha256');
+
+		for (let produced = 0; produced < TOTAL; produced += CHUNK) {
+			const offset = produced % 251;
+			hash.update(pattern.subarray(offset, offset + Math.min(CHUNK, TOTAL - produced)));
+		}
+
+		return hash.digest('hex');
+	}
+
+	/** Resolves with the value once it has stopped changing for the given time. */
+	async function settled(read: () => number, quietMs: number) {
+		let last = read();
+		let since = Date.now();
+
+		while (Date.now() - since < quietMs) {
+			await sleep(25);
+			const now = read();
+
+			if (now !== last) {
+				last = now;
+				since = Date.now();
+			}
+		}
+
+		return last;
+	}
+
+	let server: Server | undefined;
+
+	async function listen() {
+		server = buildApp().listen(0, '127.0.0.1');
+		await once(server, 'listening');
+		return `http://127.0.0.1:${(server.address() as AddressInfo).port}/assets/${VALID_UUID}`;
+	}
+
+	function get(url: string) {
+		const req = http.get(url);
+		req.on('error', () => undefined);
+		return { req, response: once(req, 'response').then(([response]) => response as IncomingMessage) };
+	}
+
+	beforeEach(() => {
+		savedSettings.row = { storage_asset_presets: [], storage_asset_transform: 'all' };
+	});
+
+	afterEach(async () => {
+		savedSettings.row = undefined;
+		vi.clearAllMocks();
+		server?.closeAllConnections();
+		await new Promise((resolve) => server?.close(resolve) ?? resolve(undefined));
+		server = undefined;
+	});
+
+	it('stops reading the source when the client disconnects', async () => {
+		const { stream, state } = countingSource();
+
+		getAssetSpy.mockReset().mockResolvedValue({
+			stream,
+			file: { ...fakeFile(), type: 'application/octet-stream' },
+			stat: { size: TOTAL },
+		});
+
+		const { req, response } = get(await listen());
+		const res = await response;
+
+		await once(res, 'data');
+		req.destroy();
+
+		await vi.waitFor(() => expect(stream.destroyed).toBe(true), { timeout: 500 });
+		expect(state.produced).toBeLessThan(TOTAL);
+	});
+
+	it('reads the source only as fast as the client takes it, then sends every byte', async () => {
+		const { stream, state } = countingSource();
+
+		getAssetSpy.mockReset().mockResolvedValue({
+			stream,
+			file: { ...fakeFile(), type: 'application/octet-stream' },
+			stat: { size: TOTAL },
+		});
+
+		const { response } = get(await listen());
+		const res = await response;
+
+		const pausedAt = await settled(() => state.produced, 250);
+		await sleep(500);
+
+		expect(state.produced).toBe(pausedAt);
+		expect(pausedAt).toBeLessThan(TOTAL);
+		expect(stream.readableFlowing).toBe(false);
+
+		const hash = createHash('sha256');
+		res.on('data', (chunk: Buffer) => hash.update(chunk));
+		await once(res, 'end');
+
+		expect(state.produced).toBe(TOTAL);
+		expect(hash.digest('hex')).toBe(expectedDigest());
 	});
 });
 
@@ -556,5 +740,99 @@ describe('GET /assets/:pk Kanban card size', () => {
 			format: 'auto',
 			transforms: [['resize', { width: 250, height: 150, fit: 'cover' }]],
 		});
+	});
+});
+
+describe('GET /assets/:pk byte ranges', () => {
+	beforeEach(() => {
+		savedSettings.row = { storage_asset_presets: [], storage_asset_transform: 'all' };
+		getAssetSpy.mockReset();
+	});
+
+	afterEach(() => {
+		savedSettings.row = undefined;
+		vi.clearAllMocks();
+	});
+
+	it('reports a range that ends at the first byte', async () => {
+		getAssetSpy.mockResolvedValue({
+			stream: Readable.from(Buffer.from('0')),
+			file: fakeFile(),
+			stat: { size: 10 },
+			range: { start: 0, end: 0 },
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=0-0');
+
+		expect(res.status).toBe(206);
+		expect(res.headers['content-range']).toBe('bytes 0-0/10');
+		expect(res.headers['content-length']).toBe('1');
+	});
+
+	it('serves the whole file when the service applies no range', async () => {
+		getAssetSpy.mockResolvedValue({ stream: Readable.from(Buffer.alloc(0)), file: fakeFile(), stat: { size: 0 } });
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', 'bytes=-1');
+
+		expect(res.status).toBe(200);
+		expect(res.headers['content-range']).toBeUndefined();
+		expect(res.headers['content-length']).toBe('0');
+	});
+
+	it.each([
+		['an unknown unit that ends in bytes', 'kilobytes=0-0', undefined],
+		['the bytes unit in any letter case', 'ByTeS=0-0', { start: 0, end: 0 }],
+	])('parses %s', async (_label, header, range) => {
+		getAssetSpy.mockResolvedValue({ stream: Readable.from(Buffer.from('0')), file: fakeFile(), stat: { size: 1 } });
+
+		await request(buildApp()).get(`/assets/${VALID_UUID}`).set('Range', header);
+
+		expect(getAssetSpy).toHaveBeenCalledWith(VALID_UUID, expect.anything(), range);
+	});
+
+	it.each([
+		['with a range', { Range: 'bytes=0-3' }],
+		['without a range', {}],
+	])('serves a transformation whole and says it takes no ranges, %s', async (_label, headers) => {
+		getAssetSpy.mockResolvedValue({
+			stream: Readable.from(Buffer.from('transformed')),
+			file: fakeFile(),
+			stat: { size: 11 },
+			range: undefined,
+			transformed: true,
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}?width=20`).set(headers);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['accept-ranges']).toBe('none');
+		expect(res.headers['content-range']).toBeUndefined();
+		expect(res.headers['content-length']).toBe('11');
+	});
+
+	it('says an original takes byte ranges', async () => {
+		getAssetSpy.mockResolvedValue({
+			stream: Readable.from(Buffer.from('original')),
+			file: fakeFile(),
+			stat: { size: 8 },
+			range: undefined,
+			transformed: false,
+		});
+
+		const res = await request(buildApp()).get(`/assets/${VALID_UUID}`);
+
+		expect(res.headers['accept-ranges']).toBe('bytes');
+	});
+
+	it.each([
+		['a transformation', 'none', true, 'image/jpeg'],
+		['a file the transformation leaves unchanged', 'bytes', false, 'text/plain'],
+	])('answers HEAD for %s with Accept-Ranges: %s', async (_label, acceptRanges, transformed, type) => {
+		statAssetSpy.mockReset().mockResolvedValue({ file: { ...fakeFile(), type }, stat: { size: 255 }, transformed });
+
+		const res = await request(buildApp()).head(`/assets/${VALID_UUID}?width=20`);
+
+		expect(res.status).toBe(200);
+		expect(res.headers['accept-ranges']).toBe(acceptRanges);
 	});
 });

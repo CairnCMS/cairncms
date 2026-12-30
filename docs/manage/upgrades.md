@@ -85,7 +85,7 @@ cairncms bootstrap
 
 ### SQLite and Node.js updates
 
-SQLite databases use the SQLite engine bundled with Node.js, so updating Node.js, or pulling a new image, can update the engine. Existing database files stay readable across these updates. The [SQLite configuration notes](/docs/manage/configuration/#sqlite) list the Node.js releases CairnCMS needs and recommends.
+SQLite databases use the SQLite engine bundled with Node.js, so updating Node.js, or pulling a new image, can update the engine. Existing database files stay readable across these updates.
 
 ### What bootstrap does on upgrade
 

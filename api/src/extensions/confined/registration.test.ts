@@ -64,6 +64,7 @@ vi.mock('./supervisor.js', async (importOriginal) => {
 			decision: 'run',
 			cgroupMechanic: null,
 		},
+		layersNotRetained: [],
 	});
 
 	return { ...actual, resolveConfinedRuntime: () => (confinedRuntime.resolve ?? baseline)() };
@@ -318,6 +319,7 @@ describe('the confined endpoint binding', () => {
 				decision: 'run',
 				cgroupMechanic: null,
 			},
+			layersNotRetained: [],
 		});
 
 		writeConfinedPackage('failing-endpoint', 'export default {};\n', 'failing-endpoint', {
@@ -396,6 +398,7 @@ describe('the confined hook binding', () => {
 				},
 			},
 			posture: { mode: 'auto', applied: [], missing: [], coreSatisfied: true, decision: 'run', cgroupMechanic: null },
+			layersNotRetained: [],
 		});
 
 		await loadedHookManager('unchanged-hook', 'unchanged-hook', { filter: ['confined-binding.unchanged'] });
@@ -429,6 +432,7 @@ describe('the confined hook binding', () => {
 				},
 			},
 			posture: { mode: 'auto', applied: [], missing: [], coreSatisfied: true, decision: 'run', cgroupMechanic: null },
+			layersNotRetained: [],
 		});
 
 		await loadedHookManager('failing-filter-hook', 'failing-filter-hook', { filter: ['confined-binding.failing'] });
@@ -469,6 +473,7 @@ describe('the confined hook binding', () => {
 				},
 			},
 			posture: { mode: 'auto', applied: [], missing: [], coreSatisfied: true, decision: 'run', cgroupMechanic: null },
+			layersNotRetained: [],
 		});
 
 		await loadedHookManager('failing-action-hook', 'failing-action-hook', {
@@ -868,6 +873,7 @@ describe('the confined bundle binding', () => {
 				},
 			},
 			posture: { mode: 'auto', applied: [], missing: [], coreSatisfied: true, decision: 'run', cgroupMechanic: null },
+			layersNotRetained: [],
 		});
 
 		const entries: BundleEntrySpec[] = [
@@ -936,6 +942,7 @@ describe('the confined bundle binding', () => {
 				},
 			},
 			posture: { mode: 'auto', applied: [], missing: [], coreSatisfied: true, decision: 'run', cgroupMechanic: null },
+			layersNotRetained: [],
 		});
 
 		const entries: BundleEntrySpec[] = [

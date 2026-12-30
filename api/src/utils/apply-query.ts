@@ -16,13 +16,13 @@ import type { Knex } from 'knex';
 import { clone, isPlainObject } from 'lodash-es';
 import validate from 'uuid-validate';
 import { getHelpers } from '../database/helpers/index.js';
+import { getAggregateColumn, getAggregateSortColumn } from './get-aggregate-column.js';
 import type { AliasMap } from './get-column-path.js';
 import { getColumnPath } from './get-column-path.js';
 import { getColumn } from './get-column.js';
 import { getRelationInfo } from './get-relation-info.js';
 import { stripFunction } from './strip-function.js';
 
-// @ts-ignore
 import { customAlphabet } from 'nanoid/non-secure';
 
 export const generateAlias = customAlphabet('abcdefghijklmnopqrstuvwxyz', 5);
@@ -55,16 +55,13 @@ export default function applyQuery(
 	}
 
 	if (query.sort && !options?.isInnerQuery && !options?.hasMultiRelationalSort) {
-		const sortResult = applySort(knex, schema, dbQuery, query.sort, collection, aliasMap);
-
-		if (!hasJoins) {
-			hasJoins = sortResult.hasJoins;
-		}
+		const sortResult = applySort(knex, schema, dbQuery, query, collection, aliasMap);
+		hasJoins = sortResult.hasJoins;
 	}
 
 	if (query.search) {
 		if (options?.accountability === undefined) {
-			throw new InvalidQueryException(
+			throw new Error(
 				'applyQuery: query.search requires explicit accountability; pass null for trusted/system callers'
 			);
 		}
@@ -273,11 +270,12 @@ export function applySort(
 	knex: Knex,
 	schema: SchemaOverview,
 	rootQuery: Knex.QueryBuilder,
-	rootSort: string[],
+	query: Query,
 	collection: string,
 	aliasMap: AliasMap,
 	returnRecords = false
 ) {
+	const rootSort = query.sort!;
 	const relations: Relation[] = schema.relations;
 	let hasJoins = false;
 	let hasMultiRelationalSort = false;
@@ -294,6 +292,12 @@ export function applySort(
 			column[0] = column[0]!.substring(1);
 		}
 
+		const aggregateSort = getAggregateSortColumn(schema, collection, query.aggregate, column.join('.'));
+
+		if (aggregateSort) {
+			return { order, column: aggregateSort.column };
+		}
+
 		if (column.length === 1) {
 			const pathRoot = column[0]!.split(':')[0]!;
 			const { relation, relationType } = getRelationInfo(relations, collection, pathRoot);
@@ -301,13 +305,13 @@ export function applySort(
 			if (!relation || ['m2o', 'a2o'].includes(relationType ?? '')) {
 				const isFunctional = column[0]!.includes('(') && column[0]!.includes(')');
 
-				if (!isFunctional && !relation && !schema.collections[collection]?.fields?.[pathRoot]) {
+				if (!isFunctional && !relation && !schema.collections[collection]?.fields[pathRoot]) {
 					throw new InvalidQueryException(`Invalid sort column "${pathRoot}"`);
 				}
 
 				if (!relation) {
 					const fieldName = stripFunction(pathRoot);
-					const fieldMeta = schema.collections[collection]?.fields?.[fieldName];
+					const fieldMeta = schema.collections[collection]?.fields[fieldName];
 
 					if ((fieldMeta?.special as string[] | undefined)?.includes('conceal')) {
 						throw new InvalidQueryException(
@@ -344,13 +348,13 @@ export function applySort(
 		const [alias, field] = columnPath.split('.');
 
 		const targetFieldName = stripFunction(field!);
-		const targetFieldMeta = schema.collections[targetCollection]?.fields?.[targetFieldName];
+		const targetFieldMeta = schema.collections[targetCollection]?.fields[targetFieldName];
 
 		if (!targetFieldMeta) {
 			throw new InvalidQueryException(`Invalid sort column "${targetFieldName}"`);
 		}
 
-		if ((targetFieldMeta?.special as string[] | undefined)?.includes('conceal')) {
+		if ((targetFieldMeta.special as string[] | undefined)?.includes('conceal')) {
 			throw new InvalidQueryException(
 				`Sort operand "${targetFieldName}" is concealed and cannot be used as a sort field.`
 			);
@@ -531,7 +535,7 @@ export function applyFilter(
 						applyQuery(knex, relation!.collection, subQueryKnex, { filter }, schema);
 					};
 
-					const childKey = Object.keys(value)?.[0];
+					const childKey = Object.keys(value)[0];
 
 					if (childKey === '_none') {
 						dbQuery[logical].whereNotIn(pkField as string, subQueryBuilder(Object.values(value)[0] as Filter));
@@ -832,13 +836,13 @@ export function applyFilter(
 	}
 }
 
-export async function applySearch(
+export function applySearch(
 	schema: SchemaOverview,
 	dbQuery: Knex.QueryBuilder,
 	searchQuery: string,
 	collection: string,
 	accountability: Accountability | null
-): Promise<void> {
+): void {
 	const allFields = Object.entries(schema.collections[collection]!.fields);
 
 	let searchableFields = allFields;
@@ -855,7 +859,7 @@ export async function applySearch(
 		}
 	}
 
-	searchableFields = searchableFields.filter(([_name, field]) => !field.special?.includes('conceal'));
+	searchableFields = searchableFields.filter(([_name, field]) => !field.special.includes('conceal'));
 
 	dbQuery.andWhere(function () {
 		if (searchableFields.length === 0) {
@@ -882,6 +886,7 @@ export async function applySearch(
 			}
 		});
 
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- emitted is set inside the forEach callback above.
 		if (!emitted) {
 			this.whereRaw('1 = 0');
 		}
@@ -915,6 +920,7 @@ export function validateAggregateOperands(schema: SchemaOverview, collection: st
 	const fields = schema.collections[collection]?.fields ?? {};
 
 	for (const [operation, operands] of Object.entries(aggregate)) {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Aggregate values come from the query string and can be null.
 		if (!operands) continue;
 		if (!VALUE_DERIVING_AGGREGATE_OPS.has(operation)) continue;
 
@@ -941,52 +947,56 @@ export function applyAggregate(
 	hasJoins: boolean
 ): void {
 	for (const [operation, fields] of Object.entries(aggregate)) {
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Aggregate values come from the query string and can be null.
 		if (!fields) continue;
 
 		for (const field of fields) {
+			const as = getAggregateColumn(operation, field);
+			if (!as) continue;
+
 			if (operation === 'avg') {
-				dbQuery.avg(`${collection}.${field}`, { as: `avg->${field}` });
+				dbQuery.avg(`${collection}.${field}`, { as });
 			}
 
 			if (operation === 'avgDistinct') {
-				dbQuery.avgDistinct(`${collection}.${field}`, { as: `avgDistinct->${field}` });
+				dbQuery.avgDistinct(`${collection}.${field}`, { as });
 			}
 
 			if (operation === 'countAll') {
-				dbQuery.count('*', { as: 'countAll' });
+				dbQuery.count('*', { as });
 			}
 
 			if (operation === 'count') {
 				if (field === '*') {
-					dbQuery.count('*', { as: 'count' });
+					dbQuery.count('*', { as });
 				} else {
-					dbQuery.count(`${collection}.${field}`, { as: `count->${field}` });
+					dbQuery.count(`${collection}.${field}`, { as });
 				}
 			}
 
 			if (operation === 'countDistinct') {
 				if (!hasJoins && schema.collections[collection]?.primary === field) {
 					// Optimize to count as primary keys are unique
-					dbQuery.count(`${collection}.${field}`, { as: `countDistinct->${field}` });
+					dbQuery.count(`${collection}.${field}`, { as });
 				} else {
-					dbQuery.countDistinct(`${collection}.${field}`, { as: `countDistinct->${field}` });
+					dbQuery.countDistinct(`${collection}.${field}`, { as });
 				}
 			}
 
 			if (operation === 'sum') {
-				dbQuery.sum(`${collection}.${field}`, { as: `sum->${field}` });
+				dbQuery.sum(`${collection}.${field}`, { as });
 			}
 
 			if (operation === 'sumDistinct') {
-				dbQuery.sumDistinct(`${collection}.${field}`, { as: `sumDistinct->${field}` });
+				dbQuery.sumDistinct(`${collection}.${field}`, { as });
 			}
 
 			if (operation === 'min') {
-				dbQuery.min(`${collection}.${field}`, { as: `min->${field}` });
+				dbQuery.min(`${collection}.${field}`, { as });
 			}
 
 			if (operation === 'max') {
-				dbQuery.max(`${collection}.${field}`, { as: `max->${field}` });
+				dbQuery.max(`${collection}.${field}`, { as });
 			}
 		}
 	}

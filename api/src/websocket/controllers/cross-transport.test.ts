@@ -52,8 +52,8 @@ async function createHarness(admission: Admission, authMode: 'public' | 'strict'
 	const graphql = new GraphQLController({ transport: 'graphql', path: '/graphql', ...shared });
 
 	const server: Server = createServer();
-	server.on('upgrade', rest.handleUpgrade);
-	server.on('upgrade', graphql.handleUpgrade);
+	server.on('upgrade', (req, socket, head) => void rest.handleUpgrade(req, socket, head));
+	server.on('upgrade', (req, socket, head) => void graphql.handleUpgrade(req, socket, head));
 	await new Promise<void>((resolve) => server.listen(0, resolve));
 	const port = (server.address() as AddressInfo).port;
 

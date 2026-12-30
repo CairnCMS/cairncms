@@ -1,5 +1,4 @@
 import { defaults } from '@cairncms/utils';
-import type { IntervalHistogram } from 'node:perf_hooks';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { memoryUsage } from 'node:process';
 import { setTimeout } from 'node:timers';
@@ -19,7 +18,7 @@ export class PressureMonitor {
 	private eventLoopDelay = 0;
 	private eventLoopUtilization = 0;
 	private options: Required<PressureMonitorOptions>;
-	private histogram: IntervalHistogram;
+	private histogram: ReturnType<typeof monitorEventLoopDelay>;
 	private timeout: NodeJS.Timeout;
 
 	constructor(options: PressureMonitorOptions = {}) {

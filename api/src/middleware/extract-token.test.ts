@@ -8,7 +8,7 @@ let mockResponse: Partial<Response>;
 const nextFunction = vi.fn();
 
 beforeEach(() => {
-	mockRequest = {};
+	mockRequest = { query: {}, headers: {} };
 	mockResponse = {};
 	vi.clearAllMocks();
 });
@@ -18,6 +18,7 @@ test('Token from query', () => {
 		query: {
 			access_token: 'test',
 		},
+		headers: {},
 	};
 
 	extractToken(mockRequest as Request, mockResponse as Response, nextFunction);
@@ -27,6 +28,7 @@ test('Token from query', () => {
 
 test('Token from Authorization header (capitalized)', () => {
 	mockRequest = {
+		query: {},
 		headers: {
 			authorization: 'Bearer test',
 		},
@@ -39,6 +41,7 @@ test('Token from Authorization header (capitalized)', () => {
 
 test('Token from Authorization header (lowercase)', () => {
 	mockRequest = {
+		query: {},
 		headers: {
 			authorization: 'bearer test',
 		},
@@ -51,6 +54,7 @@ test('Token from Authorization header (lowercase)', () => {
 
 test('Ignore the token if authorization header is too many parts', () => {
 	mockRequest = {
+		query: {},
 		headers: {
 			authorization: 'bearer test what another one',
 		},

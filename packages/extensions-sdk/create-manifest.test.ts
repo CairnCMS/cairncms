@@ -112,7 +112,7 @@ describe('templates only import the public author surface', () => {
 	];
 
 	function importSpecifiers(source: string): string[] {
-		return [...source.matchAll(/\b(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g)].map((match) => match[1]);
+		return [...source.matchAll(/\b(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g)].map((match) => match[1]!);
 	}
 
 	function forbiddenSpecifiers(source: string): string[] {

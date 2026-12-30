@@ -102,7 +102,7 @@ export function createWebSocketConn(host: string, config?: WebSocketOptions) {
 					if (conn.readyState === state && (conn.readyState !== conn.OPEN || connectionAuthCompleted)) {
 						return resolve(true);
 					} else if (Date.now() < startMs + (options?.waitTimeout ?? config?.waitTimeout ?? defaults.waitTimeout)) {
-						return promise().then(resolve, reject);
+						return void promise().then(resolve, reject);
 					} else {
 						conn.terminate();
 						return reject(new Error(`WebSocket failed to achieve the ${stateName(state)} state${socketErrorSuffix()}`));
@@ -150,7 +150,7 @@ export function createWebSocketConn(host: string, config?: WebSocketOptions) {
 					if (targetMessages.length >= endMessageIndex) {
 						resolve(targetMessages.slice(startMessageIndex, endMessageIndex));
 					} else if (Date.now() < startMs + (options?.waitTimeout ?? config?.waitTimeout ?? defaults.waitTimeout)) {
-						return promise().then(resolve, reject);
+						return void promise().then(resolve, reject);
 					} else {
 						conn.terminate();
 
@@ -326,7 +326,7 @@ export function createWebSocketGql(host: string, config?: WebSocketOptionsGql) {
 					if (isConnReady && conn && conn.readyState === state) {
 						return resolve(true);
 					} else if (Date.now() < startMs + (options?.waitTimeout ?? config?.waitTimeout ?? defaults.waitTimeout)) {
-						return promise().then(resolve, reject);
+						return void promise().then(resolve, reject);
 					} else {
 						conn?.terminate();
 						return reject(new Error(`WebSocket failed to achieve the ${stateName(state)} state`));
@@ -374,7 +374,7 @@ export function createWebSocketGql(host: string, config?: WebSocketOptionsGql) {
 					if (targetMessages.length >= endMessageIndex) {
 						resolve(targetMessages.slice(startMessageIndex, endMessageIndex));
 					} else if (Date.now() < startMs + (options?.waitTimeout ?? config?.waitTimeout ?? defaults.waitTimeout)) {
-						return promise().then(resolve, reject);
+						return void promise().then(resolve, reject);
 					} else {
 						conn?.terminate();
 
@@ -414,7 +414,7 @@ export function createWebSocketGql(host: string, config?: WebSocketOptionsGql) {
 					if (err !== undefined) {
 						return resolve(err);
 					} else if (Date.now() < startMs + (options?.waitTimeout ?? config?.waitTimeout ?? defaults.waitTimeout)) {
-						return promise().then(resolve, reject);
+						return void promise().then(resolve, reject);
 					} else {
 						return reject(
 							new Error(`No error received${options?.uid !== undefined ? ` for "${String(options.uid)}"` : ''}`)
@@ -542,7 +542,7 @@ export function createWebSocketGql(host: string, config?: WebSocketOptionsGql) {
 					if (protocolFrames.some(match)) {
 						return resolve();
 					} else if (Date.now() < startMs + (options?.waitTimeout ?? config?.waitTimeout ?? defaults.waitTimeout)) {
-						return promise().then(resolve, reject);
+						return void promise().then(resolve, reject);
 					} else {
 						return reject(new Error('Expected protocol frame not received'));
 					}

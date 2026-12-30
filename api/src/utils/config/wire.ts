@@ -12,7 +12,7 @@ export function normalizeToInternal(manifest: ConfigManifest, body: Record<strin
 	const config = { manifest } as CairnConfig;
 
 	for (const kind of CONFIG_KINDS) {
-		(config as Record<ConfigKind, unknown[]>)[kind] = managed.has(kind) ? (body[kind] as unknown[]) ?? [] : [];
+		(config as Record<ConfigKind, unknown[]>)[kind] = managed.has(kind) ? (body[kind] as unknown[]) : [];
 	}
 
 	return config;

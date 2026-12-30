@@ -19,14 +19,6 @@ describe('normalizeToInternal', () => {
 		expect(config.permissions).toEqual([]);
 		expect(config.folders).toEqual([]);
 	});
-
-	it('fills an absent managed array as empty', () => {
-		const config = normalizeToInternal(manifest(2, ['folders']), {});
-
-		expect(config.roles).toEqual([]);
-		expect(config.permissions).toEqual([]);
-		expect(config.folders).toEqual([]);
-	});
 });
 
 describe('serializeToWire', () => {

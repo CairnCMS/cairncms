@@ -89,6 +89,7 @@ function handleFrame(message: unknown): void {
 
 		if (type === 'job') {
 			if (isJobMessage(message)) {
+				// eslint-disable-next-line @typescript-eslint/no-floating-promises -- handleJob catches the runtime's failure and sends an error result.
 				void handleJob(message);
 			} else {
 				send({ ok: false, error: { code: 'internal', message: 'the confined runtime received an invalid job' } });
@@ -98,6 +99,7 @@ function handleFrame(message: unknown): void {
 		}
 
 		if (isProbeMessage(message)) {
+			// eslint-disable-next-line @typescript-eslint/no-floating-promises -- handleProbe catches the runtime's failure and sends an error result.
 			void handleProbe(message);
 		} else {
 			sendProbe({

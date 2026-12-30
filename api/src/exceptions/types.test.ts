@@ -10,7 +10,7 @@ import {
 import type { ClientFilterOperator } from '@cairncms/types';
 import { validatePayload } from '@cairncms/utils';
 import Joi from 'joi';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { assertType, describe, expect, expectTypeOf, it } from 'vitest';
 import type { SchemaPersistedState } from '../types/index.js';
 import { ConfigFolderInUseException, type FolderBlocker } from './config-folder-in-use.js';
 import { ConfigPostCommitFailedException } from './config-post-commit-failed.js';
@@ -45,12 +45,12 @@ describe('BaseException details typing', () => {
 
 	it('requires details for a shape with required fields', () => {
 		// @ts-expect-error details with a required field cannot be omitted
-		new BaseException<{ limit: number }>('m', 400, 'X');
+		assertType(new BaseException<{ limit: number }>('m', 400, 'X'));
 	});
 
 	it('rejects a primitive details type', () => {
 		// @ts-expect-error details must be an object type
-		new BaseException<boolean>('m', 400, 'X', false);
+		assertType(new BaseException<boolean>('m', 400, 'X', false));
 	});
 });
 
@@ -71,7 +71,7 @@ describe('RecordNotUniqueException details typing', () => {
 
 	it('requires the complete shape when details are passed', () => {
 		// @ts-expect-error details without a collection are incomplete
-		new RecordNotUniqueException('email', { field: 'email' });
+		assertType(new RecordNotUniqueException('email', { field: 'email' }));
 	});
 });
 
@@ -91,7 +91,7 @@ describe('MethodNotAllowedException details typing', () => {
 
 	it('rejects allowed methods that are not a string array', () => {
 		// @ts-expect-error allow must be a string array
-		new MethodNotAllowedException('m', { allow: 1 });
+		assertType(new MethodNotAllowedException('m', { allow: 1 }));
 	});
 });
 
@@ -184,25 +184,27 @@ describe('config and schema exception details typing', () => {
 
 	it('rejects a folder blocker that the deletion guard never reports', () => {
 		// @ts-expect-error the blocker must be a known folder reference
-		new ConfigFolderInUseException('m', { blockedBy: 'unknown-blocker' });
+		assertType(new ConfigFolderInUseException('m', { blockedBy: 'unknown-blocker' }));
 	});
 
 	it('rejects deletions that are not plan deletions', () => {
 		// @ts-expect-error deletions must be a list of plan deletions
-		new DestructiveChangesRequiredException('m', { deletions: 'x' });
+		assertType(new DestructiveChangesRequiredException('m', { deletions: 'x' }));
 	});
 
 	it('rejects a protection contributor that is not a role change', () => {
-		new ConfigProtectedRecordException('m', {
-			protection: { code: 'ADMIN_CONTINUITY_REQUIRED' },
-			// @ts-expect-error contributors must be role changes with an operation and identity
-			contributors: [{ kind: 'users' }],
-		});
+		assertType(
+			new ConfigProtectedRecordException('m', {
+				protection: { code: 'ADMIN_CONTINUITY_REQUIRED' },
+				// @ts-expect-error contributors must be role changes with an operation and identity
+				contributors: [{ kind: 'users' }],
+			})
+		);
 	});
 
 	it('rejects an unknown post-commit phase', () => {
 		// @ts-expect-error the phase must be a config post-commit phase
-		new ConfigPostCommitFailedException('bogus');
+		assertType(new ConfigPostCommitFailedException('bogus'));
 	});
 });
 
@@ -216,6 +218,6 @@ describe('ServiceUnavailableException details typing', () => {
 
 	it('rejects a message that is not a string', () => {
 		// @ts-expect-error the message must be a string
-		new ServiceUnavailableException(1);
+		assertType(new ServiceUnavailableException(1));
 	});
 });
