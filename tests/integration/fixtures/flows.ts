@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* eslint-disable no-console -- The lifecycle check reads this message to verify why the fixture stopped the API. */
 import type { Fixtures } from '@vitest/runner';
 import type { FlowRaw, OperationRaw, TriggerType } from '@cairncms/types';
 import type { Knex } from 'knex';
