@@ -19,6 +19,7 @@ export const exceptionsContextKeys = [
 	'ConfigStateChangedException',
 	'ConfigUnsupportedVersionException',
 	'ContentTooLargeException',
+	'DashboardDuplicatePostCommitFailedException',
 	'DestructiveChangesRequiredException',
 	'FailedValidationException',
 	'ForbiddenException',

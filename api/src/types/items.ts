@@ -62,6 +62,16 @@ export type MutationOptions = {
 	 * The validation error to throw right before the mutation takes place
 	 */
 	preMutationException?: BaseException | undefined;
+
+	/**
+	 * Throw synchronously to reject the payload after filters and presets run but before any related writes.
+	 */
+	onEffectivePayload?: ((payload: Partial<Item>) => void) | undefined;
+
+	/**
+	 * Activity and revision writes don't inherit the parent write's action queue or cache settings.
+	 */
+	auditOptions?: Pick<MutationOptions, 'autoPurgeCache' | 'bypassEmitAction'> | undefined;
 };
 
 export type ActionEventParams = {
