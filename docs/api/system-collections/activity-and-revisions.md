@@ -55,7 +55,7 @@ Body fields:
 
 - **`collection`** (required) — the target collection.
 - **`item`** (required) — the primary key of the target item. Accepts string or number.
-- **`comment`** (required) — the comment body.
+- **`comment`** (required) — the comment body, in Markdown.
 
 The response is the created activity row, re-read through any `fields` and `deep` query parameters set on the request.
 

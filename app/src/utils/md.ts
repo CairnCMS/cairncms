@@ -1,11 +1,13 @@
 import { marked } from 'marked';
 import dompurify from 'dompurify';
+import { escape } from 'lodash';
 
 type Options = {
 	target: '_blank' | '_self' | '_parent' | '_top';
+	html?: boolean;
 };
 
-const renderer = new marked.Renderer();
+const sanitizeConfig = { ADD_ATTR: ['target'] };
 
 dompurify.addHook('afterSanitizeAttributes', (node) => {
 	if (node.tagName === 'A' && node.getAttribute('target') === '_blank') {
@@ -14,20 +16,37 @@ dompurify.addHook('afterSanitizeAttributes', (node) => {
 });
 
 /**
- * Render and sanitize a markdown string
+ * Render a markdown string with a renderer of its own, so one call's options never reach another. With `html: false`, raw HTML renders as text.
  */
-export function md(str: string, options: Options = { target: '_self' }): string {
+function render(str: string, options: Options): string {
+	const renderer = new marked.Renderer();
+
 	renderer.link = function (href, title, text) {
 		const link = marked.Renderer.prototype.link.apply(this, [href, title, text]);
 		return link.replace('<a', `<a target="${options.target}"`);
 	};
 
-	return dompurify.sanitize(
-		marked(str, {
-			renderer,
-			headerIds: false,
-			mangle: false,
-		}),
-		{ ADD_ATTR: ['target'] }
-	);
+	if (options.html === false) {
+		renderer.html = (html) => escape(html);
+	}
+
+	return marked(str, {
+		renderer,
+		headerIds: false,
+		mangle: false,
+	});
+}
+
+/**
+ * Render and sanitize a markdown string
+ */
+export function md(str: string, options: Options = { target: '_self' }): string {
+	return dompurify.sanitize(render(str, options), sanitizeConfig);
+}
+
+/**
+ * Render and sanitize a markdown string into a document fragment, for callers that build on the result without writing HTML
+ */
+export function mdFragment(str: string, options: Options = { target: '_self' }): DocumentFragment {
+	return dompurify.sanitize(render(str, options), { ...sanitizeConfig, RETURN_DOM_FRAGMENT: true });
 }
