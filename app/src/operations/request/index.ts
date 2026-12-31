@@ -35,6 +35,44 @@ export default defineOperationApp({
 				},
 			},
 		},
+		query: {
+			name: '$t:operations.request.query',
+			meta: {
+				width: 'full',
+				interface: 'list',
+				options: {
+					fields: [
+						{
+							field: 'name',
+							name: '$t:name',
+							type: 'string',
+							meta: {
+								width: 'half',
+								interface: 'input',
+								required: true,
+								options: {
+									placeholder: '$t:operations.request.query_name_placeholder',
+								},
+							},
+						},
+						{
+							field: 'value',
+							name: '$t:value',
+							type: 'string',
+							meta: {
+								width: 'half',
+								interface: 'system-flow-secret',
+								required: true,
+								options: {
+									placeholder: '$t:operations.request.query_value_placeholder',
+									nameFrom: 'name',
+								},
+							},
+						},
+					],
+				},
+			},
+		},
 		headers: {
 			name: '$t:operations.request.headers',
 			meta: {

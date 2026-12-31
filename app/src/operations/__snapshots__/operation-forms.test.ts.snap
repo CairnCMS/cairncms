@@ -839,6 +839,46 @@ exports[`defines the fields, defaults, and controls for built-in operations 1`] 
       "type": "string",
     },
     {
+      "field": "query",
+      "meta": {
+        "interface": "list",
+        "options": {
+          "fields": [
+            {
+              "field": "name",
+              "meta": {
+                "interface": "input",
+                "options": {
+                  "placeholder": "$t:operations.request.query_name_placeholder",
+                },
+                "required": true,
+                "width": "half",
+              },
+              "name": "$t:name",
+              "type": "string",
+            },
+            {
+              "field": "value",
+              "meta": {
+                "interface": "system-flow-secret",
+                "options": {
+                  "nameFrom": "name",
+                  "placeholder": "$t:operations.request.query_value_placeholder",
+                },
+                "required": true,
+                "width": "half",
+              },
+              "name": "$t:value",
+              "type": "string",
+            },
+          ],
+        },
+        "width": "full",
+      },
+      "name": "$t:operations.request.query",
+      "type": "json",
+    },
+    {
       "field": "headers",
       "meta": {
         "interface": "list",

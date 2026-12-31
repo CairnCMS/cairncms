@@ -407,6 +407,13 @@ export const CORE_OPERATIONS: readonly OperationMetadata[] = [
 			},
 			{ field: 'url', type: 'string', required: true, references: true, accepts: textOrFlowSecret },
 			{
+				field: 'query',
+				type: 'json',
+				required: false,
+				references: true,
+				accepts: { kind: 'list', items: { kind: 'object', properties: { name: text, value: textOrFlowSecret } } },
+			},
+			{
 				field: 'headers',
 				type: 'json',
 				required: false,

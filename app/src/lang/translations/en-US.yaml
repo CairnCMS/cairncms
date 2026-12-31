@@ -2181,6 +2181,9 @@ operations:
     header: Header
     header_placeholder: Content-Type...
     value_placeholder: application/json
+    query: Query Parameters
+    query_name_placeholder: limit...
+    query_value_placeholder: '10'
   sleep:
     name: Sleep
     description: Wait a given number of milliseconds

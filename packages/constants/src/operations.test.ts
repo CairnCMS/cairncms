@@ -229,14 +229,27 @@ describe('core operation metadata', () => {
 		expect(conforms(reference, input('request', 'url').accepts!)).toBe(false);
 	});
 
-	test('accepts a flow secret only in the Request URL and header values', () => {
+	test('accepts text or a flow secret as each Request query parameter value, but not as its name', () => {
+		const query = input('request', 'query').accepts!;
+
+		expect(conforms([{ name: 'page', value: '{{ $trigger.page }}' }], query)).toBe(true);
+		expect(conforms([{ name: 'api_key', value: { $flowSecret: 'PAYMENTS_KEY' } }], query)).toBe(true);
+		expect(conforms([{ name: { $flowSecret: 'PAYMENTS_KEY' }, value: 'x' }], query)).toBe(false);
+		expect(conforms({ api_key: 'x' }, query)).toBe(false);
+	});
+
+	test('makes Request query parameters optional', () => {
+		expect(input('request', 'query').required).toBe(false);
+	});
+
+	test('accepts a flow secret only in the Request URL, header values and query parameter values', () => {
 		const paths = CORE_OPERATIONS.flatMap((candidate) =>
 			candidate.inputs === 'undeclared'
 				? []
 				: candidate.inputs.flatMap(({ field, accepts }) => flowSecretPaths(accepts, `${candidate.id}.${field}`))
 		);
 
-		expect(paths.sort()).toEqual(['request.headers[].value', 'request.url']);
+		expect(paths.sort()).toEqual(['request.headers[].value', 'request.query[].value', 'request.url']);
 	});
 
 	test('accepts Request headers as a list of header and value pairs, and not as a plain object', () => {
