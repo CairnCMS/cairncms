@@ -1,8 +1,9 @@
 import api from '@/api';
 import { usePermissionsStore } from '@/stores/permissions';
+import { normalizePanelOptions } from '@/utils/normalize-panel-options';
 import { isSendableQuery, queryToGqlString } from '@/utils/query-to-gql-string';
 import { unexpectedError } from '@/utils/unexpected-error';
-import { Item, Panel, Query } from '@cairncms/types';
+import { Item, Panel, PanelConfig, Query } from '@cairncms/types';
 import { toArray, applyOptionsData } from '@cairncms/utils';
 import { AxiosResponse } from 'axios';
 import { assign, clone, get, isEqual, isObjectLike, isUndefined, omit, omitBy, pull, uniq } from 'lodash';
@@ -211,7 +212,6 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 		return changed;
 	}
 
-	/** Serializes the query a panel type builds from options and variables, or returns the error building it threw. */
 	function describeQuery(
 		type: string,
 		options: Panel['options'] | undefined,
@@ -220,10 +220,21 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 		const panelType = unref(panelTypes).find(({ id }) => id === type);
 
 		try {
-			return JSON.stringify(panelType?.query?.(applyOptionsData(options ?? {}, values, panelType.skipUndefinedKeys)));
+			return JSON.stringify(buildQuery(panelType, options, values));
 		} catch (error) {
 			return error instanceof Error ? error : new Error(String(error));
 		}
+	}
+
+	function buildQuery(
+		panelType: PanelConfig | undefined,
+		options: Panel['options'] | undefined,
+		values: Record<string, any>
+	) {
+		if (!panelType?.query) return undefined;
+
+		const filled = applyOptionsData(options ?? {}, values, panelType.skipUndefinedKeys);
+		return panelType.query(normalizePanelOptions(panelType, filled));
 	}
 
 	function getDashboard(id: string) {
@@ -461,7 +472,7 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 
 	function prepareQuery(panel: Pick<Panel, 'options' | 'type'>) {
 		const panelType = unref(panelTypes).find((panelType) => panelType.id === panel.type);
-		return panelType?.query?.(applyOptionsData(panel.options ?? {}, unref(variables), panelType.skipUndefinedKeys));
+		return buildQuery(panelType, panel.options, unref(variables));
 	}
 
 	function stagePanelCreate(panel: CreatePanel, writableFields?: string[] | null) {

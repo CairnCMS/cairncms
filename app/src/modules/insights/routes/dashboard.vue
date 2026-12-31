@@ -215,8 +215,10 @@ import { router } from '@/router';
 import { useAppStore } from '@/stores/app';
 import { useInsightsStore } from '@/stores/insights';
 import { usePermissionsStore } from '@/stores/permissions';
+import { normalizePanelOptions } from '@/utils/normalize-panel-options';
 import { pointOnLine } from '@/utils/point-on-line';
 import RefreshSidebarDetail from '@/views/private/components/refresh-sidebar-detail.vue';
+import type { Panel, PanelConfig } from '@cairncms/types';
 import { applyOptionsData } from '@cairncms/utils';
 import { assign, isEmpty } from 'lodash';
 import { computed, ref, toRefs, unref, watch } from 'vue';
@@ -255,6 +257,17 @@ const createAllowed = computed<boolean>(() => {
 const now = new Date();
 
 const editMode = ref(false);
+
+function tileOptions(panelType: PanelConfig | undefined, options: Panel['options'] | undefined) {
+	const filled = applyOptionsData(options ?? {}, unref(variables), panelType?.skipUndefinedKeys);
+
+	try {
+		return normalizePanelOptions(panelType, filled);
+	} catch {
+		// A panel's error boundary cannot catch exceptions while the dashboard builds the tile list.
+		return filled;
+	}
+}
 
 const tiles = computed<AppTile[]>(() => {
 	const panels = insightsStore.getPanelsForDashboard(props.primaryKey);
@@ -314,7 +327,7 @@ const tiles = computed<AppTile[]>(() => {
 				draggable: true,
 				borderRadius: [!topLeftIntersects, !topRightIntersects, !bottomRightIntersects, !bottomLeftIntersects],
 				data: {
-					options: applyOptionsData(panel.options ?? {}, unref(variables), panelType?.skipUndefinedKeys),
+					options: tileOptions(panelType, panel.options),
 					type: panel.type,
 				},
 			};

@@ -57,6 +57,24 @@ vi.mock('@/extensions', async () => {
 	};
 });
 
+const { convertingTypes } = vi.hoisted(() => ({
+	convertingTypes: {
+		converted: {
+			options: vi.fn((_context: Record<string, any>) => []),
+			normalizeOptions: (options: Record<string, any>) => {
+				const { table, ...rest } = options;
+				return table === undefined ? options : { ...rest, collection: table };
+			},
+		},
+		broken: {
+			options: vi.fn((_context: Record<string, any>) => []),
+			normalizeOptions: () => {
+				throw new Error('cannot convert');
+			},
+		},
+	} as Record<string, Record<string, any>>,
+}));
+
 vi.mock('@/composables/use-extension', async () => {
 	const { computed, unref } = await import('vue');
 
@@ -69,7 +87,7 @@ vi.mock('@/composables/use-extension', async () => {
 			computed(() => {
 				const key = unref(id) as string | null;
 				if (!key) return null;
-				return { ...(dimensions[key] ?? { minWidth: 4, minHeight: 4 }), options: null };
+				return { ...(dimensions[key] ?? { minWidth: 4, minHeight: 4 }), options: null, ...convertingTypes[key] };
 			}),
 	};
 });
@@ -101,7 +119,11 @@ const VButton = defineComponent({
 
 const Field = defineComponent({
 	name: 'FieldStub',
-	props: { disabled: { type: Boolean, default: false }, placeholder: { type: String, default: '' } },
+	props: {
+		disabled: { type: Boolean, default: false },
+		placeholder: { type: String, default: '' },
+		modelValue: { type: null, default: undefined },
+	},
 	emits: ['update:modelValue', 'input'],
 	template: '<div class="field-stub" :data-placeholder="placeholder" :data-disabled="disabled" />',
 });
@@ -980,5 +1002,65 @@ describe('panel configuration preset merge', () => {
 
 		const body = createPostBody();
 		expect((body[0] as { options: unknown }).options).toEqual({ a: 1, b: null });
+	});
+});
+
+describe('panel configuration for types that convert their saved options', () => {
+	const saved = () => panelFixture({ type: 'converted', options: { table: 'orders', color: 'red' } });
+
+	function stagedEdits(insights: ReturnType<typeof useInsightsStore>) {
+		return insights.edits.update.find(({ id }) => id === PANEL_A);
+	}
+
+	it('opens the converted options and builds the settings from them', async () => {
+		const { wrapper } = mountEditor(PANEL_A, { admin: true, panels: [saved()] });
+		await flushPromises();
+
+		expect(optionsField(wrapper).props('modelValue')).toEqual({ collection: 'orders', color: 'red' });
+
+		expect(convertingTypes['converted']!['options']).toHaveBeenLastCalledWith(
+			expect.objectContaining({ options: { collection: 'orders', color: 'red' } })
+		);
+	});
+
+	it('saves the converted options once they are edited', async () => {
+		const { wrapper, insights } = mountEditor(PANEL_A, { admin: true, panels: [saved()], realStaging: true });
+		await flushPromises();
+
+		optionsField(wrapper).vm.$emit('update:modelValue', { collection: 'orders', color: 'blue' });
+		await flushPromises();
+
+		doneButton(wrapper).vm.$emit('click');
+		await flushPromises();
+
+		expect(stagedEdits(insights)?.options).toEqual({ collection: 'orders', color: 'blue' });
+	});
+
+	it.each([
+		['with full access', [perm('update', ['*'])]],
+		['with only the name writable', [perm('update', ['name'])]],
+	])('never writes the options of a panel that is only renamed %s', async (_name, permissions) => {
+		const { wrapper, insights } = mountEditor(PANEL_A, { permissions, panels: [saved()], realStaging: true });
+		await flushPromises();
+
+		fieldByPlaceholder(wrapper, 'panel_name_placeholder').vm.$emit('update:modelValue', 'Renamed');
+		await flushPromises();
+
+		doneButton(wrapper).vm.$emit('click');
+		await flushPromises();
+
+		expect(stagedEdits(insights)).toMatchObject({ name: 'Renamed' });
+		expect(stagedEdits(insights)).not.toHaveProperty('options');
+	});
+
+	it('opens the saved options when the normalizer throws', async () => {
+		const { wrapper } = mountEditor(PANEL_A, {
+			admin: true,
+			panels: [panelFixture({ type: 'broken', options: { table: 'orders' } })],
+		});
+
+		await flushPromises();
+
+		expect(optionsField(wrapper).props('modelValue')).toEqual({ table: 'orders' });
 	});
 });

@@ -356,6 +356,84 @@ describe('insights store panel data', () => {
 		expect(store.errors['p1']).toBeUndefined();
 	});
 
+	describe('panel types that convert their saved options', () => {
+		const tableQuery = (options: Record<string, any>) => ({
+			collection: options['collection'],
+			query: { fields: ['id'] },
+		});
+
+		it('builds the query from the converted options, after the variables are filled in', async () => {
+			const normalizeOptions = vi.fn((options: Record<string, any>) => ({ collection: options['table'] }));
+			extensionPanels.push({ id: 'converted', normalizeOptions, query: tableQuery });
+
+			const store = await storeWith(persisted('p1', 'converted', { table: '{{ source }}' }));
+
+			store.setVariable('source', 'orders');
+			store.refresh('dash-1');
+
+			expect(normalizeOptions).toHaveBeenCalledWith({ table: 'orders' });
+			expect(calls).toHaveLength(1);
+			expect(calls[0]!.query).toContain('orders');
+		});
+
+		it('reloads when a variable change changes the converted query', async () => {
+			extensionPanels.push({
+				id: 'converted',
+				normalizeOptions: (options: Record<string, any>) => ({ collection: options['table'] }),
+				query: tableQuery,
+			});
+
+			const store = await storeWith(persisted('p1', 'converted', { table: '{{ source }}' }));
+
+			store.setVariable('source', 'orders');
+			store.refresh('dash-1');
+			answer(calls[0]!, [{ id: 1 }]);
+			await settle();
+
+			store.setVariable('source', 'invoices');
+
+			expect(calls).toHaveLength(2);
+			expect(calls[1]!.query).toContain('invoices');
+		});
+
+		it('never changes the saved options', async () => {
+			extensionPanels.push({
+				id: 'converted',
+				normalizeOptions: (options: Record<string, any>) => {
+					const collection = options['table'];
+					delete options['table'];
+					return { ...options, collection };
+				},
+				query: tableQuery,
+			});
+
+			const store = await storeWith(persisted('p1', 'converted', { table: 'orders' }));
+
+			store.refresh('dash-1');
+
+			expect(calls[0]!.query).toContain('orders');
+			expect(store.panels[0]!.options).toEqual({ table: 'orders' });
+		});
+
+		it('shows the error of a panel whose normalizer throws, and still loads the others', async () => {
+			extensionPanels.push({
+				id: 'broken',
+				normalizeOptions: () => {
+					throw new Error('cannot convert');
+				},
+				query: tableQuery,
+			});
+
+			const store = await storeWith(persisted('p1', 'broken', { table: 'orders' }), persisted('p2', 'counter'));
+
+			store.refresh('dash-1');
+
+			expect((store.errors['p1'] as Error).message).toBe('cannot convert');
+			expect(calls).toHaveLength(1);
+			expect(aliasesOf(calls[0]!)).toHaveLength(1);
+		});
+	});
+
 	it('sends a request an extension builds from class instances', async () => {
 		class OrdersQuery {
 			aggregate = { count: ['*'] };
