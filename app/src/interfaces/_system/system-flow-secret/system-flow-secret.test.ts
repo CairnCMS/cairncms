@@ -17,7 +17,7 @@ const stubs = {
 	'v-icon': {
 		props: ['name', 'disabled'],
 		emits: ['click'],
-		template: '<i :class="$attrs.class" :data-name="name" :data-disabled="disabled" @click="$emit(\'click\')"></i>',
+		template: '<i :class="$attrs.class" :data-name="name" @click="$emit(\'click\')"></i>',
 	},
 	'v-menu': { template: '<div><slot name="activator" :toggle="() => {}" /><slot /></div>' },
 	'v-list': { template: '<div><slot /></div>' },
@@ -86,7 +86,7 @@ describe('system-flow-secret', () => {
 
 			expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: name }]);
 			expect(wrapper.find('.invalid').text()).toBe('Use only uppercase letters, digits and underscores');
-			expect(wrapper.find('.variable').exists()).toBe(false);
+			expect(wrapper.find('.environment-variable').exists()).toBe(false);
 		}
 	);
 
@@ -96,7 +96,9 @@ describe('system-flow-secret', () => {
 
 		const { wrapper } = mountControl({ value: { $flowSecret: 'PAYMENTS_AUTH' }, field: 'value' });
 
-		expect(wrapper.find('.variable').text()).toBe("Set CAIRNCMS_FLOW_PAYMENTS_AUTH in this instance's environment");
+		expect(wrapper.find('.variable-name > span').text()).toBe('Environment variable');
+		expect(wrapper.find('.variable-name code').element.textContent).toBe('CAIRNCMS_FLOW_PAYMENTS_AUTH');
+		expect(wrapper.findAll('.variable-name code wbr')).toHaveLength(3);
 
 		await wrapper.find('.copy').trigger('click');
 
@@ -106,11 +108,11 @@ describe('system-flow-secret', () => {
 	it('reads both stored forms', () => {
 		const text = mountControl({ value: 'Bearer {{ $trigger.token }}', field: 'value' }).wrapper;
 		expect(input(text).props('modelValue')).toBe('Bearer {{ $trigger.token }}');
-		expect(text.find('.source').attributes('data-name')).toBe('text_fields');
+		expect(text.find('.source').text()).toBe('Value');
 
 		const reference = mountControl({ value: { $flowSecret: 'PAYMENTS_AUTH' }, field: 'value' }).wrapper;
 		expect(input(reference).props('modelValue')).toBe('PAYMENTS_AUTH');
-		expect(reference.find('.source').attributes('data-name')).toBe('key');
+		expect(reference.find('.source').text()).toBe('Flow secret');
 	});
 
 	it.each([
@@ -124,7 +126,7 @@ describe('system-flow-secret', () => {
 		await wrapper.setProps({ value: cleared });
 
 		expect(input(wrapper).props('modelValue')).toBeNull();
-		expect(wrapper.find('.source').attributes('data-name')).toBe('text_fields');
+		expect(wrapper.find('.source').text()).toBe('Value');
 	});
 
 	it('keeps a saved name across Value and back, with each emitted value fed back to it', async () => {
@@ -245,7 +247,7 @@ describe('system-flow-secret', () => {
 
 			await useFlowSecret(wrapper);
 
-			expect(wrapper.find('.suggest').attributes('data-disabled')).toBe('true');
+			expect(wrapper.find('.suggest').attributes('disabled')).toBeDefined();
 
 			await wrapper.find('.suggest').trigger('click');
 			expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: '' }]);

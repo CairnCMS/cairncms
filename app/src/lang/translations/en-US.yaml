@@ -1621,10 +1621,9 @@ interfaces:
   system-flow-secret:
     name: Flow Secret
     flow_secret: Flow secret
-    source: Value or flow secret
     name_placeholder: PAYMENTS_AUTH
     invalid_name: Use only uppercase letters, digits and underscores
-    set_variable: Set {variable} in this instance's environment
+    environment_variable: Environment variable
     suggest: Fill with Suggested Name
   select-icon:
     icon: Icon

@@ -8,26 +8,19 @@
 			@update:model-value="isFlowSecret ? setName($event) : setText($event)"
 		>
 			<template #append>
-				<v-icon
-					v-if="isFlowSecret"
-					v-tooltip="t('interfaces.system-flow-secret.suggest')"
-					class="suggest"
-					name="playlist_add"
-					:clickable="!disabled && suggestion !== null"
-					:disabled="disabled || suggestion === null"
-					@click="fillSuggestion"
-				/>
-
 				<v-menu placement="bottom-end" show-arrow :disabled="disabled">
-					<template #activator="{ toggle }">
-						<v-icon
-							v-tooltip="t('interfaces.system-flow-secret.source')"
+					<template #activator="{ toggle, active }">
+						<button
+							v-tooltip="t('source')"
+							type="button"
 							class="source"
-							:name="isFlowSecret ? 'key' : 'text_fields'"
-							clickable
 							:disabled="disabled"
+							:aria-expanded="active"
 							@click="toggle"
-						/>
+						>
+							{{ isFlowSecret ? t('interfaces.system-flow-secret.flow_secret') : t('value') }}
+							<v-icon name="expand_more" :class="{ active }" />
+						</button>
 					</template>
 
 					<v-list>
@@ -43,24 +36,35 @@
 		</v-input>
 
 		<template v-if="isFlowSecret">
+			<button type="button" class="suggest" :disabled="disabled || suggestion === null" @click="fillSuggestion">
+				<v-icon name="playlist_add" small />
+				{{ t('interfaces.system-flow-secret.suggest') }}
+			</button>
+
 			<small v-if="name && !isValidName" class="invalid">{{ t('interfaces.system-flow-secret.invalid_name') }}</small>
 
-			<div v-else-if="isValidName" class="variable">
-				<i18n-t keypath="interfaces.system-flow-secret.set_variable" scope="global" tag="span">
-					<template #variable>
-						<code>{{ variableName }}</code>
-					</template>
-				</i18n-t>
+			<div v-else-if="isValidName" class="environment-variable">
+				<div class="variable-name">
+					<span>{{ t('interfaces.system-flow-secret.environment_variable') }}</span>
+					<!-- Wrapping each part in a span prevents template whitespace from inserting spaces into the variable name. -->
+					<code>
+						<template v-for="(part, index) of variableParts" :key="index">
+							<span>{{ part }}</span>
+							<wbr v-if="index < variableParts.length - 1" />
+						</template>
+					</code>
+				</div>
 
-				<v-icon
+				<button
 					v-if="isCopySupported"
 					v-tooltip="t('copy')"
+					type="button"
 					class="copy"
-					name="content_copy"
-					small
-					clickable
+					:aria-label="t('copy')"
 					@click="copyToClipboard(variableName)"
-				/>
+				>
+					<v-icon name="content_copy" small />
+				</button>
 			</div>
 		</template>
 	</div>
@@ -110,6 +114,7 @@ const name = ref('');
 const isFlowSecret = computed(() => mode.value === 'flowSecret');
 const isValidName = computed(() => isFlowSecretName(name.value));
 const variableName = computed(() => getFlowSecretVariableName(name.value));
+const variableParts = computed(() => variableName.value.split(/(?<=_)/));
 
 const suggestion = computed(() => {
 	const fieldName = props.nameFrom === undefined ? props.field : values.value[props.nameFrom];
@@ -171,9 +176,35 @@ function fillSuggestion() {
 	--v-input-font-family: var(--family-monospace);
 }
 
-.suggest,
+.source,
+.suggest {
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+	color: var(--foreground-subdued);
+	font-family: var(--family-sans-serif);
+
+	&:hover:not(:disabled) {
+		--v-icon-color: var(--primary);
+
+		color: var(--primary);
+	}
+
+	&:disabled {
+		cursor: not-allowed;
+		opacity: 0.5;
+	}
+}
+
 .source {
-	margin-left: 4px;
+	padding-inline-start: 12px;
+	white-space: nowrap;
+	border-inline-start: var(--border-width) solid var(--border-normal);
+}
+
+.suggest {
+	margin-top: 6px;
+	font-size: 14px;
 }
 
 .invalid {
@@ -182,16 +213,27 @@ function fillSuggestion() {
 	color: var(--danger);
 }
 
-.variable {
+.environment-variable {
 	display: flex;
-	gap: 4px;
+	gap: 8px;
 	align-items: center;
-	margin-top: 4px;
+	margin-top: 8px;
 	color: var(--foreground-subdued);
 	font-size: 14px;
 
+	.variable-name {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
 	code {
+		display: block;
 		font-family: var(--family-monospace);
+	}
+
+	.copy {
+		flex-shrink: 0;
+		padding: 4px;
 	}
 }
 </style>
