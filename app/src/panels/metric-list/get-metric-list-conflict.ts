@@ -1,8 +1,6 @@
-export type MetricListConflict =
-	| 'group-field-name'
-	| 'group-matches-operation'
-	| 'row-count-field'
-	| 'relation-function';
+import { getGroupConflict, getSentOperation as getOperation, type GroupConflict } from '@/utils/get-group-conflict';
+
+export type MetricListConflict = GroupConflict | 'row-count-field' | 'relation-function';
 
 export type MetricListOptions = {
 	groupByField?: string | null;
@@ -10,33 +8,23 @@ export type MetricListOptions = {
 	aggregateField?: string | null;
 };
 
-/**
- * Returns the operation GraphQL sends for the aggregate: the scalar `countAll` for a row count, otherwise the function.
- */
 export function getSentOperation({ aggregateFunction, aggregateField }: MetricListOptions): string | null {
-	if (!aggregateFunction) return null;
-	return aggregateField ? aggregateFunction : 'countAll';
+	return getOperation(aggregateFunction, aggregateField);
 }
 
-/**
- * Finds a configuration whose names would collide with the aggregate response or sort, so the list would lose its
- * groups or follow something other than the aggregate. `fields` are the collection's field names, and `relations`
- * the names of its relational fields.
- */
 export function getMetricListConflict(
-	options: MetricListOptions,
+	{ groupByField, aggregateFunction, aggregateField }: MetricListOptions,
 	fields: string[],
 	relations: string[]
 ): MetricListConflict | null {
-	const operation = getSentOperation(options);
+	const conflict = getGroupConflict({ groups: [groupByField], aggregateFunction, aggregateField });
+	if (conflict) return conflict;
 
-	if (options.groupByField === 'group') return 'group-field-name';
-	if (operation && options.groupByField === operation) return 'group-matches-operation';
+	const operation = getOperation(aggregateFunction, aggregateField);
+
+	// In sorts, the API gives a field named countAll or a matching relation path priority over the aggregate.
 	if (operation === 'countAll' && fields.includes('countAll')) return 'row-count-field';
-
-	if (options.aggregateField && options.aggregateFunction && relations.includes(options.aggregateFunction)) {
-		return 'relation-function';
-	}
+	if (aggregateField && aggregateFunction && relations.includes(aggregateFunction)) return 'relation-function';
 
 	return null;
 }

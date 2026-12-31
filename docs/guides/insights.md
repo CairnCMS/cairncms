@@ -139,18 +139,22 @@ A bar or column chart of an aggregate value across groups.
 
 ### Line Chart
 
-A line chart of values plotted against a numeric x-axis. Grouping is optional. When a Group field is set, the panel switches to aggregate mode and renders one aggregate per group.
+Plot individual values, or compare totals, averages and counts across the values of a field.
 
 - **Collection** - the source collection
-- **X-Axis** - a numeric field. Used as the x-axis values
-- **Y-Axis** - the field to plot. Disabled when a Group is selected
-- **Group** - optional grouping field. Selecting one enables aggregation mode
-- **Function** - aggregate to apply when grouping. Disabled when no group is selected
+- **X-Axis** - the field along the bottom of the chart
+- **Y-Axis** - the numeric field to plot. Leave it empty with Count to count the items
+- **Aggregation** - None plots each item's value. Choose an aggregate function to combine the values at each X-Axis position. See [Aggregate functions](#aggregate-functions)
+- **Series Grouping** - after choosing an aggregate function, choose a field to draw a separate line for each of its values
+- **Filter** - restricts which items are considered
 - **Value Decimals** - number of decimals on the rendered values
 - **Color** - line color
-- **Show Axis Labels**, **Show Marker** - axis label and tooltip-marker visibility
+- **Min Value**, **Max Value** - optional fixed bounds for the y-axis
 - **Curve Type** - smooth, straight, or step-line
-- **Filter** - restricts which items are considered
+- **Fill Type** - gradient, solid, or disabled
+- **Show Axis Labels**, **Show Tooltip Marker**, **Show Legend** - axis label, tooltip marker and legend visibility
+
+For example, to chart the average temperature for each day in a collection of weather readings, with one line for each weather station, set X-Axis to the reading's date field, Y-Axis to its temperature, Aggregation to Average, and Series Grouping to its station.
 
 ### Pie Chart
 

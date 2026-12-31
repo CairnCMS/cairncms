@@ -201,6 +201,8 @@ duplicate_where_to: Where would you like to duplicate this field to?
 language: Language
 language_placeholder: Select a language...
 aggregate_function: Aggregate Function
+aggregation: Aggregation
+series_grouping: Series Grouping
 aggregate_precision: Aggregate Precision
 group_aggregation: Group Aggregation
 group_precision: Group Precision
@@ -2059,6 +2061,10 @@ panels:
     smooth: Smooth
     straight: Straight
     step_line: Step Line
+    show_legend: Show Legend
+    raw_values: None (raw values)
+    may_be_incomplete: Showing the first {count} rows the server allows. This chart may be incomplete.
+    too_many_points: Too much data to draw. Narrow the filter or the series grouping.
   meter:
     name: Meter
     description: Meter for tracking values

@@ -26,7 +26,7 @@
 
 			<extension-options
 				v-if="panel.type"
-				:model-value="panel.options"
+				:model-value="formOptions"
 				:options="customOptionsFields"
 				type="panel"
 				:extension="panel.type"
@@ -105,6 +105,7 @@ import { useInsightsStore } from '@/stores/insights';
 import { CreatePanel } from '@/stores/insights';
 import { usePermissionsStore } from '@/stores/permissions';
 import { useUserStore } from '@/stores/user';
+import { normalizePanelOptions } from '@/utils/normalize-panel-options';
 import { pickWritable } from '@/utils/pick-writable';
 import { Panel } from '@cairncms/types';
 import { assign, clone, merge, omitBy, isUndefined } from 'lodash';
@@ -325,9 +326,20 @@ const selectItems = computed<FancySelectItem[]>(() => {
 	});
 });
 
+const formOptions = computed(() => {
+	const options = panel.value.options;
+	if (!options) return options;
+
+	try {
+		return normalizePanelOptions(currentTypeInfo.value, options);
+	} catch {
+		return options;
+	}
+});
+
 const customOptionsFields = computed(() => {
 	if (typeof currentTypeInfo.value?.options === 'function') {
-		return currentTypeInfo.value?.options(unref(panel)) ?? null;
+		return currentTypeInfo.value?.options({ ...unref(panel), options: formOptions.value }) ?? null;
 	}
 
 	return null;

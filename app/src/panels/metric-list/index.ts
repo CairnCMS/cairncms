@@ -1,7 +1,7 @@
 import { useCollectionsStore } from '@/stores/collections';
 import { useFieldsStore } from '@/stores/fields';
-import { useRelationsStore } from '@/stores/relations';
 import { useServerStore } from '@/stores/server';
+import { getCollectionFieldNames as getCollectionNames } from '@/utils/get-group-conflict';
 import { PanelQuery } from '@cairncms/types';
 import { definePanel } from '@cairncms/utils';
 import { computed } from 'vue';
@@ -11,21 +11,7 @@ import PanelMetricList from './panel-metric-list.vue';
 
 const DEFAULT_LIMIT = 5;
 
-/** Lists a collection's field names, and which of them are relational. */
-function getCollectionNames(collection: string) {
-	const fieldsStore = useFieldsStore();
-	const relationsStore = useRelationsStore();
-
-	const fields = fieldsStore.getFieldsForCollection(collection).map(({ field }) => field);
-	const relations = fields.filter((field) => relationsStore.getRelationsForField(collection, field).length > 0);
-
-	return { fields, relations };
-}
-
-/**
- * Resolves how many groups to request. A limit that isn't a positive integer falls back to the default, and the
- * result never exceeds the server's query limit, since the API rejects either while it runs the whole batch.
- */
+/** A limit above the server maximum can fail the entire GraphQL batch. */
 function getLimit(limit: unknown): number {
 	const requested = Number.isInteger(limit) && (limit as number) > 0 ? (limit as number) : DEFAULT_LIMIT;
 	const max = useServerStore().info.queryLimit?.max;
@@ -51,7 +37,7 @@ export default definePanel({
 		const { fields, relations } = getCollectionNames(options.collection);
 		if (getMetricListConflict(options, fields, relations)) return [];
 
-		// The API checks a grouping field's permissions only while it runs the batch, so one the viewer can't read fails every panel in it
+		// The API checks group field permissions during execution, after the panels have been batched.
 		if (!fields.includes(options.groupByField)) return [];
 
 		const sortColumn = options.aggregateField ? `${options.aggregateFunction}.${options.aggregateField}` : 'count.*';

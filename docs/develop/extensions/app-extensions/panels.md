@@ -56,8 +56,28 @@ The fields available on a panel configuration object:
 - **`minWidth`** — minimum width in dashboard grid units.
 - **`minHeight`** — minimum height in dashboard grid units.
 - **`skipUndefinedKeys`** — array of option keys to preserve as `undefined` instead of dropping during config save. Rare; needed for options whose unset state is meaningful.
+- **`normalizeOptions`** — optional function that converts a panel's saved options to the shape the panel works with. See [Converting saved options](#converting-saved-options).
 
 `minWidth` and `minHeight` are required. The dashboard grid prevents users from sizing the panel below those bounds.
+
+### Converting saved options
+
+When a new version of a panel renames or reshapes an option, `normalizeOptions` keeps panels saved with the earlier options working. This one reads a saved `table` option as `collection`:
+
+```js
+normalizeOptions: (options) => {
+  if (options.table === undefined) return options;
+
+  const { table, ...rest } = options;
+  return { collection: table, ...rest };
+},
+```
+
+The function must:
+
+- return the same options when it runs on options it already converted
+- leave the options it receives unchanged
+- keep `{{ }}` variable templates as they are
 
 ## The query function
 
