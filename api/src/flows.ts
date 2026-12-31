@@ -116,6 +116,78 @@ const FLOW_SECRET_BUILTIN_OPERATION_METADATA = new Map(
 	CORE_OPERATIONS.filter(acceptsFlowSecrets).map((entry) => [entry.id, entry])
 );
 
+const CHILD_FLOW_BUILTIN_OPERATION_TYPES = new Set(['trigger']);
+
+const REDACTION_SCOPE_KEY = 'flowRedactionScope';
+
+/** `clientErrorValues` holds short values learned from sensitive keys, which only client errors redact. */
+type RunRedaction = {
+	values: readonly string[];
+	keys: ReadonlySet<string>;
+	clientErrorValues: ReadonlySet<string>;
+};
+
+type StepRedaction = { values: string[]; keys: string[]; clientErrorValues?: string[] };
+
+type RedactionScopeContents = {
+	inherited: RunRedaction;
+	returned: { values: Set<string>; keys: Set<string>; clientErrorValues: Set<string> };
+};
+
+// Module-private, so a handler holding a scope can pass it to a child run but never read it.
+const redactionScopes = new WeakMap<object, RedactionScopeContents>();
+
+/** A run's own sinks learn values by key name, but the other run may hold them under any name. */
+function withValuesLearnedByKey(keyedData: Record<string, unknown>, run: RunRedaction): RunRedaction {
+	return {
+		values: [...run.values, ...collectSensitiveValues(keyedData)],
+		keys: new Set(run.keys),
+		clientErrorValues: new Set([...run.clientErrorValues, ...collectSensitiveValuesExhaustive(keyedData)]),
+	};
+}
+
+function createRedactionScope(keyedData: Record<string, unknown>, run: RunRedaction): object {
+	const scope = Object.freeze(Object.create(null) as object);
+
+	redactionScopes.set(scope, {
+		inherited: withValuesLearnedByKey(keyedData, run),
+		returned: { values: new Set(), keys: new Set(), clientErrorValues: new Set() },
+	});
+
+	return scope;
+}
+
+function readRedactionScope(context: Record<string, unknown>): RedactionScopeContents | undefined {
+	const scope = context[REDACTION_SCOPE_KEY];
+	return typeof scope === 'object' && scope !== null ? redactionScopes.get(scope) : undefined;
+}
+
+function returnToParentScope(
+	parentScope: RedactionScopeContents,
+	keyedData: Record<string, unknown>,
+	run: RunRedaction
+): void {
+	const learned = withValuesLearnedByKey(keyedData, run);
+
+	for (const value of learned.values) parentScope.returned.values.add(value);
+	for (const key of learned.keys) parentScope.returned.keys.add(key);
+	for (const value of learned.clientErrorValues) parentScope.returned.clientErrorValues.add(value);
+}
+
+function toStepRedaction(
+	flowSecretValues: readonly string[],
+	childScope: object | undefined
+): { redaction?: StepRedaction } {
+	const returned = childScope === undefined ? undefined : redactionScopes.get(childScope)?.returned;
+	const values = [...flowSecretValues, ...(returned?.values ?? [])];
+	const keys = [...(returned?.keys ?? [])];
+	const clientErrorValues = [...(returned?.clientErrorValues ?? [])];
+
+	if (values.length === 0 && keys.length === 0 && clientErrorValues.length === 0) return {};
+
+	return { redaction: { values, keys, clientErrorValues } };
+}
+
 type StepFailure = { data: unknown; rejection?: { status: number; code: string; message: string } };
 
 /** Only a thrown BaseException supplies the status and code forwarded by a blocking flow. */
@@ -168,15 +240,15 @@ function collectEnvValues(keyedData: Record<string, unknown>): string[] {
 
 function buildFlowLogRedactor(
 	keyedData: Record<string, unknown>,
-	accumulatedRedaction: { values: readonly string[]; keys: ReadonlySet<string> } | undefined
+	accumulatedRedaction: RunRedaction
 ): (value: unknown) => unknown {
 	const sensitiveValues = new Set([
 		...collectSensitiveValues(keyedData),
 		...collectEnvValues(keyedData),
-		...(accumulatedRedaction?.values ?? []),
+		...accumulatedRedaction.values,
 	]);
 
-	const sensitiveKeys = new Set([...(accumulatedRedaction?.keys ?? [])].map((key) => key.toLowerCase()));
+	const sensitiveKeys = new Set([...accumulatedRedaction.keys].map((key) => key.toLowerCase()));
 
 	return (value) => redactSensitive(value, sensitiveValues, sensitiveKeys);
 }
@@ -184,15 +256,16 @@ function buildFlowLogRedactor(
 // HTTP middleware cannot see flow-only secrets, including short values under sensitive keys.
 function buildClientErrorRedactor(
 	keyedData: Record<string, unknown>,
-	accumulatedRedaction: { values: readonly string[]; keys: ReadonlySet<string> } | undefined
+	accumulatedRedaction: RunRedaction
 ): (value: unknown) => unknown {
 	const sensitiveValues = new Set([
 		...collectSensitiveValuesExhaustive(keyedData),
 		...collectEnvValues(keyedData),
-		...(accumulatedRedaction?.values ?? []),
+		...accumulatedRedaction.values,
+		...accumulatedRedaction.clientErrorValues,
 	]);
 
-	const sensitiveKeys = new Set([...(accumulatedRedaction?.keys ?? [])].map((key) => key.toLowerCase()));
+	const sensitiveKeys = new Set([...accumulatedRedaction.keys].map((key) => key.toLowerCase()));
 
 	return (value) => redactSensitive(value, sensitiveValues, sensitiveKeys);
 }
@@ -326,6 +399,10 @@ class FlowManager {
 	}
 
 	public async runOperationFlow(id: string, data: unknown, context: Record<string, unknown>): Promise<unknown> {
+		if (readRedactionScope(context) === undefined) {
+			throw new Error("A flow started by Trigger Flow needs its parent run's redaction scope.");
+		}
+
 		if (!(id in this.operationFlowHandlers)) {
 			logger.warn(`Couldn't find operation triggered flow with id "${id}"`);
 			return null;
@@ -633,15 +710,24 @@ class FlowManager {
 		let lastRejection: { status: number; code: string; message: string } | undefined;
 
 		const steps: Step[] = [];
-		const confinedRedactionValues: string[] = [];
-		const confinedReferenceKeys = new Set<string>();
+		const parentScope = readRedactionScope(context);
+		const stepContext = omit(context, REDACTION_SCOPE_KEY);
+		const runRedactionValues: string[] = [...(parentScope?.inherited.values ?? [])];
+		const runRedactionKeys = new Set<string>(parentScope?.inherited.keys);
+		const runClientErrorValues = new Set<string>(parentScope?.inherited.clientErrorValues);
+
+		const runRedaction: RunRedaction = {
+			values: runRedactionValues,
+			keys: runRedactionKeys,
+			clientErrorValues: runClientErrorValues,
+		};
 
 		while (nextOperation !== null) {
 			const { successor, data, status, options, redaction, rejection } = await this.executeOperation(
 				nextOperation,
 				keyedData,
-				context,
-				{ values: confinedRedactionValues, keys: confinedReferenceKeys }
+				stepContext,
+				runRedaction
 			);
 
 			keyedData[nextOperation.key] = data;
@@ -651,12 +737,15 @@ class FlowManager {
 			steps.push({ operation: nextOperation!.id, key: nextOperation.key, status, options });
 
 			if (redaction !== undefined) {
-				confinedRedactionValues.push(...redaction.values);
-				for (const key of redaction.keys) confinedReferenceKeys.add(key);
+				runRedactionValues.push(...redaction.values);
+				for (const key of redaction.keys) runRedactionKeys.add(key);
+				for (const value of redaction.clientErrorValues ?? []) runClientErrorValues.add(value);
 			}
 
 			nextOperation = successor;
 		}
+
+		if (parentScope !== undefined) returnToParentScope(parentScope, keyedData, runRedaction);
 
 		if (flow.accountability !== null) {
 			const activityService = new ActivityService({
@@ -686,18 +775,15 @@ class FlowManager {
 					activity: activity,
 					collection: 'directus_flows',
 					item: flow.id,
-					data: buildRevisionData(steps, keyedData, confinedRedactionValues, confinedReferenceKeys),
+					data: buildRevisionData(steps, keyedData, runRedactionValues, runRedactionKeys),
 				});
 			}
 		}
 
 		if (flow.trigger === 'event' && flow.options['type'] === 'filter' && lastOperationStatus === 'reject') {
-			if (lastRejection !== undefined) {
-				const redactForClient = buildClientErrorRedactor(keyedData, {
-					values: confinedRedactionValues,
-					keys: confinedReferenceKeys,
-				});
+			const redactForClient = buildClientErrorRedactor(keyedData, runRedaction);
 
+			if (lastRejection !== undefined) {
 				const message = String(redactForClient(lastRejection.message));
 				// Forwarding the original exception would expose its cause and custom properties to logging.
 				// Drop the new stack too: middleware logs it and may return it in development.
@@ -707,7 +793,7 @@ class FlowManager {
 				throw clientError;
 			}
 
-			throw keyedData[LAST_KEY];
+			throw redactForClient(keyedData[LAST_KEY]);
 		}
 
 		if (flow.options['return'] === '$all') {
@@ -722,14 +808,14 @@ class FlowManager {
 	private async executeOperation(
 		operation: Operation,
 		keyedData: Record<string, unknown>,
-		context: Record<string, unknown> = {},
-		accumulatedRedaction?: { values: readonly string[]; keys: ReadonlySet<string> }
+		context: Record<string, unknown>,
+		accumulatedRedaction: RunRedaction
 	): Promise<{
 		successor: Operation | null;
 		status: 'resolve' | 'reject' | 'unknown';
 		data: unknown;
 		options: Record<string, any> | null;
-		redaction?: { values: string[]; keys: string[] };
+		redaction?: StepRedaction;
 		rejection?: { status: number; code: string; message: string };
 	}> {
 		const entry = this.operations.get(operation.type);
@@ -795,8 +881,8 @@ class FlowManager {
 			}
 		}
 
-		const redaction =
-			flowSecrets.length > 0 ? { values: flowSecrets.map(({ value }) => value), keys: [] as string[] } : undefined;
+		const flowSecretValues = flowSecrets.map(({ value }) => value);
+		let childScope: object | undefined;
 
 		const options = applyOptionsData(storedOptions, keyedData);
 
@@ -824,6 +910,11 @@ class FlowManager {
 				handlerContext['redactForFlowLog'] = buildFlowLogRedactor(keyedData, accumulatedRedaction);
 			}
 
+			if (entry?.trusted && CHILD_FLOW_BUILTIN_OPERATION_TYPES.has(operation.type)) {
+				childScope = createRedactionScope(keyedData, accumulatedRedaction);
+				handlerContext[REDACTION_SCOPE_KEY] = childScope;
+			}
+
 			if (storedTargets !== undefined) handlerContext['storedTargets'] = storedTargets;
 
 			let result = await handler(
@@ -844,7 +935,7 @@ class FlowManager {
 				status: 'resolve',
 				data: result ?? null,
 				options,
-				...(redaction && { redaction }),
+				...toStepRedaction(flowSecretValues, childScope),
 			};
 		} catch (error) {
 			return {
@@ -852,7 +943,7 @@ class FlowManager {
 				status: 'reject',
 				options,
 				...toStepFailure(error),
-				...(redaction && { redaction }),
+				...toStepRedaction(flowSecretValues, childScope),
 			};
 		}
 	}

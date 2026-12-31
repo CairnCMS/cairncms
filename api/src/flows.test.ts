@@ -9,6 +9,7 @@ import { buildRevisionData, getFlowManager, type ConfinedOperationDescriptor, ty
 import conditionOp from './operations/condition/index.js';
 import logOp from './operations/log/index.js';
 import execOp from './operations/exec/index.js';
+import triggerOp from './operations/trigger/index.js';
 import getDatabase from './database/index.js';
 import { exceptionsContextExports, exceptionsContextKeys } from './__utils__/exceptions-context-fixtures.js';
 
@@ -1656,7 +1657,7 @@ describe('executeFlow — blocking filter rejection delivers a controlled client
 
 		const error = await rejectionFrom(filterFlow('test-reject-forged'));
 		expect(error).not.toBeInstanceOf(BaseException);
-		expect(error).toBe(forged);
+		expect(error).toEqual(forged);
 	});
 
 	it('does not reuse a stale recognized rejection when a later operation fails unrecognized', async () => {
@@ -2135,6 +2136,451 @@ describe('executeFlow — flow secrets on a Request step', () => {
 			);
 
 			expect(result).toEqual({ SITE_URL: 'https://site.test' });
+		}
+	);
+});
+
+describe('executeFlow — redaction in blocking failures and across Trigger Flow', () => {
+	const SECRET = 'flow-secret-echo-DO-NOT-LEAK';
+
+	const context = {
+		accountability: { user: 'u-1', role: 'r-1', admin: true, ip: '127.0.0.1' },
+		database: {} as any,
+		schema: { collections: {}, relations: [] } as any,
+	};
+
+	const requestStep = (resolve: Record<string, unknown> | null = null) => ({
+		id: 'op-request',
+		key: 'send',
+		type: 'request',
+		options: {
+			url: 'https://api.example.test',
+			headers: [{ header: 'X-API-Key', value: { $flowSecret: 'UNIT_KEY' } }],
+		},
+		resolve,
+		reject: null,
+	});
+
+	const echoRequest = async (options: any) => ({ status: 200, data: { received: options.headers[0].value } });
+
+	function revisions(): Array<{ steps: Step[]; data: Record<string, unknown> }> {
+		return revisionsCreateSpy.mock.calls.map((call) => (call[0] as { data: any }).data);
+	}
+
+	function registerChild(id: string, operation: Record<string, unknown>) {
+		(getFlowManager() as any).operationFlowHandlers[id] = (data: unknown, childContext: Record<string, unknown>) =>
+			(getFlowManager() as any).executeFlow(
+				{
+					id,
+					name: id,
+					status: 'active',
+					trigger: 'operation',
+					accountability: 'all',
+					options: { return: '$last' },
+					operation,
+				},
+				data,
+				childContext
+			);
+	}
+
+	function parentFlow(operation: Record<string, unknown>) {
+		return {
+			id: 'parent-flow',
+			name: 'parent-flow',
+			status: 'active',
+			trigger: 'webhook',
+			accountability: 'all',
+			options: { method: 'POST', return: '$last', async: false },
+			operation,
+		};
+	}
+
+	const triggerStep = (options: Record<string, unknown>) => ({
+		id: 'op-trigger',
+		key: 'trigger',
+		type: 'trigger',
+		options,
+		resolve: null,
+		reject: null,
+	});
+
+	beforeEach(() => {
+		revisionsCreateSpy.mockReset();
+		logSpy.info.mockClear();
+		vi.stubEnv('CAIRNCMS_FLOW_UNIT_KEY', SECRET);
+	});
+
+	afterEach(() => {
+		const manager = getFlowManager() as any;
+		manager.clearOperations();
+		manager.clearConfinedOperations();
+		manager.operationFlowHandlers = {};
+		vi.unstubAllEnvs();
+		for (const key of Object.keys(envOverrides)) delete envOverrides[key];
+	});
+
+	test.each([
+		[
+			'a flow secret',
+			() => {
+				getFlowManager().addOperation('request', echoRequest as any, true);
+				return requestStep();
+			},
+		],
+		[
+			'a confined value',
+			() => {
+				getFlowManager().addConfinedOperation('confined-echo', {
+					referenceKeys: [],
+					run: async () => ({
+						outcome: { ok: true, value: { status: 200, data: { received: SECRET } } },
+						redactionValues: [SECRET],
+					}),
+				});
+
+				return { id: 'op-source', key: 'send', type: 'confined-echo', options: {}, resolve: null, reject: null };
+			},
+		],
+		[
+			'an allow-listed $env value',
+			() => {
+				envOverrides['FLOWS_ENV_ALLOW_LIST'] = 'UNIT_ENV_TOKEN';
+				envOverrides['UNIT_ENV_TOKEN'] = SECRET;
+
+				getFlowManager().addOperation(
+					'env-echo',
+					(async (_options: unknown, handlerContext: any) => ({
+						status: 200,
+						data: { received: handlerContext.data.$env.UNIT_ENV_TOKEN },
+					})) as any,
+					true
+				);
+
+				return { id: 'op-source', key: 'send', type: 'env-echo', options: {}, resolve: null, reject: null };
+			},
+		],
+	])(
+		"throws a blocking flow's untyped failure redacted for %s, while the flow's own data keeps it",
+		async (_source, source) => {
+			const seen: unknown[] = [];
+
+			getFlowManager().addOperation(
+				'refuse',
+				(async (_options: unknown, handlerContext: any) => {
+					seen.push(handlerContext.data.$last);
+					throw handlerContext.data.$last;
+				}) as any,
+				true
+			);
+
+			const firstStep = source() as Record<string, unknown>;
+
+			firstStep['resolve'] = {
+				id: 'op-refuse',
+				key: 'refuse',
+				type: 'refuse',
+				options: {},
+				resolve: null,
+				reject: null,
+			};
+
+			const flow = {
+				id: 'blocking-flow',
+				name: 'blocking-flow',
+				status: 'active',
+				trigger: 'event',
+				accountability: null,
+				options: { type: 'filter' },
+				operation: firstStep,
+			};
+
+			await expect((getFlowManager() as any).executeFlow(flow, {}, context)).rejects.toEqual({
+				status: 200,
+				data: { received: REDACT_TEXT },
+			});
+
+			expect(seen).toEqual([{ status: 200, data: { received: SECRET } }]);
+		}
+	);
+
+	test("redacts a child's echo from the parent's run record and returns it unchanged", async () => {
+		const manager = getFlowManager();
+		manager.addOperation('request', echoRequest as any, true);
+		manager.addOperation('trigger', triggerOp.handler as any, true);
+		registerChild('child-flow', requestStep());
+
+		const result = await (manager as any).executeFlow(
+			parentFlow(triggerStep({ flow: 'child-flow', payload: {} })),
+			{},
+			context
+		);
+
+		expect(result).toEqual({ status: 200, data: { received: SECRET } });
+
+		const [child, parent] = revisions();
+
+		expect(JSON.stringify(child)).not.toContain(SECRET);
+		expect(parent!.data['trigger']).toEqual({ status: 200, data: { received: REDACT_TEXT } });
+		expect(JSON.stringify(parent)).not.toContain(SECRET);
+	});
+
+	test("redacts a parent's value passed in the payload from the child's run record", async () => {
+		const manager = getFlowManager();
+		manager.addOperation('request', echoRequest as any, true);
+		manager.addOperation('trigger', triggerOp.handler as any, true);
+		manager.addOperation('noop', (() => null) as any, true);
+
+		registerChild('child-flow', { id: 'op-noop', key: 'noop', type: 'noop', options: {}, resolve: null, reject: null });
+
+		await (manager as any).executeFlow(
+			parentFlow(requestStep(triggerStep({ flow: 'child-flow', payload: { echoed: '{{ $last.data.received }}' } }))),
+			{},
+			context
+		);
+
+		const [child, parent] = revisions();
+
+		expect(child!.data['$trigger']).toEqual({ echoed: REDACT_TEXT });
+		expect(JSON.stringify(child)).not.toContain(SECRET);
+		expect(JSON.stringify(parent)).not.toContain(SECRET);
+	});
+
+	test('takes values and sensitive keys from each parallel child', async () => {
+		const manager = getFlowManager();
+		manager.addOperation('trigger', triggerOp.handler as any, true);
+
+		manager.addConfinedOperation('confined-child', {
+			referenceKeys: ['childKey'],
+			run: async ({ input }) => {
+				const { value } = input as { value: string };
+				return { outcome: { ok: true, value: { echoed: value, childKey: 'short' } }, redactionValues: [value] };
+			},
+		});
+
+		registerChild('child-flow', {
+			id: 'op-confined',
+			key: 'confined',
+			type: 'confined-child',
+			options: {},
+			resolve: null,
+			reject: null,
+		});
+
+		const result = await (manager as any).executeFlow(
+			parentFlow(
+				triggerStep({
+					flow: 'child-flow',
+					payload: [{ value: 'alpha-child-value' }, { value: 'beta-child-value' }],
+					iterationMode: 'parallel',
+				})
+			),
+			{},
+			context
+		);
+
+		expect(result).toEqual([
+			{ echoed: 'alpha-child-value', childKey: 'short' },
+			{ echoed: 'beta-child-value', childKey: 'short' },
+		]);
+
+		const parent = revisions()[2]!;
+
+		expect(parent.data['trigger']).toEqual([
+			{ echoed: REDACT_TEXT, childKey: REDACT_TEXT },
+			{ echoed: REDACT_TEXT, childKey: REDACT_TEXT },
+		]);
+
+		expect(JSON.stringify(parent)).not.toContain('alpha-child-value');
+		expect(JSON.stringify(parent)).not.toContain('beta-child-value');
+	});
+
+	test('gives Trigger Flow a scope it cannot read, and refuses a child run without a real one', async () => {
+		const manager = getFlowManager();
+		const scopes: unknown[] = [];
+
+		manager.addOperation(
+			'trigger',
+			((_options: unknown, handlerContext: any) => {
+				scopes.push(handlerContext.flowRedactionScope);
+				return null;
+			}) as any,
+			true
+		);
+
+		await (manager as any).executeFlow(parentFlow(triggerStep({ flow: 'child-flow' })), {}, context);
+
+		expect(scopes).toHaveLength(1);
+
+		const scope = scopes[0] as object;
+
+		expect(Reflect.ownKeys(scope)).toEqual([]);
+		expect(Object.getPrototypeOf(scope)).toBeNull();
+		expect(Object.isFrozen(scope)).toBe(true);
+		expect(JSON.stringify(scope)).toBe('{}');
+
+		const child = vi.fn();
+		(manager as any).operationFlowHandlers['child-flow'] = child;
+
+		await expect(manager.runOperationFlow('child-flow', {}, {})).rejects.toThrow('redaction scope');
+
+		await expect(manager.runOperationFlow('child-flow', {}, { flowRedactionScope: {} })).rejects.toThrow(
+			'redaction scope'
+		);
+
+		expect(child).not.toHaveBeenCalled();
+	});
+
+	test("redacts a parent's sensitive header, renamed in the payload, from the child's record and log", async () => {
+		const token = 'Bearer parent-header-DO-NOT-LEAK';
+		const manager = getFlowManager();
+		const childContexts: Array<Record<string, unknown>> = [];
+
+		manager.addOperation('trigger', triggerOp.handler as any, true);
+		manager.addOperation('log', logOp.handler as any, true);
+
+		manager.addOperation(
+			'probe',
+			((_options: unknown, handlerContext: Record<string, unknown>) => {
+				childContexts.push(handlerContext);
+				return null;
+			}) as any,
+			true
+		);
+
+		registerChild('child-flow', {
+			id: 'op-probe',
+			key: 'probe',
+			type: 'probe',
+			options: {},
+			resolve: {
+				id: 'op-log',
+				key: 'log',
+				type: 'log',
+				options: { message: 'Received {{ $trigger.credential }}' },
+				resolve: null,
+				reject: null,
+			},
+			reject: null,
+		});
+
+		await (manager as any).executeFlow(
+			parentFlow(triggerStep({ flow: 'child-flow', payload: { credential: '{{ $trigger.headers.authorization }}' } })),
+			{ headers: { authorization: token } },
+			context
+		);
+
+		expect(String(logSpy.info.mock.calls[0]![0])).toBe(`Received ${REDACT_TEXT}`);
+
+		const [child, parent] = revisions();
+
+		expect(child!.data['$trigger']).toEqual({ credential: REDACT_TEXT });
+		expect(JSON.stringify(child)).not.toContain(token);
+		expect(JSON.stringify(parent)).not.toContain(token);
+
+		expect(childContexts).toHaveLength(1);
+		expect(childContexts[0]).not.toHaveProperty('flowRedactionScope');
+	});
+
+	function registerRenamingChild(token: string) {
+		const manager = getFlowManager();
+
+		manager.addOperation('vendor', (async () => ({ status: 200, data: { access_token: token } })) as any, true);
+
+		manager.addOperation(
+			'rename',
+			((_options: unknown, handlerContext: any) => ({
+				credential: handlerContext.data.$last.data.access_token,
+			})) as any,
+			true
+		);
+
+		registerChild('child-flow', {
+			id: 'op-vendor',
+			key: 'vendor',
+			type: 'vendor',
+			options: {},
+			resolve: { id: 'op-rename', key: 'rename', type: 'rename', options: {}, resolve: null, reject: null },
+			reject: null,
+		});
+	}
+
+	test("redacts a child's token, renamed before it returns, from the parent's record and log", async () => {
+		const token = 'child-access-token-DO-NOT-LEAK';
+		const manager = getFlowManager();
+
+		manager.addOperation('trigger', triggerOp.handler as any, true);
+		manager.addOperation('log', logOp.handler as any, true);
+		registerRenamingChild(token);
+
+		const result = await (manager as any).executeFlow(
+			parentFlow({
+				...triggerStep({ flow: 'child-flow', payload: {} }),
+				resolve: {
+					id: 'op-log',
+					key: 'log',
+					type: 'log',
+					options: { message: 'Got {{ $last.credential }}' },
+					resolve: null,
+					reject: null,
+				},
+			}),
+			{},
+			context
+		);
+
+		expect(result).toBeNull();
+		expect(String(logSpy.info.mock.calls[0]![0])).toBe(`Got ${REDACT_TEXT}`);
+
+		const [child, parent] = revisions();
+
+		expect(JSON.stringify(child)).not.toContain(token);
+		expect(parent!.data['trigger']).toEqual({ credential: REDACT_TEXT });
+		expect(JSON.stringify(parent)).not.toContain(token);
+	});
+
+	test.each([
+		['a long token', 'child-access-token-DO-NOT-LEAK', REDACT_TEXT],
+		['a short token, which only client errors redact, as within one run', 'tok-42', 'tok-42'],
+	])(
+		"redacts %s, renamed before the child returns it, from the parent's blocking failure",
+		async (_case, token, recorded) => {
+			const manager = getFlowManager();
+			const seen: unknown[] = [];
+
+			manager.addOperation('trigger', triggerOp.handler as any, true);
+
+			manager.addOperation(
+				'refuse',
+				(async (_options: unknown, handlerContext: any) => {
+					seen.push(handlerContext.data.$last);
+					throw handlerContext.data.$last;
+				}) as any,
+				true
+			);
+
+			registerRenamingChild(token);
+
+			const flow = {
+				id: 'blocking-parent',
+				name: 'blocking-parent',
+				status: 'active',
+				trigger: 'event',
+				accountability: 'all',
+				options: { type: 'filter' },
+				operation: {
+					...triggerStep({ flow: 'child-flow', payload: {} }),
+					resolve: { id: 'op-refuse', key: 'refuse', type: 'refuse', options: {}, resolve: null, reject: null },
+				},
+			};
+
+			await expect((manager as any).executeFlow(flow, {}, context)).rejects.toEqual({ credential: REDACT_TEXT });
+
+			expect(seen).toEqual([{ credential: token }]);
+
+			const parent = revisions()[1]!;
+
+			expect(parent.data['trigger']).toEqual({ credential: recorded });
 		}
 	);
 });
