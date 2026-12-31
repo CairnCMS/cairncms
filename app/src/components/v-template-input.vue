@@ -31,6 +31,8 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits(['update:modelValue', 'trigger', 'deactivate', 'up', 'down', 'enter']);
 
+const NBSP = String.fromCharCode(160);
+
 const input = ref<HTMLDivElement>();
 
 let hasTriggered = false;
@@ -227,7 +229,7 @@ function parseHTML(innerText?: string, isDirectInput = false) {
 		hasTriggered = false;
 	}
 
-	let newHTML = input.value.innerText;
+	const text = input.value.innerText;
 	let caretPos = 0;
 
 	if (isDirectInput) {
@@ -236,48 +238,51 @@ function parseHTML(innerText?: string, isDirectInput = false) {
 		caretPos = position(input.value).pos;
 	}
 
-	let lastMatchIndex = 0;
-	const matches = newHTML.match(new RegExp(`${props.captureGroup}(?!</mark>)`, 'gi'));
+	const matches: string[] = [];
+	const rebuilt = document.createElement('div');
+	let consumed = 0;
 	matchedPositions = [];
 
-	if (matches) {
-		for (const match of matches ?? []) {
-			let replaceSpaceBefore = '';
-			let replaceSpaceAfter = '';
-			let addSpaceBefore = '';
-			let addSpaceAfter = '';
+	for (const found of text.matchAll(new RegExp(props.captureGroup, 'gi'))) {
+		const match = found[0];
+		let start = found.index!;
+		let end = start + match.length;
+		let spaceBefore = '';
+		let spaceAfter = '';
 
-			const htmlMatchIndex = newHTML.indexOf(match, lastMatchIndex);
-			const charCodeBefore = newHTML.charCodeAt(htmlMatchIndex - 1);
-			const charCodeAfter = newHTML.charCodeAt(htmlMatchIndex + match.length);
+		const charCodeBefore = start > consumed ? text.charCodeAt(start - 1) : NaN;
+		const charCodeAfter = text.charCodeAt(end);
 
-			if (charCodeBefore === 32) {
-				replaceSpaceBefore = ' ';
-				addSpaceBefore = '&nbsp;';
-			} else if (charCodeBefore !== 160) {
-				addSpaceBefore = '&nbsp;';
-			}
-
-			if (charCodeAfter === 32) {
-				replaceSpaceAfter = ' ';
-				addSpaceAfter = '&nbsp;';
-			} else if (charCodeAfter !== 160) {
-				addSpaceAfter = '&nbsp;';
-			}
-
-			const searchString = replaceSpaceBefore + match + replaceSpaceAfter;
-
-			const replacementString = `${addSpaceBefore}<mark class="preview" data-preview="${
-				props.items[match.substring(props.triggerCharacter.length)]
-			}" contenteditable="false">${match}</mark>${addSpaceAfter}`;
-
-			newHTML = newHTML.replace(new RegExp(`(${searchString})(?!</mark>)`), replacementString);
-			lastMatchIndex = htmlMatchIndex + replacementString.length - searchString.length;
+		if (charCodeBefore === 32) {
+			start -= 1;
+			spaceBefore = NBSP;
+		} else if (charCodeBefore !== 160) {
+			spaceBefore = NBSP;
 		}
+
+		if (charCodeAfter === 32) {
+			end += 1;
+			spaceAfter = NBSP;
+		} else if (charCodeAfter !== 160) {
+			spaceAfter = NBSP;
+		}
+
+		const mark = document.createElement('mark');
+		mark.className = 'preview';
+		mark.setAttribute('data-preview', props.items[match.substring(props.triggerCharacter.length)]!);
+		mark.setAttribute('contenteditable', 'false');
+		mark.textContent = match;
+
+		rebuilt.append(text.slice(consumed, start) + spaceBefore, mark, spaceAfter);
+		consumed = end;
+		matches.push(match);
 	}
 
-	if (input.value.innerHTML !== newHTML.replaceAll(String.fromCharCode(160), '&nbsp;')) {
-		input.value.innerHTML = newHTML;
+	rebuilt.append(text.slice(consumed));
+	rebuilt.normalize();
+
+	if (input.value.innerHTML !== rebuilt.innerHTML) {
+		input.value.replaceChildren(...rebuilt.childNodes);
 
 		const delta = input.value.innerText.length - previousInnerTextLength;
 		const newPosition = caretPos + delta;
@@ -289,9 +294,9 @@ function parseHTML(innerText?: string, isDirectInput = false) {
 		}
 	}
 
-	lastMatchIndex = 0;
+	let lastMatchIndex = 0;
 
-	for (const match of matches ?? []) {
+	for (const match of matches) {
 		const matchIndex = input.value.innerText.indexOf(match, lastMatchIndex);
 		matchedPositions.push(matchIndex, matchIndex + match.length);
 		lastMatchIndex = matchIndex + match.length;

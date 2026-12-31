@@ -82,4 +82,40 @@ describe('ActivityService.createOne', () => {
 		expect(save).toHaveBeenCalledWith(comment, undefined);
 		expect(logged.mock.calls).toEqual([[`Couldn't notify user ${mentioned} of a comment mention`]]);
 	});
+
+	it('quotes a mentioned name containing $ patterns as written', async () => {
+		const commenter = randomUUID();
+		const mentioned = randomUUID();
+
+		vi.spyOn(UsersService.prototype, 'readOne').mockImplementation(async (id) => ({
+			id,
+			first_name: 'Sam',
+			last_name: "$'",
+			email: 'sam@example.com',
+			role: { id: 'reviewer', admin_access: false, app_access: true },
+		}));
+
+		vi.spyOn(UsersService.prototype, 'readByQuery').mockResolvedValue([
+			{ id: mentioned, first_name: 'Sam', last_name: "$'" },
+		]);
+
+		vi.spyOn(AuthorizationService.prototype, 'checkAccess').mockResolvedValue();
+		vi.spyOn(ItemsService.prototype, 'createOne').mockResolvedValue(7);
+		const notify = vi.spyOn(NotificationsService.prototype, 'createOne').mockResolvedValue(1);
+
+		const service = new ActivityService({
+			schema,
+			accountability: { user: commenter, role: 'reviewer', admin: false },
+		});
+
+		await service.createOne({
+			action: Action.COMMENT,
+			comment: `Please review @${mentioned} soon`,
+			collection: 'articles',
+			item: '1',
+		});
+
+		expect(notify).toHaveBeenCalledOnce();
+		expect(notify.mock.calls[0]![0].message).toContain(`> Please review <em>Sam $'</em> soon\n`);
+	});
 });
