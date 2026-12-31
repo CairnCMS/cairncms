@@ -513,7 +513,7 @@ Asset transformation settings:
 
 ### Sandboxed extensions
 
-These govern the sandboxed server runtime that a confined extension runs in. It is separate from the Flows Run Script sandbox documented below. The size variables accept a byte count or a size string such as `64MB`, and the timeout accepts a millisecond count or a duration string such as `10s`. See the [Sandbox](/docs/develop/extensions/server-extensions/sandbox/) reference for the runtime model.
+These govern the sandboxed server runtime that a confined extension runs in. It is separate from the [Run Script sandbox](/docs/guides/flows/operations/#run-script). The size variables accept a byte count or a size string such as `64MB`, and the timeout accepts a millisecond count or a duration string such as `10s`. See the [Sandbox](/docs/develop/extensions/server-extensions/sandbox/) reference for the runtime model.
 
 - **`EXTENSIONS_SANDBOX_OS_HARDENING`** — `auto` or `required`. Default `auto`. Under `auto`, the OS hardening layers are applied wherever the host supports them and never block a confined extension from running. Under `required`, the runtime refuses to start a confined extension on a host that cannot provide the escape-containment core (the network namespace and the Node permission model).
 - **`EXTENSIONS_SANDBOX_MAX_MEMORY`** — per-invocation memory cap for the QuickJS guest heap. Default `64MB`. Bounded between 16MB and 512MB. When cgroup hardening is available, the whole-process memory limit is derived from this value plus the child's base RSS and headroom.
@@ -525,11 +525,12 @@ These govern the sandboxed server runtime that a confined extension runs in. It 
 
 ## Flows
 
-The Run Script flow operation runs user-supplied JavaScript inside an isolated V8 sandbox without `require()` or host APIs. Two env vars govern the isolate's resource budget; one governs which environment variables the script can read.
+- **`CAIRNCMS_FLOW_<NAME>`** — a [flow secret](/docs/guides/flows/operations/#flow-secrets) available to all flow authors. Use a non-empty string. CairnCMS skips [type casting](#type-casting) for these variables. In configuration files, quote numeric values such as `"00123"`.
+- **`FLOWS_ENV_ALLOW_LIST`** — comma-separated list of variables available through `$env` and Run Script's `process.env`. Empty by default. Excludes all `CAIRNCMS_FLOW_` variables, even when listed.
+- **`FLOWS_RUN_SCRIPT_MAX_MEMORY`** — memory limit per script in MB. Default `32`.
+- **`FLOWS_RUN_SCRIPT_TIMEOUT`** — time limit per script in milliseconds. Default `10000`.
 
-- **`FLOWS_RUN_SCRIPT_MAX_MEMORY`** — memory limit for a single Run Script invocation, in MB. Default `32`. Scripts that exceed the limit are aborted.
-- **`FLOWS_RUN_SCRIPT_TIMEOUT`** — wall-clock timeout for a single Run Script invocation, in milliseconds. Default `10000`. Scripts that exceed the limit are aborted.
-- **`FLOWS_ENV_ALLOW_LIST`** — comma-separated list of environment variable names the Run Script operation is allowed to read via `process.env`. Default unset (no environment variables exposed to scripts).
+For example, with `FLOWS_ENV_ALLOW_LIST=SUPPORT_EMAIL`, use `{{ $env.SUPPORT_EMAIL }}` in step options or `process.env.SUPPORT_EMAIL` in Run Script.
 
 ## Resetting an admin password
 
