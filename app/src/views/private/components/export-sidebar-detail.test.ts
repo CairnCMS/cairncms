@@ -4,10 +4,12 @@ import { createTestingPinia } from '@pinia/testing';
 import { config, flushPromises, shallowMount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { defineComponent } from 'vue';
+import { defineComponent, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { useServerStore } from '@/stores/server';
+import { useUserStore } from '@/stores/user';
 import { downloadLocalExport } from '@/utils/download-local-export';
+import BasicImportSidebarDetail from './basic-import-sidebar-detail.vue';
 import ExportSidebarDetail from './export-sidebar-detail.vue';
 
 const apiGet = vi.fn();
@@ -269,5 +271,30 @@ describe('export sidebar query limit forcing', () => {
 		expect(call[2]).toMatchObject({ limit: 5 });
 		expect(call[3]).toBe(10);
 		expect(apiPost).not.toHaveBeenCalled();
+	});
+});
+
+describe('export sidebar import', () => {
+	test('imports through the shared import form for a user who can import, and passes its refresh on', async () => {
+		const wrapper = mountExportSidebar();
+		(useUserStore() as any).currentUser = { role: { id: 'role-1', admin_access: true } };
+		await nextTick();
+
+		const form = wrapper.findComponent(BasicImportSidebarDetail);
+
+		expect(form.exists()).toBe(true);
+		expect(form.props('collection')).toBe('articles');
+		expect(form.element.nextElementSibling?.tagName).toBe('V-DIVIDER');
+
+		form.vm.$emit('refresh');
+
+		expect(wrapper.emitted('refresh')).toHaveLength(1);
+	});
+
+	test('shows no import form or divider to a user who cannot import', () => {
+		const wrapper = mountExportSidebar();
+
+		expect(wrapper.findComponent(BasicImportSidebarDetail).exists()).toBe(false);
+		expect(wrapper.find('.fields').element.firstElementChild?.tagName).not.toBe('V-DIVIDER');
 	});
 });
