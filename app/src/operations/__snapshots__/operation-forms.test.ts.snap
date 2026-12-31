@@ -829,7 +829,7 @@ exports[`defines the fields, defaults, and controls for built-in operations 1`] 
     {
       "field": "url",
       "meta": {
-        "interface": "input",
+        "interface": "system-flow-secret",
         "options": {
           "placeholder": "$t:operations.request.url_placeholder",
         },
@@ -860,8 +860,9 @@ exports[`defines the fields, defaults, and controls for built-in operations 1`] 
             {
               "field": "value",
               "meta": {
-                "interface": "input",
+                "interface": "system-flow-secret",
                 "options": {
+                  "nameFrom": "header",
                   "placeholder": "$t:operations.request.value_placeholder",
                 },
                 "required": true,

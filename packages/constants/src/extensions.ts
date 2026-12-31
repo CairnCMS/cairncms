@@ -438,7 +438,7 @@ const EXTENSION_SUBJECT_REGEX =
 
 export const ExtensionSettingsSubjectSchema = z.string().regex(EXTENSION_SUBJECT_REGEX).max(255);
 
-function toConfigSegment(value: string): string {
+export function toConfigSegment(value: string): string {
 	const collapsed = value.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
 
 	let start = 0;

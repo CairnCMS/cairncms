@@ -845,6 +845,8 @@ operation_options: Operation Options
 operation_name: Name of operation...
 operation_key: Identifier for reference...
 operation_key_unique_error: Operation keys must be unique in a Flow
+operation_flow_secret_invalid: The flow secret in {field} needs a name made of uppercase letters, digits and underscores.
+operation_flow_secret_invalid_row: The flow secret in {field}, row {row}, needs a name made of uppercase letters, digits and underscores.
 operation_handle_resolve: 'Resolve: Click to Add or Drag to Reroute'
 operation_handle_reject: 'Reject: Click to Add or Drag to Reroute'
 insights: Insights
@@ -1616,6 +1618,14 @@ interfaces:
   system-extension-secret:
     name: Extension Secret
     value_stored: Value Securely Encrypted
+  system-flow-secret:
+    name: Flow Secret
+    flow_secret: Flow secret
+    source: Value or flow secret
+    name_placeholder: PAYMENTS_AUTH
+    invalid_name: Use only uppercase letters, digits and underscores
+    set_variable: Set {variable} in this instance's environment
+    suggest: Fill with Suggested Name
   select-icon:
     icon: Icon
     description: Select an icon from a dropdown
@@ -2169,8 +2179,8 @@ operations:
     data: Data
     headers: Headers
     header: Header
-    header_placeholder: Authorization...
-    value_placeholder: Bearer eyJhbGciOi...
+    header_placeholder: Content-Type...
+    value_placeholder: application/json
   sleep:
     name: Sleep
     description: Wait a given number of milliseconds

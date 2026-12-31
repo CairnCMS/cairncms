@@ -7,7 +7,15 @@ import type {
 	OperationHandler,
 	SchemaOverview,
 } from '@cairncms/types';
-import { Action, CORE_OPERATIONS, extensionOperationMetadata, type OperationMetadata } from '@cairncms/constants';
+import {
+	Action,
+	acceptsFlowSecrets,
+	CORE_OPERATIONS,
+	extensionOperationMetadata,
+	readStoredFlowSecrets,
+	type OperationMetadata,
+	type StoredFlowSecrets,
+} from '@cairncms/constants';
 import { applyOptionsData, isValidJSON, parseJSON, toArray } from '@cairncms/utils';
 import type { Knex } from 'knex';
 import { isPlainObject, omit, pick } from 'lodash-es';
@@ -33,14 +41,11 @@ import {
 	type StoredTargets,
 } from './utils/operation-targets.js';
 import {
-	acceptsFlowSecrets,
 	classifyStoredFlowSecretsColumn,
 	omitFlowSecrets,
-	readStoredFlowSecrets,
 	resolveFlowSecrets,
 	withFlowSecretValues,
 	type ResolvedFlowSecret,
-	type StoredFlowSecrets,
 } from './utils/flow-secrets.js';
 import { safeLogFragment } from './utils/safe-log-fragment.js';
 import { RevisionsService } from './services/revisions.js';

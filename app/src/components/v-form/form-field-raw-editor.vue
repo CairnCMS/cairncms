@@ -34,6 +34,7 @@
 <script setup lang="ts">
 import { getJSType } from '@/utils/get-js-type';
 import { getStringifiedValue } from '@/utils/get-stringified-value';
+import { keepFlowSecretReference } from '@/utils/keep-flow-secret-reference';
 import { isValidJSON, parseJSON } from '@cairncms/utils';
 import { computed, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -111,7 +112,11 @@ const setRawValue = () => {
 
 	switch (type.value) {
 		case 'string':
-			emit('setRawValue', internalValue.value);
+			emit(
+				'setRawValue',
+				internalValue.value ? keepFlowSecretReference(props.currentValue, internalValue.value) : internalValue.value
+			);
+
 			break;
 		case 'number':
 			emit('setRawValue', Number(internalValue.value));

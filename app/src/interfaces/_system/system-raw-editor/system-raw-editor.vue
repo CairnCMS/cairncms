@@ -7,6 +7,7 @@
 <script lang="ts" setup>
 import { useWindowSize } from '@/composables/use-window-size';
 import { getStringifiedValue } from '@/utils/get-stringified-value';
+import { keepFlowSecretReference } from '@/utils/keep-flow-secret-reference';
 import { parseJSON } from '@cairncms/utils';
 import CodeMirror from 'codemirror';
 import 'codemirror/addon/mode/simple';
@@ -37,6 +38,9 @@ const props = withDefaults(
 const emit = defineEmits(['input']);
 
 const { t } = useI18n();
+
+// Typing passes through invalid JSON, so the value as opened decides how edits save.
+const openedValue = props.value;
 
 const { width } = useWindowSize();
 
@@ -122,7 +126,7 @@ onMounted(async () => {
 			if (content === '') {
 				emitValue(null);
 			} else {
-				emitValue(isObjectLike.value ? parsedOrText(content) : content);
+				emitValue(isObjectLike.value ? parsedOrText(content) : keepFlowSecretReference(openedValue, content));
 			}
 		});
 	}

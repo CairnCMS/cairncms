@@ -1,3 +1,4 @@
+import { FLOW_SECRET_MARKER, getFlowSecretVariableName, isFlowSecretReference } from '@cairncms/constants';
 import { defineOperationApp } from '@cairncms/utils';
 import { fieldsFromMetadata } from '@/operations/fields-from-metadata';
 
@@ -9,7 +10,7 @@ export default defineOperationApp({
 	overview: ({ url, method }) => [
 		{
 			label: '$t:operations.request.url',
-			text: url,
+			text: isFlowSecretReference(url) ? getFlowSecretVariableName(url[FLOW_SECRET_MARKER]) : url,
 		},
 		{
 			label: '$t:operations.request.method',
@@ -28,7 +29,7 @@ export default defineOperationApp({
 			name: '$t:operations.request.url',
 			meta: {
 				width: 'half',
-				interface: 'input',
+				interface: 'system-flow-secret',
 				options: {
 					placeholder: '$t:operations.request.url_placeholder',
 				},
@@ -60,10 +61,11 @@ export default defineOperationApp({
 							type: 'string',
 							meta: {
 								width: 'half',
-								interface: 'input',
+								interface: 'system-flow-secret',
 								required: true,
 								options: {
 									placeholder: '$t:operations.request.value_placeholder',
+									nameFrom: 'header',
 								},
 							},
 						},
