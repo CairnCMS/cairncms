@@ -101,3 +101,25 @@ test('keeps HTML where markdown allows it', () => {
 	expect(container.querySelector('b')?.textContent).toBe('bold');
 	expect(container.querySelector('span')?.getAttribute('style')).toBe('color: red');
 });
+
+test('drops a style element that follows other content', () => {
+	const container = render(md('hi\n\n<style>body { display: none; }</style>'));
+
+	expect(container.querySelector('style')).toBeNull();
+	expect(container.textContent?.trim()).toBe('hi');
+});
+
+test('drops the attributes that open content above the page', () => {
+	const container = render(
+		md(
+			'<button popovertarget="p" popovertargetaction="show">Open</button><div id="p" popover>Covered</div>' +
+				'<button commandfor="d" command="show-modal">Open</button><dialog id="d">Covered</dialog>'
+		)
+	);
+
+	expect(
+		container.querySelector('[popover], [popovertarget], [popovertargetaction], [command], [commandfor]')
+	).toBeNull();
+
+	expect(container.querySelectorAll('button')).toHaveLength(2);
+});

@@ -7,7 +7,11 @@ type Options = {
 	html?: boolean;
 };
 
-const sanitizeConfig = { ADD_ATTR: ['target'] };
+const sanitizeConfig = {
+	ADD_ATTR: ['target'],
+	FORBID_TAGS: ['style'],
+	FORBID_ATTR: ['popover', 'popovertarget', 'popovertargetaction', 'command', 'commandfor'],
+};
 
 dompurify.addHook('afterSanitizeAttributes', (node) => {
 	if (node.tagName === 'A' && node.getAttribute('target') === '_blank') {
