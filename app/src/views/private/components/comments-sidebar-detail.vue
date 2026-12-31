@@ -28,20 +28,22 @@
 import api from '@/api';
 import { Activity, ActivityByDate } from '@/types/activity';
 import { localizedFormat } from '@/utils/localized-format';
+import { mentionIds } from '@/utils/render-comment';
 import { userName } from '@/utils/user-name';
 import type { User } from '@cairncms/types';
 import { isThisYear, isToday, isYesterday } from 'date-fns';
-import { flatten, groupBy, orderBy } from 'lodash';
+import { groupBy, orderBy } from 'lodash';
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import CommentInput from './comment-input.vue';
 import CommentItem from './comment-item.vue';
 
+type CommentActivity = Activity & {
+	user: Pick<User, 'id' | 'email' | 'first_name' | 'last_name' | 'avatar'>;
+};
+
 type ActivityByDateDisplay = ActivityByDate & {
-	activity: (Activity & {
-		display: string;
-		user: Pick<User, 'id' | 'email' | 'first_name' | 'last_name' | 'avatar'>;
-	})[];
+	activity: CommentActivity[];
 };
 
 const props = defineProps<{
@@ -54,7 +56,6 @@ const { t } = useI18n();
 const { activity, loading, refresh, count, userPreviews } = useActivity(props.collection, props.primaryKey);
 
 function useActivity(collection: string, primaryKey: string | number) {
-	const regex = /\s@[a-zA-Z0-9]{8}-[a-zA-Z0-9]{4}-[a-zA-Z0-9]{4}-[a-zA-Z0-9]{4}-[a-zA-Z0-9]{12}/gm;
 	const activity = ref<ActivityByDateDisplay[] | null>(null);
 	const count = ref(0);
 	const error = ref(null);
@@ -93,24 +94,11 @@ function useActivity(collection: string, primaryKey: string | number) {
 
 			count.value = response.data.data.length;
 
-			userPreviews.value = await loadUserPreviews(response.data.data, regex);
+			const comments = response.data.data as CommentActivity[];
 
-			const activityWithUsersInComments = (response.data.data as Activity[]).map((comment) => {
-				const display = (comment.comment as string).replace(
-					regex,
-					(match) => `<mark>${userPreviews.value[match.substring(2)]}</mark>`
-				);
+			userPreviews.value = await loadUserPreviews(comments);
 
-				return {
-					...comment,
-					display,
-				} as Activity & {
-					display: string;
-					user: Pick<User, 'id' | 'email' | 'first_name' | 'last_name' | 'avatar'>;
-				};
-			});
-
-			const activityByDate = groupBy(activityWithUsersInComments, (activity) => {
+			const activityByDate = groupBy(comments, (activity) => {
 				// activity's timestamp date is in iso-8601
 				const date = new Date(new Date(activity.timestamp).toDateString());
 				return date;
@@ -151,21 +139,13 @@ function useActivity(collection: string, primaryKey: string | number) {
 	}
 }
 
-async function loadUserPreviews(comments: Record<string, any>, regex: RegExp) {
-	const userPreviews: any[] = [];
-
-	comments.forEach((comment: Record<string, any>) => {
-		userPreviews.push(comment.comment.match(regex));
-	});
-
-	const uniqIds: string[] = [...new Set(flatten(userPreviews))].filter((id) => {
-		if (id) return id;
-	});
+async function loadUserPreviews(comments: Activity[]) {
+	const uniqIds = [...new Set(comments.flatMap((comment) => mentionIds(comment.comment ?? '')))];
 
 	if (uniqIds.length > 0) {
 		const response = await api.get('/users', {
 			params: {
-				filter: { id: { _in: uniqIds.map((id) => id.substring(2)) } },
+				filter: { id: { _in: uniqIds } },
 				fields: ['first_name', 'last_name', 'email', 'id'],
 			},
 		});

@@ -12,13 +12,14 @@
 			@cancel="cancelEditing"
 		/>
 
-		<div v-else v-md="{ value: activity.display, target: '_blank' }" class="content selectable" />
+		<div v-else ref="contentElement" class="content selectable" />
 	</div>
 </template>
 
 <script setup lang="ts">
 import api from '@/api';
 import { Activity } from '@/types/activity';
+import { renderComment } from '@/utils/render-comment';
 import { unexpectedError } from '@/utils/unexpected-error';
 import type { User } from '@cairncms/types';
 import { ref, watch } from 'vue';
@@ -27,7 +28,6 @@ import CommentItemHeader from './comment-item-header.vue';
 
 interface Props {
 	activity: Activity & {
-		display: string;
 		user: Pick<User, 'id' | 'email' | 'first_name' | 'last_name' | 'avatar'>;
 	};
 	refresh: () => void;
@@ -41,6 +41,16 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const { editing, cancelEditing } = useEdits();
+
+const contentElement = ref<HTMLElement | null>(null);
+
+watch(
+	[contentElement, () => props.activity.comment, () => props.userPreviews],
+	([element, comment, names]) => {
+		element?.replaceChildren(renderComment(comment ?? '', names));
+	},
+	{ immediate: true, flush: 'post' }
+);
 
 function useEdits() {
 	const edits = ref(props.activity.comment);
