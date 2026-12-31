@@ -868,6 +868,12 @@ decimals_placeholder: Number of decimal places...
 no_dashboards: No Dashboards
 no_dashboards_copy: You don’t have any Dashboards yet.
 create_dashboard: Create Dashboard
+search_dashboard: Search Dashboard...
+export_dashboard: Export Dashboard
+duplicate_dashboard: Duplicate Dashboard
+dashboard_copy_name: '{name} (copy)'
+duplicate_dashboard_failed: Couldn't duplicate the dashboard
+duplicate_dashboard_saved: The copy was saved, but a step after saving failed. Don't duplicate the dashboard again.
 dashboard_name: Dashboard Name
 no_data: No Data
 no_data_in_flow: No data was produced or accessed within this Flow
