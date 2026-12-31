@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, ref } from 'vue';
 import { createI18n } from 'vue-i18n';
 import type { Panel } from '@cairncms/types';
+import lineChartPanel from '@/panels/line-chart';
 import { useInsightsStore } from '@/stores/insights';
 
 const { panelTypes } = vi.hoisted(() => ({ panelTypes: [] as Record<string, any>[] }));
@@ -92,6 +93,25 @@ describe('dashboard panel options', () => {
 		panelTypes.push({ id: 'plain' });
 
 		expect(tileOptions(panel({ table: '{{ source }}' }, 'plain'), { source: 'orders' })).toEqual({ table: 'orders' });
+	});
+
+	it.each([
+		[
+			'grouped while the variable is set',
+			{ split: 'region' },
+			{ categoryField: 'region', measureField: 'period', aggregation: 'sum' },
+		],
+		[
+			'raw values once it is cleared',
+			{ split: null },
+			{ categoryField: 'period', measureField: 'amount', aggregation: 'none' },
+		],
+	])('binds a saved line chart that switches with a variable as %s', (_name, variables, expected) => {
+		panelTypes.push(lineChartPanel);
+
+		const saved = { collection: 'orders', group: '{{ split }}', function: 'sum', xAxis: 'period', yAxis: 'amount' };
+
+		expect(tileOptions(panel(saved, 'line-chart'), variables)).toEqual({ collection: 'orders', ...expected });
 	});
 
 	it('keeps the filled options for a tile whose normalizer throws', () => {

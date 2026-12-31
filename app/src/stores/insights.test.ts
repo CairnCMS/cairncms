@@ -2,6 +2,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
+import lineChartPanel from '@/panels/line-chart';
 import metricListPanel from '@/panels/metric-list';
 import metricPanel from '@/panels/metric';
 import { useCollectionsStore } from '@/stores/collections';
@@ -354,6 +355,76 @@ describe('insights store panel data', () => {
 
 		expect('p1' in store.data).toBe(false);
 		expect(store.errors['p1']).toBeUndefined();
+	});
+
+	it('switches a saved line chart between grouped and raw values with its variable', async () => {
+		useFieldsStore().fields = ['id', 'period', 'region', 'amount'].map((field) => ({
+			collection: 'orders',
+			field,
+			type: field === 'amount' ? 'integer' : 'string',
+		})) as any;
+
+		extensionPanels.push(lineChartPanel);
+
+		const saved = { collection: 'orders', group: '{{ split }}', function: 'sum', xAxis: 'period', yAxis: 'amount' };
+		const store = await storeWith(persisted('p1', 'line-chart', saved));
+
+		store.setVariable('split', 'region');
+		store.refresh('dash-1');
+
+		expect(calls[0]!.query).toContain('orders_aggregated');
+		expect(calls[0]!.query).toContain('groupBy: ["region"]');
+		expect(calls[0]!.query).toContain('sum { period }');
+
+		answer(calls[0]!, [{ group: { region: 'north' }, sum: { period: 1 } }]);
+		await settle();
+
+		store.setVariable('split', null);
+
+		expect(calls).toHaveLength(2);
+		expect(calls[1]!.query).not.toContain('orders_aggregated');
+		expect(calls[1]!.query).toContain('amount');
+		expect(calls[1]!.query).toContain('period');
+	});
+
+	it('leaves a line chart grouped by a field with no column out of the batch, so its neighbour loads', async () => {
+		useFieldsStore().fields = [
+			...['id', 'period', 'region', 'amount'].map((field) => ({
+				collection: 'orders',
+				field,
+				type: field === 'amount' ? 'integer' : 'string',
+			})),
+			{ collection: 'orders', field: 'divider', type: 'alias', schema: null },
+		] as any;
+
+		extensionPanels.push(lineChartPanel);
+
+		const chart = (grouping: string) => ({
+			collection: 'orders',
+			categoryField: 'period',
+			measureField: 'amount',
+			aggregation: 'sum',
+			grouping,
+		});
+
+		const store = await storeWith(
+			persisted('p1', 'line-chart', chart('divider')),
+			persisted('p2', 'line-chart', chart('region'))
+		);
+
+		store.refresh('dash-1');
+
+		expect(calls).toHaveLength(1);
+		expect(aliasesOf(calls[0]!)).toHaveLength(1);
+		expect(calls[0]!.query).toContain('region');
+		expect(calls[0]!.query).not.toContain('divider');
+
+		const rows = [{ group: { period: 1, region: 'north' }, sum: { amount: 3 } }];
+		answer(calls[0]!, rows);
+		await settle();
+
+		expect(store.data['p2']).toEqual(rows);
+		expect(store.errors['p2']).toBeUndefined();
 	});
 
 	describe('panel types that convert their saved options', () => {

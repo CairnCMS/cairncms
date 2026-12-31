@@ -2,9 +2,14 @@ import { createTestingPinia } from '@pinia/testing';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, ref } from 'vue';
+import { defineComponent, ref, type Component } from 'vue';
 import { createI18n } from 'vue-i18n';
 import type { ItemPermissions, Panel, Permission, PermissionsAction, User } from '@cairncms/types';
+import { applyOptionsData } from '@cairncms/utils';
+import VForm from '@/components/v-form/v-form.vue';
+import lineChart from '@/panels/line-chart';
+import { normalizeLineChartOptions } from '@/panels/line-chart/normalize-options';
+import { useFieldsStore } from '@/stores/fields';
 import { useInsightsStore, type CreatePanel } from '@/stores/insights';
 import { usePermissionsStore } from '@/stores/permissions';
 import { useUserStore } from '@/stores/user';
@@ -77,17 +82,20 @@ const { convertingTypes } = vi.hoisted(() => ({
 
 vi.mock('@/composables/use-extension', async () => {
 	const { computed, unref } = await import('vue');
+	const { default: lineChart } = await import('@/panels/line-chart');
 
 	const dimensions: Record<string, { minWidth: number; minHeight: number }> = {
 		metric: { minWidth: 8, minHeight: 6 },
 	};
+
+	const types: Record<string, Record<string, any>> = { ...convertingTypes, 'line-chart': lineChart };
 
 	return {
 		useExtension: (_type: unknown, id: unknown) =>
 			computed(() => {
 				const key = unref(id) as string | null;
 				if (!key) return null;
-				return { ...(dimensions[key] ?? { minWidth: 4, minHeight: 4 }), options: null, ...convertingTypes[key] };
+				return { ...(dimensions[key] ?? { minWidth: 4, minHeight: 4 }), options: null, ...types[key] };
 			}),
 	};
 });
@@ -123,12 +131,20 @@ const Field = defineComponent({
 		disabled: { type: Boolean, default: false },
 		placeholder: { type: String, default: '' },
 		modelValue: { type: null, default: undefined },
+		options: { type: null, default: undefined },
 	},
 	emits: ['update:modelValue', 'input'],
 	template: '<div class="field-stub" :data-placeholder="placeholder" :data-disabled="disabled" />',
 });
 
 const VDrawer = { template: '<div><slot name="actions" /><slot /></div>' };
+
+const FormFieldStub = defineComponent({
+	name: 'FormFieldStub',
+	props: { field: { type: Object, required: true }, modelValue: { type: null, default: undefined } },
+	emits: ['update:modelValue'],
+	template: '<div class="form-field-stub" :data-field="field.field" />',
+});
 
 const stubs = {
 	'v-drawer': VDrawer,
@@ -250,10 +266,14 @@ function mountEditor(
 		staged?: CreatePanel[];
 		dashboardKey?: string;
 		realStaging?: boolean;
+		realOptionsForm?: boolean;
+		fields?: Record<string, any>[];
 	} = {}
 ) {
 	const pinia = createTestingPinia({ createSpy: vi.fn, stubActions: false });
 	setActivePinia(pinia);
+
+	if (options.fields) useFieldsStore().fields = options.fields as any;
 
 	const insights = useInsightsStore();
 	if (options.panels !== undefined) setSavedPanels(insights, options.panels);
@@ -267,9 +287,18 @@ function mountEditor(
 	usePermissionsStore().permissions = options.permissions ?? [];
 	useUserStore().currentUser = makeUser(options.admin ?? false);
 
+	const formStubs: Record<string, Component | boolean> = options.realOptionsForm
+		? { 'extension-options': false, 'form-field': FormFieldStub, 'v-info': true, 'validation-errors': true }
+		: {};
+
 	const wrapper = mount(PanelConfiguration, {
 		props: { dashboardKey: options.dashboardKey ?? DASH_A, panelKey },
-		global: { plugins: [i18n, pinia], stubs, directives: { tooltip: {} } },
+		global: {
+			plugins: [i18n, pinia],
+			stubs: { ...stubs, ...formStubs },
+			components: options.realOptionsForm ? { 'v-form': VForm } : {},
+			directives: { tooltip: {} },
+		},
 	});
 
 	return { wrapper, insights };
@@ -1062,5 +1091,223 @@ describe('panel configuration for types that convert their saved options', () =>
 		await flushPromises();
 
 		expect(optionsField(wrapper).props('modelValue')).toEqual({ table: 'orders' });
+	});
+});
+
+describe('panel configuration for saved line charts', () => {
+	const chartFields = ['id', 'period', 'region', 'amount'].map((field) => ({
+		collection: 'orders',
+		field,
+		name: field,
+		type: field === 'amount' ? 'integer' : 'string',
+	}));
+
+	async function saveColourOnly(options: Record<string, any>) {
+		const { wrapper, insights } = mountEditor(PANEL_A, {
+			admin: true,
+			panels: [panelFixture({ type: 'line-chart', options })],
+			realStaging: true,
+			fields: chartFields,
+		});
+
+		await flushPromises();
+
+		const opened = optionsField(wrapper).props('modelValue') as Record<string, any>;
+		const fields = (optionsField(wrapper).props('options') as { field: string }[]).map(({ field }) => field);
+
+		optionsField(wrapper).vm.$emit('update:modelValue', { ...opened, color: '#ff0000' });
+		await flushPromises();
+
+		doneButton(wrapper).vm.$emit('click');
+		await flushPromises();
+
+		const saved = insights.edits.update.find(({ id }) => id === PANEL_A)!.options as Record<string, any>;
+		return { opened, fields, saved };
+	}
+
+	function queryFor(options: Record<string, any>, variables: Record<string, any> = {}) {
+		return lineChart.query!(normalizeLineChartOptions(applyOptionsData(options, variables)));
+	}
+
+	it('keeps a chart that switches with a variable in its saved shape and settings through a colour-only save', async () => {
+		const stored = { collection: 'orders', group: '{{ split }}', function: 'sum', xAxis: 'period', yAxis: 'amount' };
+		const { opened, fields, saved } = await saveColourOnly(stored);
+
+		expect(opened).toEqual(stored);
+		expect(fields).toContain('group');
+		expect(fields).not.toContain('aggregation');
+		expect(saved).toEqual({ ...stored, color: '#ff0000' });
+
+		expect(queryFor(stored, { split: 'region' })).toMatchObject({
+			query: { aggregate: { sum: ['period'] }, group: ['region'] },
+		});
+
+		expect(queryFor(saved, { split: 'region' })).toEqual(queryFor(stored, { split: 'region' }));
+		expect(queryFor(stored, { split: null })).toMatchObject({ query: { fields: ['amount', 'period'] } });
+		expect(queryFor(saved, { split: null })).toEqual(queryFor(stored, { split: null }));
+	});
+
+	const savedCharts: [string, Record<string, any>, Record<string, unknown>][] = [
+		[
+			'a grouped chart',
+			{ collection: 'orders', group: 'region', function: 'sum', xAxis: 'amount' },
+			{ aggregate: { sum: ['amount'] }, group: ['region'] },
+		],
+		[
+			'a raw values chart',
+			{ collection: 'orders', xAxis: 'period', yAxis: 'amount' },
+			{ fields: ['amount', 'period'] },
+		],
+		[
+			'a raw values chart switched from a Time Series',
+			{ collection: 'orders', valueField: 'total', dateField: 'created', xAxis: 'period', yAxis: 'amount' },
+			{ fields: ['amount', 'period'] },
+		],
+		[
+			'a row count',
+			{ collection: 'orders', group: 'region', function: 'count' },
+			{ aggregate: { count: ['*'] }, group: ['region'] },
+		],
+		[
+			'a field count',
+			{ collection: 'orders', group: 'region', function: 'count', xAxis: 'amount' },
+			{ aggregate: { count: ['amount'] }, group: ['region'] },
+		],
+	];
+
+	it.each(savedCharts)(
+		'converts %s on a colour-only save, which still sends the same query',
+		async (_name, stored, query) => {
+			const { saved } = await saveColourOnly(stored);
+
+			expect(saved).not.toHaveProperty('group');
+			expect(saved).not.toHaveProperty('function');
+			expect(saved['aggregation']).toBeDefined();
+			expect(queryFor(stored)).toMatchObject({ query });
+			expect(queryFor(saved)).toEqual(queryFor(stored));
+		}
+	);
+
+	describe('through the real settings form', () => {
+		const EARLIER_NAMES = ['group', 'function', 'xAxis', 'yAxis'];
+
+		const earlierNamesIn = (options: Record<string, any>) =>
+			Object.keys(options).filter((key) => EARLIER_NAMES.includes(key));
+
+		function formField(wrapper: ReturnType<typeof mountEditor>['wrapper'], name: string) {
+			return wrapper.findAllComponents(FormFieldStub).find((field) => field.props('field')['field'] === name)!;
+		}
+
+		async function fill(wrapper: ReturnType<typeof mountEditor>['wrapper'], values: [string, unknown][]) {
+			for (const [name, value] of values) {
+				formField(wrapper, name).vm.$emit('update:modelValue', value);
+				await flushPromises();
+			}
+		}
+
+		async function saveColourThroughForm(stored: Record<string, any>) {
+			apiGet.mockImplementation(() => Promise.resolve({ data: { data: [] } }));
+
+			const { wrapper, insights } = mountEditor(PANEL_A, {
+				admin: true,
+				panels: [panelFixture({ type: 'line-chart', options: stored })],
+				realStaging: true,
+				realOptionsForm: true,
+				fields: chartFields,
+			});
+
+			await flushPromises();
+			await fill(wrapper, [['color', '#ff0000']]);
+
+			doneButton(wrapper).vm.$emit('click');
+			await flushPromises();
+			await insights.saveChanges();
+
+			const body = apiPatch.mock.calls.find(([path]) => path === '/panels')?.[1] as Record<string, any>[];
+			return body[0]!['options'] as Record<string, any>;
+		}
+
+		it.each(savedCharts)(
+			'saves a colour edit to %s under names the earlier chart does not read',
+			async (_name, stored, query) => {
+				const persisted = await saveColourThroughForm(stored);
+
+				expect(persisted['color']).toBe('#ff0000');
+				expect(earlierNamesIn(persisted)).toEqual([]);
+				expect(queryFor(stored)).toMatchObject({ query });
+				expect(queryFor(persisted)).toEqual(queryFor(stored));
+			}
+		);
+
+		it('keeps both sets of axes on a raw values chart left at the default after an earlier version edited it', async () => {
+			const stored = {
+				collection: 'orders',
+				categoryField: 'period',
+				measureField: 'amount',
+				xAxis: 'amount',
+				yAxis: 'period',
+			};
+
+			const persisted = await saveColourThroughForm(stored);
+
+			expect(persisted).toEqual({ ...stored, color: '#ff0000' });
+			expect(queryFor(persisted)).toMatchObject({ query: { fields: ['amount', 'period'] } });
+		});
+
+		it.each([
+			[
+				'the X-Axis first, leaving raw values',
+				[
+					['collection', 'orders'],
+					['categoryField', 'period'],
+					['measureField', 'amount'],
+				],
+				{ fields: ['amount', 'period'] },
+			],
+			[
+				'the aggregation first',
+				[
+					['collection', 'orders'],
+					['aggregation', 'sum'],
+					['categoryField', 'period'],
+					['measureField', 'amount'],
+					['grouping', 'region'],
+				],
+				{ aggregate: { sum: ['amount'] }, group: ['period', 'region'] },
+			],
+		] as [string, [string, unknown][], Record<string, unknown>][])(
+			'creates a chart filled in with %s, which keeps its settings when reopened',
+			async (_name, values, query) => {
+				apiGet.mockImplementation(() => Promise.resolve({ data: { data: [] } }));
+
+				const { wrapper, insights } = mountEditor('+', {
+					admin: true,
+					dashboardKey: DASH_A,
+					realStaging: true,
+					realOptionsForm: true,
+					fields: chartFields,
+				});
+
+				await flushPromises();
+
+				typeSelect(wrapper).vm.$emit('update:modelValue', 'line-chart');
+				await flushPromises();
+				await fill(wrapper, values);
+
+				doneButton(wrapper).vm.$emit('click');
+				await flushPromises();
+
+				const staged = insights.edits.create[0]!;
+				const options = staged.options as Record<string, any>;
+
+				expect(earlierNamesIn(options)).toEqual([]);
+				expect(queryFor(options)).toMatchObject({ query });
+
+				await wrapper.setProps({ panelKey: staged.id });
+				await flushPromises();
+
+				expect(wrapper.findComponent(VForm).props('modelValue')).toEqual(options);
+			}
+		);
 	});
 });
