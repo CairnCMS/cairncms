@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { Panel } from '@cairncms/types';
 import lineChartPanel from '@/panels/line-chart';
 import { useInsightsStore } from '@/stores/insights';
+import CommentsSidebarDetail from '@/views/private/components/comments-sidebar-detail.vue';
 
 const { panelTypes } = vi.hoisted(() => ({ panelTypes: [] as Record<string, any>[] }));
 
@@ -123,5 +124,40 @@ describe('dashboard panel options', () => {
 		});
 
 		expect(tileOptions(panel({ table: '{{ source }}' }), { source: 'orders' })).toEqual({ table: 'orders' });
+	});
+});
+
+describe('dashboard comments', () => {
+	const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+	it('shows the comments for the open dashboard, with a fresh sidebar for each dashboard it opens', async () => {
+		setActivePinia(createTestingPinia({ createSpy: vi.fn }));
+
+		const store = useInsightsStore();
+		vi.mocked(store.getDashboard).mockImplementation((id: string) => ({ id, name: 'Sales', icon: 'dashboard' } as any));
+		vi.mocked(store.getPanelsForDashboard).mockReturnValue([]);
+
+		const wrapper = mount(Dashboard, {
+			props: { primaryKey: DASHBOARD },
+			shallow: true,
+			global: {
+				plugins: [createI18n({ legacy: false })],
+				stubs: { 'private-view': { template: '<div><slot name="sidebar" /><slot /></div>' }, 'v-workspace': Workspace },
+				directives: { tooltip: {}, md: {} },
+			},
+		});
+
+		const first = wrapper.findComponent(CommentsSidebarDetail);
+
+		expect(first.props()).toMatchObject({ collection: 'directus_dashboards', primaryKey: DASHBOARD });
+
+		const firstInstance = first.vm;
+
+		await wrapper.setProps({ primaryKey: OTHER });
+
+		const second = wrapper.findComponent(CommentsSidebarDetail);
+
+		expect(second.props()).toMatchObject({ collection: 'directus_dashboards', primaryKey: OTHER });
+		expect(second.vm).not.toBe(firstInstance);
 	});
 });
