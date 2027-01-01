@@ -6,7 +6,7 @@ sidebar:
   order: 6
 ---
 
-A panel is a unit of analytics or interaction inside an Insights dashboard. CairnCMS ships six built-in panel types (Label, List, Metric, Time Series, Global Variable, Global Relational Variable); a panel extension adds a new one.
+A panel is a unit of analytics or interaction inside an Insights dashboard. CairnCMS ships eleven [built-in panel types](/docs/guides/insights/#panel-types), and a panel extension adds a new one.
 
 A panel extension is a single npm package created by the [extensions toolchain](/docs/develop/extensions/creating-extensions/). It registers a panel type with a Vue component, a configuration schema, and an optional query function that the platform calls to fetch the panel's data.
 
@@ -48,7 +48,8 @@ The fields available on a panel configuration object:
 - **`id`** — unique key. Scope proprietary panels with an author or organization prefix.
 - **`name`** — display name shown in the panel-type picker.
 - **`icon`** — icon name from the Material icon set or one of CairnCMS's custom icons.
-- **`description`** — short description (under 80 characters) shown alongside the panel in the picker.
+- **`description`** — short description of the panel, under 80 characters.
+- **`preview`** — the image on the panel's tile in the panel type picker. Set it to an image URL or an SVG string starting with `<svg`. Omit it to show the panel's icon.
 - **`component`** — the Vue component that renders the panel.
 - **`options`** — configuration fields exposed when an editor configures the panel. Same shape as other extension options: an array of field definitions, a `{ standard, advanced }` object, a function that returns either, a Vue component for fully custom rendering, or `null` for no options.
 - **`query`** — optional function that returns a query (or array of queries) the platform should run before rendering the component. The result is passed to the component as a `data` prop.

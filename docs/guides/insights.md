@@ -25,7 +25,7 @@ To add a panel:
 1. Open the dashboard.
 2. Click the edit button in the page header.
 3. Click the create-panel button.
-4. Choose a panel type from the drawer.
+4. Choose a panel type from the grid in the drawer. Each tile shows a preview of the panel.
 5. Configure the panel options.
 6. Confirm to add the panel to the grid.
 7. Save the dashboard.
@@ -37,8 +37,33 @@ Insights uses two system collections: `directus_dashboards` (the dashboard recor
 - The Insights module appears in the module bar for any user with read access on `directus_dashboards`.
 - Dashboards and their panels only load when the user has read access on both `directus_dashboards` and `directus_panels`.
 - Creating, editing, or deleting panels requires the matching action permissions on `directus_panels`. Creating dashboards requires create permission on `directus_dashboards`.
+- Duplicating a dashboard requires create permission on `directus_dashboards`, and on `directus_panels` when the dashboard has panels.
+- Exporting dashboards requires read access on both collections. Importing dashboards is limited to administrators.
 
 For a role to use Insights at all, it needs read on both collections. For full editing, grant create, update, and delete on both.
+
+## Manage dashboards
+
+The Insights overview lists every dashboard you can read.
+
+- **Find** — type in the search box in the page header to filter the list by name.
+- **Sort** — click the **Name** column header to sort by name. Click it again to reverse the order.
+- **Select** — use the checkboxes to select dashboards. The page header then shows export and delete buttons for the selection.
+- **Duplicate** — open the dashboard's row menu and choose **Duplicate Dashboard** to copy it and the panels you can read.
+- **Delete** — choose **Delete Dashboard** from the row menu, or select dashboards and use the delete button in the page header. Deleting a dashboard also deletes its panels.
+
+### Copy dashboards to another project
+
+Make sure the target project has the collections and fields your panels use. You need administrator access in that project.
+
+1. In the Insights overview, open a dashboard's row menu and choose **Export Dashboard**. To export several, select them and click the export button in the page header. The browser downloads a JSON file with the dashboards and the panels you can read.
+2. In the target project's Insights overview, open **Import** in the sidebar, choose the downloaded JSON file and click **Start Import**.
+
+Open the new dashboards and check that the panels show the data you expect.
+
+### Comment on a dashboard
+
+Open **Comments** in the dashboard sidebar. Write your comment and click **Submit**. To mention someone, type `@` and select their name.
 
 ## Panel types
 
