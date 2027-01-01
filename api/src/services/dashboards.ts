@@ -4,10 +4,7 @@ import type { Knex } from 'knex';
 import { isEqual, pick } from 'lodash-es';
 import type { LifecycleContext } from '../database/bound-transaction.js';
 import emitter from '../emitter.js';
-import {
-	DashboardDuplicatePostCommitFailedException,
-	type DashboardDuplicatePostCommitPhase,
-} from '../exceptions/index.js';
+import { DashboardDuplicatePostCommitFailedException } from '../exceptions/index.js';
 import type { AbstractServiceOptions, ActionEventParams, Item, MutationOptions, PrimaryKey } from '../types/index.js';
 import { shouldClearCache } from '../utils/should-clear-cache.js';
 import { ItemsService } from './items.js';
@@ -34,12 +31,6 @@ const PANEL_FIELDS = [
 ];
 
 const PANEL_REQUIRED = ['type', 'position_x', 'position_y', 'width', 'height', 'options'];
-
-function postCommitPhase(cacheFailed: boolean, actionFailed: boolean): DashboardDuplicatePostCommitPhase {
-	if (cacheFailed && actionFailed) return 'cache_and_actions';
-	if (cacheFailed) return 'cache';
-	return 'actions';
-}
 
 export class DashboardsService extends ItemsService {
 	constructor(options: AbstractServiceOptions) {
@@ -169,7 +160,6 @@ export class DashboardsService extends ItemsService {
 		context.responseCacheDirty = purgeable.some((collection) => shouldClearCache(this.cache, undefined, collection));
 
 		let cacheFailed = false;
-		let actionFailed = false;
 
 		if (context.responseCacheDirty) {
 			try {
@@ -179,16 +169,12 @@ export class DashboardsService extends ItemsService {
 			}
 		}
 
-		try {
-			for (const event of context.events) {
-				await emitter.emitActionAndWait(event.event, event.meta, event.context);
-			}
-		} catch {
-			actionFailed = true;
+		for (const event of context.events) {
+			emitter.emitAction(event.event, event.meta, event.context);
 		}
 
-		if (cacheFailed || actionFailed) {
-			throw new DashboardDuplicatePostCommitFailedException(postCommitPhase(cacheFailed, actionFailed));
+		if (cacheFailed) {
+			throw new DashboardDuplicatePostCommitFailedException('cache');
 		}
 
 		return newKey;

@@ -2,7 +2,7 @@ import { ForbiddenException, InvalidPayloadException } from '@cairncms/exception
 import type { Accountability, Permission, SchemaOverview } from '@cairncms/types';
 import Keyv from 'keyv';
 import knex, { type Knex } from 'knex';
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type MockInstance } from 'vitest';
 import { getSqliteClient } from '../database/sqlite-driver.js';
 import emitter from '../emitter.js';
 import { DashboardDuplicatePostCommitFailedException } from '../exceptions/index.js';
@@ -207,8 +207,12 @@ describe('DashboardsService.duplicate on a real SQLite database', () => {
 
 		dispatched = [];
 
-		vi.spyOn(emitter, 'emitActionAndWait').mockImplementation(async (event) => {
-			dispatched.push(...(Array.isArray(event) ? event : [event]));
+		const emitAction = emitter.emitAction.bind(emitter);
+
+		vi.spyOn(emitter, 'emitAction').mockImplementation((event, meta, context) => {
+			const names = Array.isArray(event) ? event : [event];
+			dispatched.push(...names.filter((name) => !name.endsWith('.read')));
+			emitAction(event, meta, context);
 		});
 
 		db = knex.default({
@@ -384,7 +388,6 @@ describe('DashboardsService.duplicate on a real SQLite database', () => {
 		return ran;
 	}
 
-	// The emitActionAndWait spy misses actions sent directly through emitAction.
 	function recordCreateActions(): string[] {
 		const received: string[] = [];
 
@@ -727,8 +730,9 @@ describe('DashboardsService.duplicate on a real SQLite database', () => {
 				order.push('purge');
 			});
 
-			vi.mocked(emitter.emitActionAndWait).mockImplementation(async (event) => {
-				order.push(...(Array.isArray(event) ? event : [event]));
+			vi.mocked(emitter.emitAction).mockImplementation((event) => {
+				const names = Array.isArray(event) ? event : [event];
+				order.push(...names.filter((name) => !name.endsWith('.read')));
 			});
 
 			await service(role()).duplicate(SOURCE);
@@ -787,13 +791,8 @@ describe('DashboardsService.duplicate on a real SQLite database', () => {
 			expect(actions).toEqual([]);
 		});
 
-		it.each([
-			['a failed purge', 'cache', true, false],
-			['a failed dispatch', 'actions', false, true],
-			['both', 'cache_and_actions', true, true],
-		])('reports %s after commit as a saved copy, without its key', async (_name, phase, purge, dispatch) => {
-			if (purge) state.clear.mockRejectedValue(new Error('cache down'));
-			if (dispatch) vi.mocked(emitter.emitActionAndWait).mockRejectedValue(new Error('dispatch down'));
+		it('reports a failed purge after commit as a saved copy, without its key', async () => {
+			state.clear.mockRejectedValue(new Error('cache down'));
 
 			const before = await counts();
 
@@ -802,8 +801,43 @@ describe('DashboardsService.duplicate on a real SQLite database', () => {
 				.catch((err) => err);
 
 			expect(error).toBeInstanceOf(DashboardDuplicatePostCommitFailedException);
-			expect(error.extensions).toEqual({ committed: true, phase });
+			expect(error.extensions).toEqual({ committed: true, phase: 'cache' });
 			expect((await counts()).dashboards).toBe(before.dashboards + 1);
+		});
+
+		it('answers without waiting for a slow listener, and delivers every queued action once', async () => {
+			let release!: () => void;
+			const held = new Promise<void>((resolve) => (release = resolve));
+			onTestFinished(() => release());
+
+			const keys: Record<string, unknown[]> = {
+				'dashboards.create': [],
+				'panels.create': [],
+				'activity.create': [],
+				'revisions.create': [],
+			};
+
+			let finished = false;
+
+			emitter.onAction('dashboards.create', async ({ key }) => {
+				keys['dashboards.create']!.push(key);
+				await held;
+				finished = true;
+			});
+
+			for (const event of ['panels.create', 'activity.create', 'revisions.create']) {
+				emitter.onAction(event, async ({ key }) => void keys[event]!.push(key));
+			}
+
+			const copy = await service(role()).duplicate(SOURCE);
+			const panelIds = (await panelsOf(copy as string)).map((panel) => panel.id);
+
+			expect(finished).toBe(false);
+			expect(keys['dashboards.create']).toEqual([copy]);
+			expect(panelIds).toHaveLength(2);
+			expect([...keys['panels.create']!].sort()).toEqual([...panelIds].sort());
+			expect(keys['activity.create']).toHaveLength(3);
+			expect(keys['revisions.create']).toHaveLength(3);
 		});
 
 		it('still dispatches after a failed purge', async () => {
