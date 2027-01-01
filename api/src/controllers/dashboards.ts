@@ -56,7 +56,7 @@ router.post(
 );
 
 const duplicateSchema = Joi.object({
-	name: Joi.string(),
+	name: Joi.string().pattern(/\S/).messages({ 'string.pattern.base': '"name" must contain more than whitespace' }),
 });
 
 router.post(

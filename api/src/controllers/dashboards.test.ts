@@ -85,8 +85,16 @@ describe('POST /dashboards/:pk/duplicate', () => {
 		expect(service.duplicate).toHaveBeenCalledWith(SOURCE, {});
 	});
 
+	it('passes a name with surrounding spaces through unchanged', async () => {
+		const res = await request(makeApp()).post(`/dashboards/${SOURCE}/duplicate`).send({ name: '  Sales  ' });
+
+		expect(res.status).toBe(200);
+		expect(service.duplicate).toHaveBeenCalledWith(SOURCE, { name: '  Sales  ' });
+	});
+
 	it.each([
 		['a name that is not a string', { name: 5 }],
+		['a name of only whitespace', { name: '   ' }],
 		['an unknown field', { panels: [] }],
 	])('refuses %s before copying', async (_name, body) => {
 		const res = await request(makeApp()).post(`/dashboards/${SOURCE}/duplicate`).send(body);
