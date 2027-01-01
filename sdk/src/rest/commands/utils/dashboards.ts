@@ -11,7 +11,7 @@ import { throwIfEmpty } from '../../utils/index.js';
  * @param data Pass `{ name: 'Weekly summary' }` to name the copy.
  *
  * @returns The fields you can read on the copy, or `null` if you can't read the copy.
- * @throws If `key` is empty.
+ * @throws If `key` is empty, or if the server answers with anything other than the copy or an empty 204.
  */
 export const duplicateDashboard =
 	<Schema>(
@@ -25,6 +25,24 @@ export const duplicateDashboard =
 			path: `/dashboards/${key}/duplicate`,
 			body: JSON.stringify(data),
 			method: 'POST',
-			onResponse: (result) => (isFetchResponse(result) ? null : result),
+			envelope: true,
+			onResponse: (result: unknown) => {
+				if (isFetchResponse(result)) return result.status === 204 ? null : unexpectedAnswer(result);
+
+				const copy = isPlainObject(result) ? result['data'] : undefined;
+
+				return isPlainObject(copy) ? copy : unexpectedAnswer();
+			},
 		};
 	};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function unexpectedAnswer(response?: Response): Promise<never> {
+	const errors = [{ message: 'The server did not answer with the dashboard copy.' }];
+
+	// eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- SDK callers read errors and response from a rejected request.
+	return Promise.reject(response ? { errors, response } : { errors });
+}
