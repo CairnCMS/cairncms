@@ -85,6 +85,7 @@
 <script setup lang="ts">
 import { i18n } from '@/lang';
 import { renderStringTemplate } from '@/utils/render-string-template';
+import { hasFlowSecretMarker, isFlowSecretReference } from '@cairncms/constants';
 import formatTitle from '@cairncms/format-title';
 import { DeepPartial, Field, FieldMeta } from '@cairncms/types';
 import { isEqual, sortBy } from 'lodash';
@@ -138,13 +139,16 @@ const showAddNew = computed(() => {
 
 const activeItem = computed(() => (active.value !== null ? edits.value : null));
 
+function isMissing(field: DeepPartial<Field>, value: unknown): boolean {
+	if (value === null || value === undefined) return true;
+
+	// A flow secret field holds a reference before its name is valid, which still counts as empty.
+	return field.meta?.interface === 'system-flow-secret' && hasFlowSecretMarker(value) && !isFlowSecretReference(value);
+}
+
 const isSaveDisabled = computed(() => {
 	for (const field of props.fields) {
-		if (
-			field.meta?.required &&
-			field.field &&
-			(edits.value[field.field] === null || edits.value[field.field] === undefined)
-		) {
+		if (field.meta?.required && field.field && isMissing(field, edits.value[field.field])) {
 			return true;
 		}
 	}

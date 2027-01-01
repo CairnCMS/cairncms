@@ -143,6 +143,7 @@ describe('the step drawer with a flow secret field', () => {
 
 	it.each([
 		['a stored URL reference', { url: { $flowSecret: 'not valid' } }],
+		['a URL reference with no name yet', { url: { $flowSecret: '' } }],
 		[
 			'a header value whose row is closed',
 			{ url: 'https://api.example.com', headers: [{ header: 'X-API-Key', value: { $flowSecret: 'not valid' } }] },
@@ -154,15 +155,7 @@ describe('the step drawer with a flow secret field', () => {
 		expect(isDoneDisabled(wrapper)).toBe(true);
 	});
 
-	it('names the URL when its flow secret needs fixing', () => {
-		const wrapper = mountDrawer({ url: { $flowSecret: '' } });
-
-		expect(wrapper.find('.flow-secret-notice').text()).toBe(
-			'The flow secret in URL needs a name made of uppercase letters, digits and underscores.'
-		);
-	});
-
-	it('names the header row whose flow secret needs fixing, and clears once it is fixed', async () => {
+	it('keeps Done disabled for an empty name in a closed header row, and enables it once the row is fixed', async () => {
 		const wrapper = mountDrawer({
 			url: 'https://api.example.com',
 			headers: [
@@ -173,20 +166,15 @@ describe('the step drawer with a flow secret field', () => {
 
 		expect(isDoneDisabled(wrapper)).toBe(true);
 
-		expect(wrapper.find('.flow-secret-notice').text()).toBe(
-			'The flow secret in Headers, row 2, needs a name made of uppercase letters, digits and underscores.'
-		);
-
 		await wrapper.find('.fix-second-header').trigger('click');
 
-		expect(wrapper.find('.flow-secret-notice').exists()).toBe(false);
 		expect(isDoneDisabled(wrapper)).toBe(false);
 	});
 
-	it('shows no flow secret notice when every reference is well formed', () => {
+	it('enables Done when every flow secret has a valid name', () => {
 		const wrapper = mountDrawer({ url: { $flowSecret: 'PAYMENTS_URL' } });
 
-		expect(wrapper.find('.flow-secret-notice').exists()).toBe(false);
+		expect(isDoneDisabled(wrapper)).toBe(false);
 	});
 
 	it('enables Done again when the author goes back to a value', async () => {

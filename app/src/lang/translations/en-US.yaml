@@ -845,8 +845,6 @@ operation_options: Operation Options
 operation_name: Name of operation...
 operation_key: Identifier for reference...
 operation_key_unique_error: Operation keys must be unique in a Flow
-operation_flow_secret_invalid: The flow secret in {field} needs a name made of uppercase letters, digits and underscores.
-operation_flow_secret_invalid_row: The flow secret in {field}, row {row}, needs a name made of uppercase letters, digits and underscores.
 operation_handle_resolve: 'Resolve: Click to Add or Drag to Reroute'
 operation_handle_reject: 'Reject: Click to Add or Drag to Reroute'
 insights: Insights

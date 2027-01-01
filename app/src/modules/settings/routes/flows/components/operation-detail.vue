@@ -48,10 +48,6 @@
 				<button @click="operationType = null">{{ t('reset_interface') }}</button>
 			</v-notice>
 
-			<v-notice v-if="malformedFlowSecretMessage" class="flow-secret-notice" type="danger">
-				{{ malformedFlowSecretMessage }}
-			</v-notice>
-
 			<extension-options
 				v-if="operationType && selectedOperation && operationOptions"
 				v-model="options"
@@ -119,14 +115,13 @@ const isOperationKeyUnique = computed(
 );
 
 // Checks the options themselves, so a closed header row or the raw editor can't save a malformed reference.
-const malformedFlowSecretPath = computed(() => {
+const hasMalformedFlowSecret = computed(() => {
 	const metadata = CORE_OPERATIONS.find(({ id }) => id === operationType.value);
-	const stored = readStoredFlowSecrets(metadata, options.value);
-	return 'malformedAt' in stored ? stored.malformedAt : null;
+	return 'malformedAt' in readStoredFlowSecrets(metadata, options.value);
 });
 
 const saveDisabled = computed(() => {
-	return !operationType.value || !isOperationKeyUnique.value || malformedFlowSecretPath.value !== null;
+	return !operationType.value || !isOperationKeyUnique.value || hasMalformedFlowSecret.value;
 });
 
 watch(
@@ -197,23 +192,6 @@ const operationOptions = computed(() => {
 	}
 
 	return undefined;
-});
-
-const malformedFlowSecretMessage = computed(() => {
-	const path = malformedFlowSecretPath.value;
-	if (path === null) return null;
-
-	const [field, row] = path;
-
-	const fields = Array.isArray(operationOptions.value)
-		? (operationOptions.value as { field?: string; name?: string }[])
-		: [];
-
-	const fieldName = fields.find((option) => option.field === field)?.name ?? String(field);
-
-	return typeof row === 'number'
-		? t('operation_flow_secret_invalid_row', { field: fieldName, row: row + 1 })
-		: t('operation_flow_secret_invalid', { field: fieldName });
 });
 
 function saveOperation() {
