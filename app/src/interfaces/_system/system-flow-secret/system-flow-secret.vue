@@ -1,72 +1,50 @@
 <template>
-	<div class="system-flow-secret">
+	<div class="system-flow-secret" @input.capture="formatInput">
 		<v-input
 			:model-value="isFlowSecret ? name : text"
 			:placeholder="isFlowSecret ? t('interfaces.system-flow-secret.name_placeholder') : placeholder"
 			:disabled="disabled"
 			:class="{ 'flow-secret': isFlowSecret }"
 			@update:model-value="isFlowSecret ? setName($event) : setText($event)"
-		>
-			<template #append>
-				<v-menu placement="bottom-end" show-arrow :disabled="disabled">
-					<template #activator="{ toggle, active }">
-						<button
-							v-tooltip="t('source')"
-							type="button"
-							class="source"
-							:disabled="disabled"
-							:aria-expanded="active"
-							@click="toggle"
-						>
-							{{ isFlowSecret ? t('interfaces.system-flow-secret.flow_secret') : t('value') }}
-							<v-icon name="expand_more" :class="{ active }" />
-						</button>
-					</template>
+		/>
 
-					<v-list>
-						<v-list-item class="use-value" clickable :active="!isFlowSecret" @click="setMode('value')">
-							<v-list-item-content>{{ t('value') }}</v-list-item-content>
-						</v-list-item>
-						<v-list-item class="use-flow-secret" clickable :active="isFlowSecret" @click="setMode('flowSecret')">
-							<v-list-item-content>{{ t('interfaces.system-flow-secret.flow_secret') }}</v-list-item-content>
-						</v-list-item>
-					</v-list>
-				</v-menu>
-			</template>
-		</v-input>
+		<div class="source-row">
+			<v-segmented-control
+				:label="t('source')"
+				:items="sources"
+				:model-value="mode"
+				:disabled="disabled"
+				@update:model-value="setMode($event as Mode)"
+			/>
 
-		<template v-if="isFlowSecret">
-			<button type="button" class="suggest" :disabled="disabled || suggestion === null" @click="fillSuggestion">
-				<v-icon name="playlist_add" small />
-				{{ t('interfaces.system-flow-secret.suggest') }}
-			</button>
-
-			<small v-if="name && !isValidName" class="invalid">{{ t('interfaces.system-flow-secret.invalid_name') }}</small>
-
-			<div v-else-if="isValidName" class="environment-variable">
-				<div class="variable-name">
-					<span>{{ t('interfaces.system-flow-secret.environment_variable') }}</span>
-					<!-- Wrapping each part in a span prevents template whitespace from inserting spaces into the variable name. -->
-					<code>
-						<template v-for="(part, index) of variableParts" :key="index">
-							<span>{{ part }}</span>
-							<wbr v-if="index < variableParts.length - 1" />
-						</template>
-					</code>
-				</div>
+			<div v-if="isFlowSecret" class="actions">
+				<button
+					v-tooltip.left="t('interfaces.system-flow-secret.suggest')"
+					type="button"
+					class="suggest"
+					:aria-label="t('interfaces.system-flow-secret.suggest')"
+					:disabled="disabled || suggestion === null"
+					@click="fillSuggestion"
+				>
+					<v-icon name="playlist_add" />
+				</button>
 
 				<button
-					v-if="isCopySupported"
-					v-tooltip="t('copy')"
+					v-if="isValidName && isCopySupported"
+					v-tooltip.bottom.start="t('copy')"
 					type="button"
 					class="copy"
-					:aria-label="t('copy')"
+					:aria-label="t('interfaces.system-flow-secret.copy_variable_name')"
 					@click="copyToClipboard(variableName)"
 				>
-					<v-icon name="content_copy" small />
+					<v-icon name="content_copy" />
 				</button>
 			</div>
-		</template>
+		</div>
+
+		<small v-if="isFlowSecret && name && !isValidName" class="invalid">
+			{{ t('interfaces.system-flow-secret.invalid_name') }}
+		</small>
 	</div>
 </template>
 
@@ -90,6 +68,8 @@ import { computed, inject, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { flowSecretNamingKey, suggestFlowSecretName } from './context';
 
+type Mode = 'value' | 'flowSecret';
+
 const props = defineProps<{
 	value: unknown;
 	field?: string;
@@ -107,14 +87,18 @@ const { isCopySupported, copyToClipboard } = useClipboard();
 const values = inject('values', ref<Record<string, unknown>>({}));
 const naming = inject(flowSecretNamingKey, ref({ flowName: null, stepName: null }));
 
-const mode = ref<'value' | 'flowSecret'>('value');
+const mode = ref<Mode>('value');
 const text = ref<string | null>(null);
 const name = ref('');
 
 const isFlowSecret = computed(() => mode.value === 'flowSecret');
 const isValidName = computed(() => isFlowSecretName(name.value));
 const variableName = computed(() => getFlowSecretVariableName(name.value));
-const variableParts = computed(() => variableName.value.split(/(?<=_)/));
+
+const sources = computed(() => [
+	{ text: t('value'), value: 'value' },
+	{ text: t('interfaces.system-flow-secret.flow_secret'), value: 'flowSecret' },
+]);
 
 const suggestion = computed(() => {
 	const fieldName = props.nameFrom === undefined ? props.field : values.value[props.nameFrom];
@@ -146,6 +130,19 @@ watch(
 	{ immediate: true }
 );
 
+/** Formats the typed name before VInput reads it, keeping the length so the selection can stay where it was. */
+function formatInput(event: Event) {
+	const input = event.target;
+	if (!isFlowSecret.value || !(input instanceof HTMLInputElement)) return;
+
+	const formatted = input.value.replace(/[a-z]/g, (letter) => letter.toUpperCase()).replace(/[ -]/g, '_');
+	if (formatted === input.value) return;
+
+	const { selectionStart, selectionEnd } = input;
+	input.value = formatted;
+	input.setSelectionRange(selectionStart, selectionEnd);
+}
+
 function setText(next: string | null) {
 	text.value = next;
 	emit('input', next);
@@ -157,7 +154,7 @@ function setName(next: string | null) {
 	emit('input', { [FLOW_SECRET_MARKER]: name.value });
 }
 
-function setMode(next: 'value' | 'flowSecret') {
+function setMode(next: Mode) {
 	if (mode.value === next) return;
 
 	mode.value = next;
@@ -176,18 +173,36 @@ function fillSuggestion() {
 	--v-input-font-family: var(--family-monospace);
 }
 
-.source,
-.suggest {
-	display: inline-flex;
-	gap: 4px;
+.source-row {
+	display: flex;
+	gap: 8px;
 	align-items: center;
-	color: var(--foreground-subdued);
-	font-family: var(--family-sans-serif);
+	justify-content: space-between;
+	margin-top: 8px;
+}
+
+.actions {
+	display: flex;
+	gap: 4px;
+}
+
+.suggest,
+.copy {
+	--v-icon-color: var(--foreground-subdued);
+
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	border-radius: var(--border-radius);
 
 	&:hover:not(:disabled) {
-		--v-icon-color: var(--primary);
+		--v-icon-color: var(--foreground-normal);
+	}
 
-		color: var(--primary);
+	&:focus-visible {
+		outline: var(--border-width) solid var(--primary);
 	}
 
 	&:disabled {
@@ -196,44 +211,9 @@ function fillSuggestion() {
 	}
 }
 
-.source {
-	padding-inline-start: 12px;
-	white-space: nowrap;
-	border-inline-start: var(--border-width) solid var(--border-normal);
-}
-
-.suggest {
-	margin-top: 6px;
-	font-size: 14px;
-}
-
 .invalid {
 	display: block;
 	margin-top: 4px;
 	color: var(--danger);
-}
-
-.environment-variable {
-	display: flex;
-	gap: 8px;
-	align-items: center;
-	margin-top: 8px;
-	color: var(--foreground-subdued);
-	font-size: 14px;
-
-	.variable-name {
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
-
-	code {
-		display: block;
-		font-family: var(--family-monospace);
-	}
-
-	.copy {
-		flex-shrink: 0;
-		padding: 4px;
-	}
 }
 </style>

@@ -146,9 +146,9 @@ A flow secret lets each instance supply its own URL, header value or query param
 #### Send a bearer token
 
 1. Under Headers, add a row and enter `Authorization` in the Header field.
-2. At the end of the Value field, choose Flow secret from the dropdown.
-3. Enter a name such as `PAYMENTS_AUTH` or select Fill with Suggested Name. Use uppercase letters, digits and underscores.
-4. Copy the [environment variable name](/docs/manage/configuration/#flows) below the field (`CAIRNCMS_FLOW_PAYMENTS_AUTH` in this example). Set it to `Bearer <token>` on each instance, replacing `<token>` with that instance's API token.
+2. Under the Value field, choose Flow secret.
+3. Enter a name or select Fill with Suggested Name. The app converts `payments auth` and `payments-auth` to `PAYMENTS_AUTH`.
+4. Select the copy icon. For `PAYMENTS_AUTH`, it copies `CAIRNCMS_FLOW_PAYMENTS_AUTH`. Set that [environment variable](/docs/manage/configuration/#flows) to `Bearer <token>` on each instance, using that instance's API token.
 
 The step sends the variable's full value in the `Authorization` header. If the variable is missing or empty, the step follows its failure path without sending a request.
 

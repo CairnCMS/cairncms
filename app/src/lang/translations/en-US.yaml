@@ -1621,7 +1621,7 @@ interfaces:
     flow_secret: Flow secret
     name_placeholder: PAYMENTS_AUTH
     invalid_name: Use only uppercase letters, digits and underscores
-    environment_variable: Environment variable
+    copy_variable_name: Copy environment variable name
     suggest: Fill with Suggested Name
   select-icon:
     icon: Icon

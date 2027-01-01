@@ -1,5 +1,7 @@
+import VInput from '@/components/v-input.vue';
+import VSegmentedControl from '@/components/v-segmented-control.vue';
 import { i18n } from '@/lang';
-import { mount } from '@vue/test-utils';
+import { mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { flowSecretNamingKey, suggestFlowSecretName, toFlowSecretNaming, type FlowSecretNaming } from './context';
@@ -7,23 +9,7 @@ import InterfaceSystemFlowSecret from './system-flow-secret.vue';
 
 vi.mock('@/utils/notify', () => ({ notify: vi.fn() }));
 
-const stubs = {
-	'v-input': {
-		name: 'v-input',
-		props: ['modelValue', 'placeholder', 'disabled'],
-		emits: ['update:modelValue'],
-		template: '<div class="v-input" :data-placeholder="placeholder"><slot name="append" /></div>',
-	},
-	'v-icon': {
-		props: ['name', 'disabled'],
-		emits: ['click'],
-		template: '<i :class="$attrs.class" :data-name="name" @click="$emit(\'click\')"></i>',
-	},
-	'v-menu': { template: '<div><slot name="activator" :toggle="() => {}" /><slot /></div>' },
-	'v-list': { template: '<div><slot /></div>' },
-	'v-list-item': { emits: ['click'], template: '<div :class="$attrs.class" @click="$emit(\'click\')"><slot /></div>' },
-	'v-list-item-content': { template: '<span><slot /></span>' },
-};
+const mounted: VueWrapper[] = [];
 
 function mountControl(
 	props: { value: unknown; field?: string; nameFrom?: string },
@@ -37,30 +23,56 @@ function mountControl(
 
 	const wrapper = mount(InterfaceSystemFlowSecret, {
 		props,
+		attachTo: document.body,
 		global: {
 			plugins: [i18n],
-			stubs,
-			directives: { tooltip: {} },
+			components: { VInput, VSegmentedControl },
+			stubs: { 'v-icon': { props: ['name'], template: '<i :data-name="name"></i>' } },
+			directives: { tooltip: {}, focus: {} },
 			provide: { values: valuesRef, [flowSecretNamingKey as symbol]: namingRef },
 		},
 	});
 
+	mounted.push(wrapper);
 	return { wrapper, valuesRef, namingRef };
 }
 
-const input = (wrapper: ReturnType<typeof mountControl>['wrapper']) => wrapper.findComponent({ name: 'v-input' });
-const lastEmitted = (wrapper: ReturnType<typeof mountControl>['wrapper']) => wrapper.emitted('input')?.at(-1);
+type Wrapper = ReturnType<typeof mountControl>['wrapper'];
 
-async function useFlowSecret(wrapper: ReturnType<typeof mountControl>['wrapper']) {
-	await wrapper.find('.use-flow-secret').trigger('click');
+const input = (wrapper: Wrapper) => wrapper.findComponent(VInput);
+const nativeInput = (wrapper: Wrapper) => wrapper.find<HTMLInputElement>('input');
+const lastEmitted = (wrapper: Wrapper) => wrapper.emitted('input')?.at(-1);
+const checkedSource = (wrapper: Wrapper) => wrapper.find('[role="radio"][aria-checked="true"]').text();
+
+async function chooseSource(wrapper: Wrapper, source: 'Value' | 'Flow secret') {
+	const segment = wrapper.findAll('[role="radio"]').find((element) => element.text() === source);
+	await segment!.trigger('click');
+}
+
+const useFlowSecret = (wrapper: Wrapper) => chooseSource(wrapper, 'Flow secret');
+
+/** Types through the native input, where the control formats a name before VInput reads it. */
+async function typeInto(wrapper: Wrapper, text: string, caret = text.length) {
+	const element = nativeInput(wrapper).element;
+	element.value = text;
+	element.setSelectionRange(caret, caret);
+	await nativeInput(wrapper).trigger('input');
 }
 
 describe('system-flow-secret', () => {
-	it('emits typed text in Value mode, as the plain input does', async () => {
+	it('labels the source choice for assistive technology', () => {
 		const { wrapper } = mountControl({ value: null, field: 'url' });
 
-		input(wrapper).vm.$emit('update:modelValue', 'https://api.example.com/{{ $trigger.id }}');
-		expect(lastEmitted(wrapper)).toEqual(['https://api.example.com/{{ $trigger.id }}']);
+		expect(wrapper.find('[role="radiogroup"]').attributes('aria-label')).toBe('Source');
+		expect(wrapper.findAll('[role="radio"]').map((segment) => segment.text())).toEqual(['Value', 'Flow secret']);
+	});
+
+	it('emits typed text in Value mode as written, as the plain input does', async () => {
+		const { wrapper } = mountControl({ value: null, field: 'url' });
+
+		await typeInto(wrapper, 'https://api.example.com/a-b c/{{ $trigger.id }}');
+		expect(lastEmitted(wrapper)).toEqual(['https://api.example.com/a-b c/{{ $trigger.id }}']);
+		expect(nativeInput(wrapper).element.value).toBe('https://api.example.com/a-b c/{{ $trigger.id }}');
 
 		input(wrapper).vm.$emit('update:modelValue', null);
 		expect(lastEmitted(wrapper)).toEqual([null]);
@@ -70,49 +82,93 @@ describe('system-flow-secret', () => {
 		const { wrapper } = mountControl({ value: null, field: 'url' });
 
 		await useFlowSecret(wrapper);
-		input(wrapper).vm.$emit('update:modelValue', 'PAYMENTS_URL');
+		await typeInto(wrapper, 'PAYMENTS_URL');
 
 		expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: 'PAYMENTS_URL' }]);
 	});
 
-	it.each(['payments_url', 'PAYMENTS URL', 'PAYMENTS-URL'])(
-		'says why %j is refused, and emits it as written so the drawer can refuse to save it',
-		async (name) => {
-			const { wrapper } = mountControl({ value: null, field: 'url' });
+	it.each(['payments_auth', 'Payments Auth', 'payments-auth'])(
+		'formats the typed name %j to PAYMENTS_AUTH, in the input and the reference',
+		async (typed) => {
+			const { wrapper } = mountControl({ value: null, field: 'value' });
 
 			await useFlowSecret(wrapper);
-			input(wrapper).vm.$emit('update:modelValue', name);
-			await wrapper.vm.$nextTick();
+			await typeInto(wrapper, typed);
 
-			expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: name }]);
-			expect(wrapper.find('.invalid').text()).toBe('Use only uppercase letters, digits and underscores');
-			expect(wrapper.find('.environment-variable').exists()).toBe(false);
+			expect(nativeInput(wrapper).element.value).toBe('PAYMENTS_AUTH');
+			expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: 'PAYMENTS_AUTH' }]);
+			expect(wrapper.find('.invalid').exists()).toBe(false);
 		}
 	);
 
-	it('shows the variable to set and copies it', async () => {
+	it('keeps the caret where the author typed in the middle of a name', async () => {
+		const { wrapper } = mountControl({ value: { $flowSecret: 'PAYMENTS_UTH' }, field: 'value' });
+
+		nativeInput(wrapper).element.focus();
+		await typeInto(wrapper, 'PAYMENTS_aUTH', 10);
+		await wrapper.setProps({ value: lastEmitted(wrapper)![0] });
+
+		expect(nativeInput(wrapper).element.value).toBe('PAYMENTS_AUTH');
+		expect(nativeInput(wrapper).element.selectionStart).toBe(10);
+		expect(nativeInput(wrapper).element.selectionEnd).toBe(10);
+	});
+
+	it('shows the formatted name when a paste formats to the name already stored', async () => {
+		const { wrapper } = mountControl({ value: { $flowSecret: 'PAYMENTS_KEY' }, field: 'value' });
+
+		await typeInto(wrapper, 'payments-key');
+
+		expect(nativeInput(wrapper).element.value).toBe('PAYMENTS_KEY');
+		expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: 'PAYMENTS_KEY' }]);
+	});
+
+	it('keeps a character formatting can’t map, says why the name is refused, and emits it so the drawer can refuse to save it', async () => {
+		const { wrapper } = mountControl({ value: null, field: 'value' });
+
+		await useFlowSecret(wrapper);
+		await typeInto(wrapper, 'café');
+
+		expect(nativeInput(wrapper).element.value).toBe('CAFé');
+		expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: 'CAFé' }]);
+		expect(wrapper.find('.invalid').text()).toBe('Use only uppercase letters, digits and underscores');
+		expect(wrapper.find('.copy').exists()).toBe(false);
+	});
+
+	it('copies the environment variable for a valid name', async () => {
 		const writeText = vi.fn().mockResolvedValue(undefined);
 		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 
 		const { wrapper } = mountControl({ value: { $flowSecret: 'PAYMENTS_AUTH' }, field: 'value' });
 
-		expect(wrapper.find('.variable-name > span').text()).toBe('Environment variable');
-		expect(wrapper.find('.variable-name code').element.textContent).toBe('CAIRNCMS_FLOW_PAYMENTS_AUTH');
-		expect(wrapper.findAll('.variable-name code wbr')).toHaveLength(3);
+		expect(wrapper.find('button.copy').attributes('aria-label')).toBe('Copy environment variable name');
 
-		await wrapper.find('.copy').trigger('click');
+		await wrapper.find('button.copy').trigger('click');
 
 		expect(writeText).toHaveBeenCalledWith('CAIRNCMS_FLOW_PAYMENTS_AUTH');
+	});
+
+	it('shows the suggest and copy buttons only in Flow secret mode', async () => {
+		Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn() }, configurable: true });
+
+		const { wrapper } = mountControl({ value: 'https://api.example.com', field: 'url' });
+
+		expect(wrapper.find('.actions').exists()).toBe(false);
+
+		await useFlowSecret(wrapper);
+		await typeInto(wrapper, 'PAYMENTS_URL');
+
+		expect(wrapper.find('button.suggest').attributes('aria-label')).toBe('Fill with Suggested Name');
+		expect(wrapper.find('button.copy').exists()).toBe(true);
 	});
 
 	it('reads both stored forms', () => {
 		const text = mountControl({ value: 'Bearer {{ $trigger.token }}', field: 'value' }).wrapper;
 		expect(input(text).props('modelValue')).toBe('Bearer {{ $trigger.token }}');
-		expect(text.find('.source').text()).toBe('Value');
+		expect(checkedSource(text)).toBe('Value');
 
 		const reference = mountControl({ value: { $flowSecret: 'PAYMENTS_AUTH' }, field: 'value' }).wrapper;
 		expect(input(reference).props('modelValue')).toBe('PAYMENTS_AUTH');
-		expect(reference.find('.source').text()).toBe('Flow secret');
+		expect(checkedSource(reference)).toBe('Flow secret');
 	});
 
 	it.each([
@@ -126,13 +182,13 @@ describe('system-flow-secret', () => {
 		await wrapper.setProps({ value: cleared });
 
 		expect(input(wrapper).props('modelValue')).toBeNull();
-		expect(wrapper.find('.source').text()).toBe('Value');
+		expect(checkedSource(wrapper)).toBe('Value');
 	});
 
 	it('keeps a saved name across Value and back, with each emitted value fed back to it', async () => {
 		const { wrapper } = mountControl({ value: { $flowSecret: 'VENDOR_URL' }, field: 'url' });
 
-		await wrapper.find('.use-value').trigger('click');
+		await chooseSource(wrapper, 'Value');
 		expect(lastEmitted(wrapper)).toEqual([null]);
 		await wrapper.setProps({ value: null });
 
@@ -159,14 +215,26 @@ describe('system-flow-secret', () => {
 		expect(wrapper.find('.invalid').exists()).toBe(true);
 	});
 
+	it('leaves a stored malformed name as it is across Value and back', async () => {
+		const { wrapper } = mountControl({ value: { $flowSecret: 'payments-key' }, field: 'url' });
+
+		await chooseSource(wrapper, 'Value');
+		await wrapper.setProps({ value: null });
+		await useFlowSecret(wrapper);
+
+		expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: 'payments-key' }]);
+		expect(nativeInput(wrapper).element.value).toBe('payments-key');
+		expect(wrapper.find('.invalid').exists()).toBe(true);
+	});
+
 	it('keeps each mode’s text when switching between them', async () => {
 		const { wrapper } = mountControl({ value: 'https://api.example.com', field: 'url' });
 
 		await useFlowSecret(wrapper);
 		expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: '' }]);
 
-		input(wrapper).vm.$emit('update:modelValue', 'PAYMENTS_URL');
-		await wrapper.find('.use-value').trigger('click');
+		await typeInto(wrapper, 'PAYMENTS_URL');
+		await chooseSource(wrapper, 'Value');
 
 		expect(lastEmitted(wrapper)).toEqual(['https://api.example.com']);
 	});
@@ -294,5 +362,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	for (const wrapper of mounted.splice(0)) wrapper.unmount();
 	Reflect.deleteProperty(navigator, 'clipboard');
 });

@@ -1,3 +1,5 @@
+import VInput from '@/components/v-input.vue';
+import VSegmentedControl from '@/components/v-segmented-control.vue';
 import { i18n } from '@/lang';
 import InterfaceSystemFlowSecret from '@/interfaces/_system/system-flow-secret/system-flow-secret.vue';
 import { mount } from '@vue/test-utils';
@@ -53,21 +55,7 @@ const stubs = {
 		emits: ['click'],
 		template: '<button class="done" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
 	},
-	'v-input': {
-		name: 'v-input',
-		props: ['modelValue', 'placeholder', 'disabled'],
-		emits: ['update:modelValue'],
-		template: '<div class="v-input"><slot name="append" /></div>',
-	},
-	'v-icon': {
-		props: ['name', 'disabled'],
-		emits: ['click'],
-		template: '<i :class="$attrs.class" :data-name="name" @click="$emit(\'click\')"></i>',
-	},
-	'v-menu': { template: '<div><slot name="activator" :toggle="() => {}" /><slot /></div>' },
-	'v-list': { template: '<div><slot /></div>' },
-	'v-list-item': { emits: ['click'], template: '<div :class="$attrs.class" @click="$emit(\'click\')"><slot /></div>' },
-	'v-list-item-content': { template: '<span><slot /></span>' },
+	'v-icon': { props: ['name'], template: '<i :data-name="name"></i>' },
 	'v-divider': true,
 	'v-fancy-select': true,
 	'v-notice': { template: '<div :class="$attrs.class"><slot /></div>' },
@@ -82,19 +70,28 @@ function mountDrawer(options: Record<string, unknown>) {
 			existingOperationKeys: ['send'],
 			flow: { id: 'flow-1', name: 'Contact sync' } as any,
 		},
-		global: { plugins: [i18n], stubs, directives: { tooltip: {} } },
+		global: {
+			plugins: [i18n],
+			components: { VInput, VSegmentedControl },
+			stubs,
+			directives: { tooltip: {}, focus: {} },
+		},
 	});
 }
 
-const isDoneDisabled = (wrapper: ReturnType<typeof mountDrawer>) =>
-	wrapper.find('button.done').attributes('disabled') !== undefined;
+type Wrapper = ReturnType<typeof mountDrawer>;
 
-const urlInput = (wrapper: ReturnType<typeof mountDrawer>) =>
-	wrapper.findComponent(InterfaceSystemFlowSecret).findComponent({ name: 'v-input' });
+const isDoneDisabled = (wrapper: Wrapper) => wrapper.find('button.done').attributes('disabled') !== undefined;
 
-async function typeUrlName(wrapper: ReturnType<typeof mountDrawer>, name: string) {
-	urlInput(wrapper).vm.$emit('update:modelValue', name);
-	await wrapper.vm.$nextTick();
+async function chooseUrlSource(wrapper: Wrapper, source: 'Value' | 'Flow secret') {
+	const segments = wrapper.findComponent(InterfaceSystemFlowSecret).findAll('[role="radio"]');
+	await segments.find((segment) => segment.text() === source)!.trigger('click');
+}
+
+async function typeUrlName(wrapper: Wrapper, name: string) {
+	const input = wrapper.findComponent(InterfaceSystemFlowSecret).find<HTMLInputElement>('input');
+	input.element.value = name;
+	await input.trigger('input');
 }
 
 describe('the step drawer with a flow secret field', () => {
@@ -103,10 +100,10 @@ describe('the step drawer with a flow secret field', () => {
 
 		expect(isDoneDisabled(wrapper)).toBe(false);
 
-		await wrapper.find('.use-flow-secret').trigger('click');
+		await chooseUrlSource(wrapper, 'Flow secret');
 		expect(isDoneDisabled(wrapper)).toBe(true);
 
-		await typeUrlName(wrapper, 'not-valid');
+		await typeUrlName(wrapper, 'not.valid');
 		expect(isDoneDisabled(wrapper)).toBe(true);
 
 		await typeUrlName(wrapper, 'PAYMENTS_URL');
@@ -119,11 +116,25 @@ describe('the step drawer with a flow secret field', () => {
 		]);
 	});
 
+	it('saves a typed lowercase, hyphenated name in its formatted form', async () => {
+		const wrapper = mountDrawer({ url: 'https://api.example.com' });
+
+		await chooseUrlSource(wrapper, 'Flow secret');
+		await typeUrlName(wrapper, 'payments-url');
+		expect(isDoneDisabled(wrapper)).toBe(false);
+
+		await wrapper.find('button.done').trigger('click');
+
+		expect(wrapper.emitted('save')).toEqual([
+			[expect.objectContaining({ options: { url: { $flowSecret: 'PAYMENTS_URL' } } })],
+		]);
+	});
+
 	it('keeps Done disabled when the raw editor replaces a control holding an invalid name', async () => {
 		const wrapper = mountDrawer({ url: 'https://api.example.com' });
 
-		await wrapper.find('.use-flow-secret').trigger('click');
-		await typeUrlName(wrapper, 'not-valid');
+		await chooseUrlSource(wrapper, 'Flow secret');
+		await typeUrlName(wrapper, 'not.valid');
 		await wrapper.find('.toggle-raw').trigger('click');
 
 		expect(wrapper.findComponent(InterfaceSystemFlowSecret).exists()).toBe(false);
@@ -180,8 +191,8 @@ describe('the step drawer with a flow secret field', () => {
 	it('enables Done again when the author goes back to a value', async () => {
 		const wrapper = mountDrawer({ url: 'https://api.example.com' });
 
-		await wrapper.find('.use-flow-secret').trigger('click');
-		await wrapper.find('.use-value').trigger('click');
+		await chooseUrlSource(wrapper, 'Flow secret');
+		await chooseUrlSource(wrapper, 'Value');
 
 		expect(isDoneDisabled(wrapper)).toBe(false);
 
