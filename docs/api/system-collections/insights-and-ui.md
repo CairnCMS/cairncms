@@ -38,9 +38,11 @@ Content-Type: application/json
 
 Without `name`, the copy keeps the source dashboard's name, or your role's preset when the role can't write the name.
 
+Each copied panel keeps its type, position, size and options. The dashboard's icon, color and note, and each panel's name, icon, color, header setting and note, are copied when your role can read and write them. Otherwise they come from your role's presets or keep their defaults. Custom fields added to either collection aren't copied.
+
 The response is the copy as you can read it. A role that can create the copy but can't read it gets `204` with no body. The endpoint ignores query parameters.
 
-Your role needs read access to both collections and create permission on `directus_dashboards`. It also needs create permission on `directus_panels` when the dashboard has panels to copy.
+Your role needs read access to both collections, including the source dashboard's name even when you supply a new one, and create permission on `directus_dashboards`. It also needs create permission on `directus_panels` when the dashboard has panels to copy.
 
 The copy is refused with `400 INVALID_PAYLOAD`, and nothing is saved, when your role's presets or an extension hook would change a copied panel's type, position, size or options.
 
@@ -54,7 +56,7 @@ import { duplicateDashboard } from '@cairncms/sdk';
 const copy = await client.request(duplicateDashboard(id, { name: 'Sales (copy)' }));
 ```
 
-`copy` is the new dashboard, or `null` when your role can't read it.
+`copy` is the new dashboard, or `null` when your role can't read it. Any other response, such as a gateway error or an HTML page, throws.
 
 ### Dashboard record fields
 
