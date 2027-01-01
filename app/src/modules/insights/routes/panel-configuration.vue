@@ -14,83 +14,109 @@
 		</template>
 
 		<div class="content">
-			<p class="type-label panel-type-label">{{ t('type') }}</p>
+			<div class="panel-grid">
+				<button
+					v-for="panelType of panelTypes"
+					:key="panelType.id"
+					type="button"
+					class="panel-type"
+					:class="{ active: panel.type === panelType.id, gray: !!panel.type && panel.type !== panelType.id }"
+					:aria-pressed="panel.type === panelType.id ? 'true' : 'false'"
+					:disabled="!fieldWritable('type')"
+					@click="togglePanelType(panelType.id)"
+				>
+					<div class="preview">
+						<template v-if="panelType.preview">
+							<!-- eslint-disable-next-line vue/no-v-html -- Panel definitions can supply inline SVG previews instead of image URLs. -->
+							<span v-if="isSVG(panelType.preview)" class="svg" v-html="panelType.preview" />
+							<img v-else :src="panelType.preview" alt="" />
+						</template>
 
-			<v-fancy-select
-				:model-value="panel.type"
-				class="select"
-				:items="selectItems"
-				:disabled="!fieldWritable('type')"
-				@update:model-value="edits.type = $event"
-			/>
+						<span v-else class="fallback">
+							<v-icon large :name="panelType.icon" />
+						</span>
+					</div>
+					<v-text-overflow :text="panelType.name" class="name" />
+				</button>
 
-			<extension-options
-				v-if="panel.type"
-				:model-value="formOptions"
-				:options="customOptionsFields"
-				type="panel"
-				:extension="panel.type"
-				raw-editor-enabled
-				:disabled="!fieldWritable('options')"
-				@update:model-value="edits.options = $event"
-			/>
+				<transition-expand>
+					<div
+						v-if="panel.type || isPersisted"
+						class="panel-settings"
+						:style="settingsRow ? { 'grid-row': settingsRow } : {}"
+					>
+						<div class="setup">
+							<extension-options
+								v-if="panel.type"
+								:model-value="formOptions"
+								:options="customOptionsFields"
+								type="panel"
+								:extension="panel.type"
+								raw-editor-enabled
+								:disabled="!fieldWritable('options')"
+								@update:model-value="edits.options = $event"
+							/>
 
-			<v-divider :inline-title="false" large>
-				<template #icon><v-icon name="info" /></template>
-				<template #default>{{ t('panel_header') }}</template>
-			</v-divider>
+							<v-divider :inline-title="false" large>
+								<template #icon><v-icon name="info" /></template>
+								<template #default>{{ t('panel_header') }}</template>
+							</v-divider>
 
-			<div class="form-grid">
-				<div class="field half-left">
-					<p class="type-label">{{ t('visible') }}</p>
-					<v-checkbox
-						:model-value="panel.show_header"
-						block
-						:label="t('show_header')"
-						:disabled="!fieldWritable('show_header')"
-						@update:model-value="edits.show_header = $event"
-					/>
-				</div>
+							<div class="form-grid">
+								<div class="field half-left">
+									<p class="type-label">{{ t('visible') }}</p>
+									<v-checkbox
+										:model-value="panel.show_header"
+										block
+										:label="t('show_header')"
+										:disabled="!fieldWritable('show_header')"
+										@update:model-value="edits.show_header = $event"
+									/>
+								</div>
 
-				<div class="field half-right">
-					<p class="type-label">{{ t('name') }}</p>
-					<v-input
-						:model-value="panel.name"
-						:nullable="false"
-						:disabled="panel.show_header !== true || !fieldWritable('name')"
-						:placeholder="t('panel_name_placeholder')"
-						@update:model-value="edits.name = $event"
-					/>
-				</div>
+								<div class="field half-right">
+									<p class="type-label">{{ t('name') }}</p>
+									<v-input
+										:model-value="panel.name"
+										:nullable="false"
+										:disabled="panel.show_header !== true || !fieldWritable('name')"
+										:placeholder="t('panel_name_placeholder')"
+										@update:model-value="edits.name = $event"
+									/>
+								</div>
 
-				<div class="field half-left">
-					<p class="type-label">{{ t('icon') }}</p>
-					<interface-select-icon
-						:value="panel.icon"
-						:disabled="panel.show_header !== true || !fieldWritable('icon')"
-						@input="edits.icon = $event"
-					/>
-				</div>
+								<div class="field half-left">
+									<p class="type-label">{{ t('icon') }}</p>
+									<interface-select-icon
+										:value="panel.icon"
+										:disabled="panel.show_header !== true || !fieldWritable('icon')"
+										@input="edits.icon = $event"
+									/>
+								</div>
 
-				<div class="field half-right">
-					<p class="type-label">{{ t('color') }}</p>
-					<interface-select-color
-						:value="panel.color"
-						:disabled="panel.show_header !== true || !fieldWritable('color')"
-						width="half"
-						@input="edits.color = $event"
-					/>
-				</div>
+								<div class="field half-right">
+									<p class="type-label">{{ t('color') }}</p>
+									<interface-select-color
+										:value="panel.color"
+										:disabled="panel.show_header !== true || !fieldWritable('color')"
+										width="half"
+										@input="edits.color = $event"
+									/>
+								</div>
 
-				<div class="field full">
-					<p class="type-label">{{ t('note') }}</p>
-					<v-input
-						:model-value="panel.note"
-						:disabled="panel.show_header !== true || !fieldWritable('note')"
-						:placeholder="t('panel_note_placeholder')"
-						@update:model-value="edits.note = $event"
-					/>
-				</div>
+								<div class="field full">
+									<p class="type-label">{{ t('note') }}</p>
+									<v-input
+										:model-value="panel.note"
+										:disabled="panel.show_header !== true || !fieldWritable('note')"
+										:placeholder="t('panel_note_placeholder')"
+										@update:model-value="edits.note = $event"
+									/>
+								</div>
+							</div>
+						</div>
+					</div>
+				</transition-expand>
 			</div>
 		</div>
 	</v-drawer>
@@ -100,6 +126,7 @@
 import { useDialogRoute } from '@/composables/use-dialog-route';
 import { useExtension } from '@/composables/use-extension';
 import { useItemUpdateGate } from '@/composables/use-item-permissions';
+import { useWindowSize } from '@/composables/use-window-size';
 import { useExtensions } from '@/extensions';
 import { useInsightsStore } from '@/stores/insights';
 import { CreatePanel } from '@/stores/insights';
@@ -313,18 +340,35 @@ const panel = computed<Partial<Panel>>(() => {
 	return effectivePanel.value;
 });
 
-const selectItems = computed<FancySelectItem[]>(() => {
-	return panelTypes.value.map((panelType) => {
-		const item: FancySelectItem = {
-			text: panelType.name,
-			icon: panelType.icon,
-			description: panelType.description,
-			value: panelType.id,
-		};
+const { width: windowWidth } = useWindowSize();
 
-		return item;
-	});
+/** The grid's column count at the current window width, by the same breakpoints as its stylesheet. */
+const columns = computed(() => {
+	if (windowWidth.value >= 840) return 4;
+	if (windowWidth.value >= 600) return 3;
+	if (windowWidth.value >= 400) return 2;
+	return 1;
 });
+
+/** The grid row after the chosen panel type's tile, where its settings open. */
+const settingsRow = computed<number | null>(() => {
+	const index = panelTypes.value.findIndex((panelType) => panelType.id === panel.value.type);
+	if (index === -1) return null;
+	return Math.ceil((index + 1) / columns.value) + 1;
+});
+
+function isSVG(preview: string) {
+	return preview.startsWith('<svg');
+}
+
+/** Chooses a panel type, or clears the chosen one on a panel that isn't saved yet. A saved panel keeps a type. */
+function togglePanelType(id: string) {
+	if (panel.value.type !== id) {
+		edits.type = id;
+	} else if (!isPersisted.value) {
+		(edits as { type?: string | null }).type = null;
+	}
+}
 
 const formOptions = computed(() => {
 	const options = panel.value.options;
@@ -375,22 +419,131 @@ const stageChanges = () => {
 };
 </script>
 
-<style scoped>
+<style scoped lang="scss">
 .content {
 	padding: var(--content-padding);
 	padding-top: 0;
 	padding-bottom: var(--content-padding-bottom);
 }
 
-.select {
-	margin-bottom: 2rem;
-}
-
-.panel-type-label {
-	margin-bottom: 1rem;
-}
-
 .v-divider {
 	margin: 4.25rem 0 3rem;
+}
+
+.setup > .v-divider:first-child {
+	margin-top: 0;
+}
+
+.panel-grid,
+.panel-settings {
+	--columns: 1;
+
+	@media (min-width: 400px) {
+		--columns: 2;
+	}
+
+	@media (min-width: 600px) {
+		--columns: 3;
+	}
+
+	@media (min-width: 840px) {
+		--columns: 4;
+	}
+}
+
+.panel-grid {
+	display: grid;
+	grid-template-columns: repeat(var(--columns), 1fr);
+	gap: 2rem;
+}
+
+.panel-type {
+	min-height: 6.25rem;
+	overflow: hidden;
+	text-align: left;
+	border-radius: var(--border-radius);
+}
+
+.panel-type:focus-visible {
+	outline: 0.125rem solid var(--primary);
+	outline-offset: 0.25rem;
+}
+
+.preview {
+	--v-icon-color: var(--background-page);
+
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 10rem;
+	max-width: 100%;
+	height: auto;
+	aspect-ratio: 8 / 5;
+	margin-bottom: 0.5rem;
+	border: var(--border-width) solid var(--border-subdued);
+	border-radius: var(--border-radius);
+	transition: var(--fast) var(--transition);
+	transition-property: background-color, border-color;
+}
+
+.preview img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.preview .svg {
+	display: contents;
+}
+
+.preview :deep(svg) {
+	width: 100%;
+	height: 100%;
+}
+
+.preview :deep(svg) .glow {
+	filter: drop-shadow(0 0 0.25rem var(--primary-50));
+}
+
+.preview .fallback {
+	--v-icon-color: var(--primary-75);
+
+	display: block;
+	padding: 0.5rem 1rem;
+	background-color: var(--background-page);
+	border: 2px solid var(--primary);
+	border-radius: var(--border-radius);
+	box-shadow: 0 0 8px var(--primary-75);
+}
+
+.panel-type:hover .preview {
+	border-color: var(--border-normal);
+}
+
+.panel-type.active .preview {
+	background-color: var(--primary-alt);
+	border-color: var(--primary);
+}
+
+.panel-type.gray .preview {
+	filter: grayscale(1);
+	background-color: var(--background-subdued);
+}
+
+.panel-type.gray .preview .fallback {
+	--v-icon-color: var(--foreground-subdued);
+
+	box-shadow: 0 0 8px var(--foreground-subdued);
+}
+
+.panel-settings {
+	grid-column: 1 / span var(--columns);
+	background-color: var(--background-subdued);
+	border-top: var(--border-width) solid var(--border-normal);
+	border-bottom: var(--border-width) solid var(--border-normal);
+}
+
+.setup {
+	margin: 2.125rem;
 }
 </style>

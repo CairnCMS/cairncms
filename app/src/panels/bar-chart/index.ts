@@ -1,6 +1,7 @@
 import { definePanel } from '@cairncms/utils';
 import { computed } from 'vue';
 import PanelBarChart from './panel-bar-chart.vue';
+import PreviewSVG from './preview.svg?raw';
 import { useFieldsStore } from '@/stores/fields';
 
 export default definePanel({
@@ -8,6 +9,7 @@ export default definePanel({
 	name: '$t:panels.barchart.name',
 	description: '$t:panels.barchart.description',
 	icon: 'bar_chart',
+	preview: PreviewSVG,
 	component: PanelBarChart,
 	query: (options) => {
 		const requiredFields = ['collection', 'xAxis', 'yAxis'];

@@ -8,6 +8,7 @@ import { computed } from 'vue';
 import { getMetricNumberFormat } from '../metric/get-metric-number-format';
 import { getMetricListConflict, getSentOperation, type MetricListOptions } from './get-metric-list-conflict';
 import PanelMetricList from './panel-metric-list.vue';
+import PreviewSVG from './preview.svg?raw';
 
 const DEFAULT_LIMIT = 5;
 
@@ -24,6 +25,7 @@ export default definePanel({
 	name: '$t:panels.metric_list.name',
 	icon: 'format_list_numbered_rtl',
 	description: '$t:panels.metric_list.description',
+	preview: PreviewSVG,
 	component: PanelMetricList,
 	query(options) {
 		if (!options?.collection || !options.groupByField || !options.aggregateFunction) return [];

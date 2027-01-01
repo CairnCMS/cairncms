@@ -1,5 +1,6 @@
 import { definePanel } from '@cairncms/utils';
 import PanelVariable from './panel-variable.vue';
+import PreviewSVG from './preview.svg?raw';
 import { useI18n } from 'vue-i18n';
 import { FIELD_TYPES_SELECT } from '@/constants';
 import { translate } from '@/utils/translate-object-values';
@@ -10,6 +11,7 @@ export default definePanel({
 	name: '$t:panels.variable.name',
 	description: '$t:panels.variable.description',
 	icon: 'science',
+	preview: PreviewSVG,
 	component: PanelVariable,
 	variable: true,
 	options: (panel) => {

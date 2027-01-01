@@ -6,6 +6,7 @@ import { computed } from 'vue';
 import { getLegacyOptions } from './legacy-options';
 import { isVariableDrivenChart, normalizeLineChartOptions } from './normalize-options';
 import PanelLineChart from './panel-line-chart.vue';
+import PreviewSVG from './preview.svg?raw';
 
 const DEFAULT_AGGREGATION = 'none';
 
@@ -14,6 +15,7 @@ export default definePanel({
 	name: '$t:panels.linechart.name',
 	description: '$t:panels.linechart.description',
 	icon: 'show_chart',
+	preview: PreviewSVG,
 	component: PanelLineChart,
 	normalizeOptions: normalizeLineChartOptions,
 	query: (options) => {

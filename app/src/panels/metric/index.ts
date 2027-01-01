@@ -5,12 +5,14 @@ import { definePanel } from '@cairncms/utils';
 import { computed } from 'vue';
 import { getMetricNumberFormat } from './get-metric-number-format';
 import PanelMetric from './panel-metric.vue';
+import PreviewSVG from './preview.svg?raw';
 
 export default definePanel({
 	id: 'metric',
 	name: '$t:panels.metric.name',
 	description: '$t:panels.metric.description',
 	icon: 'functions',
+	preview: PreviewSVG,
 	component: PanelMetric,
 	query(options) {
 		if (!options?.collection || !options.function) return [];
