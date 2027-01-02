@@ -56,7 +56,7 @@ import { notify } from '@/utils/notify';
 import { readableMimeType } from '@/utils/readable-mime-type';
 import { unexpectedError } from '@/utils/unexpected-error';
 import type { AxiosProgressEvent } from 'axios';
-import { computed, ref, toRefs } from 'vue';
+import { computed, ref, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const props = defineProps<{
@@ -93,6 +93,8 @@ function clearFileInput() {
 	if (fileInput.value) fileInput.value.value = '';
 	file.value = null;
 }
+
+watch(collection, clearFileInput);
 
 function importData() {
 	uploadFile(file.value!);

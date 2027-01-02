@@ -1,11 +1,9 @@
 <template>
 	<sidebar-detail icon="import_export" :title="t('import_export')">
 		<div class="fields">
-			<template v-if="importAllowed">
-				<basic-import-sidebar-detail class="full" :collection="collection" @refresh="emit('refresh')" />
+			<basic-import-sidebar-detail class="full" :collection="collection" @refresh="emit('refresh')" />
 
-				<v-divider />
-			</template>
+			<v-divider v-if="importAllowed" />
 
 			<div class="field full">
 				<v-button small full-width @click="openExportDialog">
