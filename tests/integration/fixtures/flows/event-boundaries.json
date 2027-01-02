@@ -589,5 +589,42 @@
 				"reject": null
 			}
 		]
+	},
+	{
+		"id": "bb914ef6-d1a6-49af-ad65-6b8069976d82",
+		"name": "Event validation refusal",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "event",
+		"accountability": null,
+		"options": {
+			"type": "filter",
+			"scope": ["items.create"],
+			"collections": ["test_flow_events_validation"]
+		},
+		"operation": "a73d5595-bbb3-4675-9b33-063b90c6f5e6",
+		"operations": [
+			{
+				"id": "a73d5595-bbb3-4675-9b33-063b90c6f5e6",
+				"name": null,
+				"key": "create",
+				"type": "item-create",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_events_validation_target",
+					"payload": {
+						"title": "{{ $trigger.payload.title }}",
+						"code": "{{ $trigger.payload.code }}"
+					},
+					"permissions": "$full",
+					"emitEvents": false
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
 	}
 ]

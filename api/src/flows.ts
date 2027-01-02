@@ -26,7 +26,7 @@ import emitter from './emitter.js';
 import env from './env.js';
 import { createExtensionExceptions } from './extensions/exceptions-context.js';
 import { EMPTY_EXTENSION_SETTINGS_READER } from './extensions/extension-settings-reader.js';
-import { BaseException, ForbiddenException } from '@cairncms/exceptions';
+import { BaseException, FailedValidationException, ForbiddenException } from '@cairncms/exceptions';
 import logger from './logger.js';
 import { getMessenger } from './messenger.js';
 import { ActivityService } from './services/activity.js';
@@ -193,15 +193,34 @@ function toStepRedaction(
 	return { redaction: { values, keys, clientErrorValues } };
 }
 
-type StepFailure = { data: unknown; rejection?: { status: number; code: string; message: string } };
+type Rejection = { status: number; code: string; message: string; extensions?: Record<string, unknown> };
 
-/** Only a thrown BaseException supplies the status and code forwarded by a blocking flow. */
+type StepFailure = { data: unknown; rejection?: Rejection[] };
+
+function toRejection(error: BaseException): Rejection {
+	const rejection: Rejection = { status: error.status, code: error.code, message: error.message };
+
+	// Validation details name only the field and rule type, never the submitted value.
+	if (error instanceof FailedValidationException) {
+		const { field, type } = error.extensions;
+		rejection.extensions = type === undefined ? { field } : { field, type };
+	}
+
+	return rejection;
+}
+
+/** Only thrown BaseExceptions supply the status and code forwarded by a blocking flow. */
 function toStepFailure(error: unknown): StepFailure {
 	if (error instanceof BaseException) {
 		return {
 			data: { message: error.message, code: error.code, extensions: error.extensions, status: error.status },
-			rejection: { status: error.status, code: error.code, message: error.message },
+			rejection: [toRejection(error)],
 		};
+	}
+
+	// Item validation throws its failures as an array.
+	if (Array.isArray(error) && error.length > 0 && error.every((entry) => entry instanceof BaseException)) {
+		return { data: error, rejection: error.map(toRejection) };
 	}
 
 	if (error instanceof Error) return { data: { message: error.message } };
@@ -712,7 +731,7 @@ class FlowManager {
 
 		let nextOperation = flow.operation;
 		let lastOperationStatus: 'resolve' | 'reject' | 'unknown' = 'unknown';
-		let lastRejection: { status: number; code: string; message: string } | undefined;
+		let lastRejection: Rejection[] | undefined;
 
 		const steps: Step[] = [];
 		const parentScope = readRedactionScope(context);
@@ -789,13 +808,24 @@ class FlowManager {
 			const redactForClient = buildClientErrorRedactor(keyedData, runRedaction);
 
 			if (lastRejection !== undefined) {
-				const message = String(redactForClient(lastRejection.message));
-				// Forwarding the original exception would expose its cause and custom properties to logging.
-				// Drop the new stack too: middleware logs it and may return it in development.
-				const clientError = new BaseException(message, lastRejection.status, lastRejection.code);
-				delete (clientError as { stack?: string }).stack;
+				// Forwarding the original exceptions would expose their causes and custom properties to logging.
+				// Drop the new stacks too: middleware logs them and may return them in development.
+				const clientErrors = lastRejection.map(({ status, code, message, extensions }) => {
+					const clientError = new BaseException(
+						String(redactForClient(message)),
+						status,
+						code,
+						extensions === undefined ? undefined : (redactForClient(extensions) as Record<string, unknown>)
+					);
 
-				throw clientError;
+					delete (clientError as { stack?: string }).stack;
+					return clientError;
+				});
+
+				// eslint-disable-next-line @typescript-eslint/only-throw-error -- The error handler reports each error in the array.
+				if (clientErrors.length > 1) throw clientErrors;
+
+				throw clientErrors[0]!;
 			}
 
 			throw redactForClient(keyedData[LAST_KEY]);
@@ -821,7 +851,7 @@ class FlowManager {
 		data: unknown;
 		options: Record<string, any> | null;
 		redaction?: StepRedaction;
-		rejection?: { status: number; code: string; message: string };
+		rejection?: Rejection[];
 	}> {
 		const entry = this.operations.get(operation.type);
 		const handler = entry?.handler;

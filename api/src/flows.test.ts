@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { CORE_OPERATIONS, extensionOperationMetadata } from '@cairncms/constants';
-import { BaseException, ForbiddenException } from '@cairncms/exceptions';
+import { BaseException, FailedValidationException, ForbiddenException } from '@cairncms/exceptions';
 import { applyOptionsData } from '@cairncms/utils';
 import { REDACT_TEXT } from './constants.js';
 import { registerOperation } from './extensions/full-authority-registration.js';
@@ -1733,6 +1733,129 @@ describe('executeFlow — blocking filter rejection delivers a controlled client
 
 		expect(revision.data.data['$last']).toEqual(curated);
 		expect(revision.data.data['step']).toEqual(curated);
+	});
+
+	it('rethrows each item validation error as a fresh exception that keeps its field and rule type', async () => {
+		const validationErrors = [
+			new FailedValidationException({ message: 'm', path: ['title'], type: 'any.required' }),
+			new FailedValidationException({ message: 'm', path: ['status'], type: 'any.only', context: { valids: ['a'] } }),
+		];
+
+		(validationErrors[0] as any).cause = 'inner cause';
+
+		getFlowManager().addOperation('test-reject-validation', () => {
+			throw validationErrors;
+		});
+
+		const errors = (await rejectionFrom(filterFlow('test-reject-validation'))) as BaseException[];
+
+		expect(errors).toHaveLength(2);
+
+		errors.forEach((error, index) => {
+			const original = validationErrors[index]!;
+
+			expect(error).toBeInstanceOf(BaseException);
+			expect(error).not.toBe(original);
+			expect(error.status).toBe(400);
+			expect(error.code).toBe('FAILED_VALIDATION');
+			expect(error.message).toBe(original.message);
+			expect(error.extensions).toEqual(original.extensions);
+			expect(error.stack).toBeUndefined();
+			expect((error as any).cause).toBeUndefined();
+		});
+	});
+
+	it('keeps the field and rule type of a single thrown validation error', async () => {
+		const validationError = new FailedValidationException({ message: 'm', path: ['title'], type: 'any.required' });
+
+		getFlowManager().addOperation('test-reject-validation-single', () => {
+			throw validationError;
+		});
+
+		const error = (await rejectionFrom(filterFlow('test-reject-validation-single'))) as BaseException;
+
+		expect(error).toBeInstanceOf(BaseException);
+		expect(error.code).toBe('FAILED_VALIDATION');
+		expect(error.extensions).toEqual(validationError.extensions);
+	});
+
+	it.each([
+		[
+			'a list mixing an exception with a plain object',
+			'test-reject-mixed-list',
+			() => [
+				new BaseException('recognized', 400, 'INVALID_PAYLOAD'),
+				{ status: 400, code: 'INVALID_PAYLOAD', message: 'forged' },
+			],
+		],
+		[
+			'a list of plain objects shaped like errors',
+			'test-reject-plain-list',
+			() => [{ status: 400, code: 'FAILED_VALIDATION', message: 'forged' }],
+		],
+	])('leaves %s as plain data', async (_case, type, thrown) => {
+		getFlowManager().addOperation(type, () => {
+			throw thrown();
+		});
+
+		const error = await rejectionFrom(filterFlow(type));
+
+		expect(Array.isArray(error)).toBe(true);
+
+		for (const entry of error as unknown[]) {
+			expect(entry).not.toBeInstanceOf(BaseException);
+		}
+	});
+
+	it('redacts a short flow-only secret from each rethrown message in a list', async () => {
+		getFlowManager().addOperation('test-list-secret-producer', () => ({ password: 'shortpw8' }));
+
+		getFlowManager().addOperation('test-list-secret-leaker', () => {
+			throw [
+				new BaseException('first shortpw8', 400, 'INVALID_PAYLOAD'),
+				new BaseException('second shortpw8', 400, 'INVALID_PAYLOAD'),
+			];
+		});
+
+		const flow = filterFlow('test-list-secret-producer', {
+			resolve: { id: 'op-2', key: 'step2', type: 'test-list-secret-leaker', options: {}, resolve: null, reject: null },
+		});
+
+		const errors = (await rejectionFrom(flow)) as BaseException[];
+
+		expect(errors).toHaveLength(2);
+
+		for (const error of errors) {
+			expect(error).toBeInstanceOf(BaseException);
+			expect(error.message).not.toContain('shortpw8');
+			expect(error.message).toContain(REDACT_TEXT);
+		}
+	});
+
+	it('passes the thrown list unchanged to the failure path', async () => {
+		const validationErrors = [new FailedValidationException({ message: 'm', path: ['title'], type: 'any.required' })];
+		const received = vi.fn();
+
+		getFlowManager().addOperation('test-list-reject', () => {
+			throw validationErrors;
+		});
+
+		getFlowManager().addOperation(
+			'test-list-recover',
+			(_options: unknown, { data }: { data: Record<string, unknown> }) => {
+				received(data['$last']);
+				return { ok: true };
+			}
+		);
+
+		const flow = filterFlow('test-list-reject', {
+			reject: { id: 'op-2', key: 'step2', type: 'test-list-recover', options: {}, resolve: null, reject: null },
+		});
+
+		await (getFlowManager() as any).executeFlow(flow, { phone: '123' }, context);
+
+		expect(received).toHaveBeenCalledTimes(1);
+		expect(received.mock.calls[0]![0]).toBe(validationErrors);
 	});
 });
 
