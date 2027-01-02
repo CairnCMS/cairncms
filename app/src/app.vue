@@ -27,8 +27,10 @@ import { useServerStore } from '@/stores/server';
 import { useUserStore } from '@/stores/user';
 import { setFavicon } from '@/utils/set-favicon';
 import { User } from '@cairncms/types';
+import { cssVar } from '@cairncms/utils/browser';
 import { useHead } from '@unhead/vue';
-import { StyleValue, computed, onMounted, onUnmounted, toRefs, watch } from 'vue';
+import { usePreferredDark } from '@vueuse/core';
+import { StyleValue, computed, onMounted, onUnmounted, ref, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { startIdleTracking, stopIdleTracking } from './idle';
 
@@ -67,16 +69,22 @@ watch(
 
 		if (theme) {
 			document.body.classList.add(theme);
-
-			document
-				.querySelector('head meta[name="theme-color"]')
-				?.setAttribute('content', theme === 'light' ? '#ffffff' : '#14171b');
 		} else {
-			// Default to auto mode
 			document.body.classList.add('auto');
 		}
 	},
 	{ immediate: true }
+);
+
+const prefersDark = usePreferredDark();
+const themeColor = ref<string>();
+
+watch(
+	[() => serverStore.info?.project?.project_color, () => (userStore.currentUser as User)?.theme, prefersDark],
+	([projectColor]) => {
+		themeColor.value = projectColor || cssVar('--brand-default');
+	},
+	{ immediate: true, flush: 'post' }
 );
 
 useHead(() => {
@@ -84,6 +92,7 @@ useHead(() => {
 
 	return {
 		titleTemplate: (title?: string) => (title ? `${title} · ${projectName}` : projectName),
+		meta: [{ name: 'theme-color', content: themeColor.value }],
 	};
 });
 
