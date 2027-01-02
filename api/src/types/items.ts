@@ -62,6 +62,19 @@ export type MutationOptions = {
 	 * The validation error to throw right before the mutation takes place
 	 */
 	preMutationException?: BaseException | undefined;
+
+	/**
+	 * Called by `createOne`, including each create that `createMany` forwards, after filters and presets run but before
+	 * any related writes. Throw synchronously to reject the payload. Updates, deletes and nested writes don't call it.
+	 */
+	onEffectivePayload?: ((payload: Partial<Item>) => void) | undefined;
+
+	/**
+	 * Applied to the activity and revision rows that `createOne` writes, including for each create that `createMany`
+	 * forwards. Without it those rows don't inherit the parent write's action queue or cache settings. Updates, deletes
+	 * and nested writes don't use it.
+	 */
+	auditOptions?: Pick<MutationOptions, 'autoPurgeCache' | 'bypassEmitAction'> | undefined;
 };
 
 export type ActionEventParams = {

@@ -22,6 +22,7 @@ import type {
 	NestedCollectionNode,
 	PrimaryKey,
 } from '../types/index.js';
+import { getAggregateSortColumn } from '../utils/get-aggregate-column.js';
 import { getRelationInfo } from '../utils/get-relation-info.js';
 import { stripFunction } from '../utils/strip-function.js';
 import { ItemsService } from './items.js';
@@ -174,7 +175,11 @@ export class AuthorizationService {
 
 						requiredFieldPermissions = mergeRequiredFieldPermissions(
 							requiredFieldPermissions,
-							extractRequiredFieldPermissionsFromSort(collection, ast.query[collection]?.sort ?? [])
+							extractRequiredFieldPermissionsFromSort(
+								collection,
+								ast.query[collection]?.sort ?? [],
+								ast.query[collection]?.aggregate
+							)
 						);
 
 						for (const child of ast.children[collection]!) {
@@ -200,7 +205,7 @@ export class AuthorizationService {
 
 					requiredFieldPermissions = mergeRequiredFieldPermissions(
 						requiredFieldPermissions,
-						extractRequiredFieldPermissionsFromSort(ast.name, ast.query.sort ?? [])
+						extractRequiredFieldPermissionsFromSort(ast.name, ast.query.sort ?? [], ast.query.aggregate)
 					);
 
 					for (const child of ast.children) {
@@ -363,12 +368,20 @@ export class AuthorizationService {
 
 			function extractRequiredFieldPermissionsFromSort(
 				collection: string,
-				sort: string[]
+				sort: string[],
+				aggregate: Aggregate | null | undefined
 			): Record<string, Set<string>> {
 				const result: Record<string, Set<string>> = {};
 
 				for (const rawOperand of sort) {
 					const operand = rawOperand.startsWith('-') ? rawOperand.substring(1) : rawOperand;
+					const aggregateSort = getAggregateSortColumn(schema, collection, aggregate, operand);
+
+					if (aggregateSort) {
+						if (aggregateSort.field) (result[collection] || (result[collection] = new Set())).add(aggregateSort.field);
+						continue;
+					}
+
 					const segments = operand.split('.');
 
 					let currentCollection = collection;

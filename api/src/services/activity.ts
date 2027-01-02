@@ -73,7 +73,7 @@ export class ActivityService extends ItemsService {
 					for (const mention of mentions) {
 						const uuid = mention.substring(1);
 						if (validateUUID(uuid) === false) continue;
-						comment = comment.replace(new RegExp(mention, 'gm'), userPreviews[uuid] ?? '@Unknown User');
+						comment = comment.replaceAll(mention, () => userPreviews[uuid] ?? '@Unknown User');
 					}
 
 					comment = `> ${comment.replace(/\n+/gm, '\n> ')}`;

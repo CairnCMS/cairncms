@@ -439,6 +439,7 @@ textarea {
 .preview-box {
 	display: none;
 	padding: 1.25rem;
+	contain: paint;
 }
 
 .preview-box :deep(h1) {

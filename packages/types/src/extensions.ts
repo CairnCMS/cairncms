@@ -129,6 +129,7 @@ export type ExtensionExceptions = typeof extensionExceptions & {
 	ConfigSchemaSourceException: ApiExceptionConstructor;
 	ConfigStateChangedException: ApiExceptionConstructor;
 	ConfigUnsupportedVersionException: ApiExceptionConstructor;
+	DashboardDuplicatePostCommitFailedException: ApiExceptionConstructor;
 	DestructiveChangesRequiredException: ApiExceptionConstructor;
 	GraphQLValidationException: ApiExceptionConstructor;
 	IllegalAssetTransformation: ApiExceptionConstructor;

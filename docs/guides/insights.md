@@ -25,7 +25,7 @@ To add a panel:
 1. Open the dashboard.
 2. Click the edit button in the page header.
 3. Click the create-panel button.
-4. Choose a panel type from the drawer.
+4. Choose a panel type from the grid in the drawer. Each tile shows a preview of the panel.
 5. Configure the panel options.
 6. Confirm to add the panel to the grid.
 7. Save the dashboard.
@@ -37,19 +37,47 @@ Insights uses two system collections: `directus_dashboards` (the dashboard recor
 - The Insights module appears in the module bar for any user with read access on `directus_dashboards`.
 - Dashboards and their panels only load when the user has read access on both `directus_dashboards` and `directus_panels`.
 - Creating, editing, or deleting panels requires the matching action permissions on `directus_panels`. Creating dashboards requires create permission on `directus_dashboards`.
+- Duplicating a dashboard requires create permission on `directus_dashboards`, and on `directus_panels` when the dashboard has panels.
+- Exporting dashboards requires read access on both collections. Importing dashboards is limited to administrators.
 
 For a role to use Insights at all, it needs read on both collections. For full editing, grant create, update, and delete on both.
 
+## Manage dashboards
+
+The Insights overview lists every dashboard you can read.
+
+- **Find** — type in the search box in the page header to filter the list by name.
+- **Sort** — click the **Name** column header to sort by name. Click it again to reverse the order.
+- **Select** — use the checkboxes to select dashboards. The page header then shows export and delete buttons for the selection.
+- **Duplicate** — open the dashboard's row menu and choose **Duplicate Dashboard** to copy it and the panels you can read.
+- **Delete** — choose **Delete Dashboard** from the row menu, or select dashboards and use the delete button in the page header. Deleting a dashboard also deletes its panels.
+
+### Copy dashboards to another project
+
+Make sure the target project has the collections and fields your panels use. You need administrator access in that project.
+
+1. In the Insights overview, open a dashboard's row menu and choose **Export Dashboard**. To export several, select them and click the export button in the page header. The browser downloads a JSON file with the dashboards and the panels you can read.
+2. In the target project's Insights overview, open **Import** in the sidebar, choose the downloaded JSON file and click **Start Import**.
+
+Open the new dashboards and check that the panels show the data you expect.
+
+### Comment on a dashboard
+
+Open **Comments** in the dashboard sidebar. Write your comment and click **Submit**. To mention someone, type `@` and select their name.
+
 ## Panel types
 
-CairnCMS ships ten built-in panel types.
+CairnCMS ships eleven built-in panel types.
 
 ### Label
 
 Header text that helps visually group other panels. Labels do not query data themselves.
 
 - **Label** — the text to display
+- **Text Wrap** — how the text wraps, from normal wrapping to no wrapping or preserved line breaks
 - **Color** — the text color
+- **Text Align**, **Font Weight**, **Font Style**, **Font** — the text styling
+- **Font Size** — Small, Medium, Large, or Auto. Auto is the default and sizes the text to fill the panel
 
 ### List
 
@@ -74,7 +102,32 @@ A single aggregate value calculated across a field.
 - **Sort Field** — used by First and Last
 - **Filter** — restricts which items are aggregated
 
-The display side has additional options for formatting the result: abbreviation (2,000 → 2K), decimal places, prefix and suffix text, and conditional styles that change the color when the value crosses a threshold.
+Count without a field counts the matching items.
+
+The display side has options for formatting the result:
+
+- **Prefix** and **Suffix** — text shown before and after the value
+- **Style** — Decimal, Currency, Percent, or Unit. Currency and Unit use the **Unit** option for the currency code or unit, such as `EUR` or `kilometer`
+- **Notation** — Standard, Scientific, Engineering, or Compact. Compact shortens large numbers the way the viewer's language does, so 2,000 shows as 2K in English. Some languages only shorten larger numbers
+- **Minimum Decimals** and **Maximum Decimals** — the range of decimal places shown
+- **Conditional Styles** — change the color when the value matches an operator and value. A rule without a value, or a result with no value, never matches
+- **Text Align**, **Font Weight**, **Font Style**, **Font**, **Font Size** — the text styling. Auto is the default font size and fills the panel
+
+Numbers are formatted for the language of the person viewing the dashboard.
+
+### Metric List
+
+The top groups of a collection, ranked by an aggregate, with a bar showing each value relative to the largest.
+
+- **Collection** — the source collection
+- **Limit** — how many groups to show, 5 by default
+- **GroupBy Field** — the field to group by
+- **Aggregated Field** — the field to aggregate. Leave it empty with Count to count the items in each group
+- **Aggregate Function** — Count, Count (Distinct), Average, Average (Distinct), Sum, or Sum (Distinct)
+- **Sort Direction** — descending shows the largest groups first
+- **Filter** — restricts which items are considered
+
+Metric List has the same Prefix, Suffix, Style, Notation, decimal and Conditional Styles options as Metric.
 
 ### Time Series
 
@@ -106,23 +159,27 @@ A bar or column chart of an aggregate value across groups.
 - **Color** - default bar color
 - **Show Axis Labels** - which axis labels to display
 - **Show Data Label** - render the aggregate value on each bar
-- **Conditional Fill** - recolor bars based on a per-axis operator and value. Available X-axis operators depend on the X-axis field type. Nonnumeric X-axis fields expose `=`, `!=`, `contains`, `ncontains`, `starts_with`, `nstarts_with`, `istarts_with`, `nistarts_with`, `ends_with`, `nends_with`, `iends_with`, `niends_with`. The `i` operators ignore case. Numeric X-axis fields expose `=`, `!=`, `>`, `>=`, `<`, `<=`. Y-axis comparisons always use `=`, `!=`, `>`, `>=`, `<`, `<=`
+- **Conditional Fill** - recolor bars based on a per-axis operator and value. Available X-axis operators depend on the X-axis field type. Nonnumeric X-axis fields expose `=`, `!=`, `contains`, `ncontains`, `starts_with`, `nstarts_with`, `istarts_with`, `nistarts_with`, `ends_with`, `nends_with`, `iends_with`, `niends_with`. The `i` operators ignore case. Numeric X-axis fields expose `=`, `!=`, `>`, `>=`, `<`, `<=`. Y-axis comparisons always use `=`, `!=`, `>`, `>=`, `<`, `<=`. A numeric rule without a value, or a result with no value, never matches
 - **Filter** - restricts which items are considered
 
 ### Line Chart
 
-A line chart of values plotted against a numeric x-axis. Grouping is optional. When a Group field is set, the panel switches to aggregate mode and renders one aggregate per group.
+Plot individual values, or compare totals, averages and counts across the values of a field.
 
 - **Collection** - the source collection
-- **X-Axis** - a numeric field. Used as the x-axis values
-- **Y-Axis** - the field to plot. Disabled when a Group is selected
-- **Group** - optional grouping field. Selecting one enables aggregation mode
-- **Function** - aggregate to apply when grouping. Disabled when no group is selected
+- **X-Axis** - the field along the bottom of the chart
+- **Y-Axis** - the numeric field to plot. Leave it empty with Count to count the items
+- **Aggregation** - None plots each item's value. Choose an aggregate function to combine the values at each X-Axis position. See [Aggregate functions](#aggregate-functions)
+- **Series Grouping** - after choosing an aggregate function, choose a field to draw a separate line for each of its values
+- **Filter** - restricts which items are considered
 - **Value Decimals** - number of decimals on the rendered values
 - **Color** - line color
-- **Show Axis Labels**, **Show Marker** - axis label and tooltip-marker visibility
+- **Min Value**, **Max Value** - optional fixed bounds for the y-axis
 - **Curve Type** - smooth, straight, or step-line
-- **Filter** - restricts which items are considered
+- **Fill Type** - gradient, solid, or disabled
+- **Show Axis Labels**, **Show Tooltip Marker**, **Show Legend** - axis label, tooltip marker and legend visibility
+
+For example, to chart the average temperature for each day in a collection of weather readings, with one line for each weather station, set X-Axis to the reading's date field, Y-Axis to its temperature, Aggregation to Average, and Series Grouping to its station.
 
 ### Pie Chart
 
@@ -136,7 +193,7 @@ A pie or donut chart showing the distribution of an aggregate across the distinc
 - **Legend** - none, right, or bottom
 - **Value Decimals** - number of decimals on the rendered values
 - **Color** - the base color. The panel derives a monochromatic palette from this color by walking the LAB lightness axis, so each slice gets a distinct variant
-- **Conditional Fill** - recolor slices based on an operator and value. Available operators depend on the selected field type. Numeric fields expose `=`, `!=`, `>`, `>=`, `<`, `<=`. String fields expose `=`, `!=`, `contains`, `ncontains`, `starts_with`, `nstarts_with`, `istarts_with`, `nistarts_with`, `ends_with`, `nends_with`, `iends_with`, `niends_with`. The `i` operators ignore case. String comparisons match against the underlying group label, not the aggregate count
+- **Conditional Fill** - recolor slices based on an operator and value. Available operators depend on the selected field type. Numeric fields expose `=`, `!=`, `>`, `>=`, `<`, `<=`. String fields expose `=`, `!=`, `contains`, `ncontains`, `starts_with`, `nstarts_with`, `istarts_with`, `nistarts_with`, `ends_with`, `nends_with`, `iends_with`, `niends_with`. The `i` operators ignore case. String comparisons match against the underlying group label, not the aggregate count. A numeric rule without a value, or a result with no value, never matches
 - **Filter** - restricts which items are considered
 
 ### Meter
@@ -151,7 +208,8 @@ A radial-bar gauge of an aggregate value against a maximum.
 - **Stroke Width** - Thin, Medium, or Broad
 - **Color** - default gauge color
 - **Rounded Stroke** - round the gauge stroke caps
-- **Conditional Fill** - recolor the gauge based on an operator and a percentage value
+- **Show Percentage** - show the percentage inside the gauge, on by default
+- **Conditional Fill** - recolor the gauge based on an operator and a percentage value. A rule without a value, or a result with no value, never matches
 - **Filter** - restricts which items are considered
 
 ### Global Variable

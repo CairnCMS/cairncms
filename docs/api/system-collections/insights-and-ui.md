@@ -23,6 +23,40 @@ A dashboard is a named, icon'd container for panels. The Insights module shows a
 | `PATCH` | `/dashboards/<id>` | Update a single dashboard. |
 | `DELETE` | `/dashboards` | Delete many dashboards. |
 | `DELETE` | `/dashboards/<id>` | Delete a single dashboard. |
+| `POST` | `/dashboards/<id>/duplicate` | Copy a dashboard and its panels. |
+
+### `POST /dashboards/<id>/duplicate`
+
+Copies a dashboard and the panels you can read, in one transaction. The copy and its panels get new ids. The body is optional:
+
+```http
+POST /dashboards/8f1c2f9e-4c3a-4f0e-9d1b-2a6b7c8d9e0f/duplicate
+Content-Type: application/json
+
+{ "name": "Sales (copy)" }
+```
+
+Without `name`, the copy keeps the source dashboard's name, or your role's preset when the role can't write the name.
+
+Each copied panel keeps its type, position, size and options. The dashboard's icon, color and note, and each panel's name, icon, color, header setting and note, are copied when your role can read and write them. Otherwise they come from your role's presets or keep their defaults. Custom fields added to either collection aren't copied.
+
+The response is the copy as you can read it. A role that can create the copy but can't read it gets `204` with no body. The endpoint ignores query parameters.
+
+Your role needs read access to both collections, including the source dashboard's name even when you supply a new one, and create permission on `directus_dashboards`. It also needs create permission on `directus_panels` when the dashboard has panels to copy.
+
+The copy is refused with `400 INVALID_PAYLOAD`, and nothing is saved, when your role's presets or an extension hook would change a copied panel's type, position, size or options.
+
+A `500` response with the code `DASHBOARD_DUPLICATE_POST_COMMIT_FAILED` means the copy was saved but a step after saving failed. Don't retry the request. The error message says how to recover, for example by clearing the cache.
+
+With the SDK, send the request through the client:
+
+```ts
+import { duplicateDashboard } from '@cairncms/sdk';
+
+const copy = await client.request(duplicateDashboard(id, { name: 'Sales (copy)' }));
+```
+
+`copy` is the new dashboard, or `null` when your role can't read it. Any other response, such as a gateway error or an HTML page, throws.
 
 ### Dashboard record fields
 

@@ -81,7 +81,7 @@ async function saveEdits(item: Record<string, any>) {
 		unexpectedError(err);
 	}
 
-	await insightsStore.refresh(props.dashboard);
+	await insightsStore.refresh(props.dashboard, { replacePending: true });
 }
 </script>
 

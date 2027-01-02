@@ -1,56 +1,85 @@
 import { useFieldsStore } from '@/stores/fields';
+import { getCollectionFieldNames, getGroupConflict } from '@/utils/get-group-conflict';
+import type { DeepPartial, Field } from '@cairncms/types';
 import { definePanel } from '@cairncms/utils';
 import { computed } from 'vue';
+import { getLegacyOptions } from './legacy-options';
+import { isVariableDrivenChart, normalizeLineChartOptions } from './normalize-options';
 import PanelLineChart from './panel-line-chart.vue';
+import PreviewSVG from './preview.svg?raw';
+
+const DEFAULT_AGGREGATION = 'none';
 
 export default definePanel({
 	id: 'line-chart',
 	name: '$t:panels.linechart.name',
 	description: '$t:panels.linechart.description',
 	icon: 'show_chart',
+	preview: PreviewSVG,
 	component: PanelLineChart,
+	normalizeOptions: normalizeLineChartOptions,
 	query: (options) => {
-		if (!options['xAxis'] || !options['collection']) return;
+		if (!options?.['collection'] || !options['categoryField']) return;
 
-		const query: Record<string, any> = {
-			fields: [options['yAxis'], options['xAxis']],
-			filter: options['filter'] ?? {},
-			limit: -1,
-		};
+		const aggregation: string = options['aggregation'] ?? DEFAULT_AGGREGATION;
+		const measureField: string | undefined = options['measureField'];
 
-		if (options['group']) {
-			query['group'] = [options['group']];
-			query['aggregate'] = options['function'] ? { [options['function']]: [options['xAxis']] } : {};
+		if (aggregation === 'none') {
+			if (!measureField) return;
+
+			return {
+				collection: options['collection'],
+				query: {
+					fields: [measureField, options['categoryField']],
+					filter: options['filter'] ?? {},
+					limit: -1,
+				},
+			};
 		}
+
+		if (aggregation !== 'count' && !measureField) return;
+
+		const groups: string[] = [options['categoryField'], options['grouping']].filter((group) => !!group);
+		const { columns } = getCollectionFieldNames(options['collection']);
+
+		// A group field without a column or read permission can fail the entire GraphQL batch.
+		if (groups.some((group) => !columns.includes(group))) return;
+
+		if (getGroupConflict({ groups, aggregateFunction: aggregation, aggregateField: measureField })) return;
 
 		return {
 			collection: options['collection'],
-			query,
+			query: {
+				filter: options['filter'] ?? {},
+				limit: -1,
+				aggregate: { [aggregation]: [measureField || '*'] },
+				group: groups,
+				sort: groups,
+			},
 		};
 	},
 	options: ({ options }) => {
+		if (isVariableDrivenChart(options ?? {})) return getLegacyOptions(options) as DeepPartial<Field>[];
+
 		const fieldsStore = useFieldsStore();
+		const collection: string | undefined = options?.['collection'];
+		const aggregation: string = options?.['aggregation'] ?? DEFAULT_AGGREGATION;
 
-		const isNumberRequired = computed(
-			() => !options?.['function'] || !['count', 'last', 'first'].includes(options['function'])
-		);
+		const { fields, columns }: { fields: string[]; columns: string[] } = collection
+			? getCollectionFieldNames(collection)
+			: { fields: [], columns: [] };
 
-		const yAxisChoices = computed<{ value: string; text: string; disabled?: boolean }[]>(() => {
-			if (!options?.['collection']) return [];
+		const fieldChoices = computed<{ value: string; text: string }[]>(() => {
+			if (!collection) return [];
 
-			const fields = fieldsStore.getFieldsForCollection(options['collection']);
-			if (fields.length === 0) return [];
-
-			return fields.map((field) => {
-				return {
-					value: field.field,
-					text: field.name,
-					disabled:
-						options['group'] ||
-						(isNumberRequired.value && !['integer', 'bigInteger', 'float', 'decimal'].includes(field.type)),
-				};
-			});
+			return fieldsStore
+				.getFieldsForCollection(collection)
+				.filter(({ field }) => columns.includes(field))
+				.map((field) => ({ value: field.field, text: field.name }));
 		});
+
+		const isRawValues = aggregation === 'none';
+		const columnless = isRawValues ? [] : fields.filter((field) => !columns.includes(field));
 
 		return [
 			{
@@ -59,6 +88,7 @@ export default definePanel({
 				name: '$t:collection',
 				meta: {
 					interface: 'system-collection',
+					required: true,
 					options: {
 						includeSystem: true,
 					},
@@ -66,105 +96,73 @@ export default definePanel({
 				},
 			},
 			{
-				field: 'xAxis',
+				field: 'categoryField',
 				name: '$t:x_axis',
 				type: 'string',
 				meta: {
 					interface: 'system-field',
+					required: true,
 					width: 'half',
 					options: {
 						collectionField: 'collection',
 						allowPrimaryKey: true,
 						placeholder: '$t:primary_key',
-						typeAllowList: ['integer', 'bigInteger', 'float', 'decimal'],
+						fieldDenyList: columnless,
 					},
 				},
 			},
 			{
-				field: 'yAxis',
+				field: 'measureField',
 				name: '$t:y_axis',
-				type: 'integer',
-				meta: {
-					width: 'half',
-					interface: 'select-dropdown',
-					readonly: !!options?.['group'],
-					options: {
-						allowNone: true,
-						placeholder: options?.['group'] ? '$t:panels.linechart.disabled_grouping' : '$t:primary_key',
-						choices: yAxisChoices.value,
-					},
-				},
-			},
-			{
-				field: 'group',
-				name: '$t:group_aggregation',
 				type: 'string',
 				meta: {
 					interface: 'system-field',
+					required: aggregation !== 'count',
 					width: 'half',
 					options: {
 						collectionField: 'collection',
-						allowPrimaryKey: true,
-						allowNone: true,
-						placeholder: '$t:primary_key',
+						typeAllowList: ['integer', 'bigInteger', 'float', 'decimal'],
+						allowNone: aggregation === 'count',
 					},
 				},
 			},
 			{
-				field: 'function',
+				field: 'aggregation',
 				type: 'string',
-				name: '$t:function',
-				required: !!options?.['group'],
+				name: '$t:aggregation',
+				schema: {
+					default_value: DEFAULT_AGGREGATION,
+				},
 				meta: {
 					width: 'half',
 					interface: 'select-dropdown',
-					readonly: !options?.['group'],
+					required: true,
 					options: {
-						required: !!options?.['group'],
-						allowNone: true,
-						placeholder: !options?.['group'] ? '$t:panels.linechart.disabled_no_grouping' : '$t:count',
 						choices: [
-							{
-								text: '$t:count',
-								value: 'count',
-								disabled: !options?.['group'],
-							},
-							{
-								text: '$t:count_distinct',
-								value: 'countDistinct',
-								disabled: !options?.['group'],
-							},
-							{
-								text: '$t:avg',
-								value: 'avg',
-								disabled: !options?.['group'],
-							},
-							{
-								text: '$t:avg_distinct',
-								value: 'avgDistinct',
-								disabled: !options?.['group'],
-							},
-							{
-								text: '$t:sum',
-								value: 'sum',
-								disabled: !options?.['group'],
-							},
-							{
-								text: '$t:sum_distinct',
-								value: 'sumDistinct',
-								disabled: !options?.['group'],
-							},
-							{
-								text: '$t:min',
-								value: 'min',
-								disabled: !options?.['group'],
-							},
-							{
-								text: '$t:max',
-								value: 'max',
-								disabled: !options?.['group'],
-							},
+							{ text: '$t:count', value: 'count' },
+							{ text: '$t:count_distinct', value: 'countDistinct' },
+							{ text: '$t:avg', value: 'avg' },
+							{ text: '$t:avg_distinct', value: 'avgDistinct' },
+							{ text: '$t:sum', value: 'sum' },
+							{ text: '$t:sum_distinct', value: 'sumDistinct' },
+							{ text: '$t:min', value: 'min' },
+							{ text: '$t:max', value: 'max' },
+							{ text: '$t:panels.linechart.raw_values', value: 'none' },
 						],
+					},
+				},
+			},
+			{
+				field: 'grouping',
+				type: 'string',
+				name: '$t:series_grouping',
+				meta: {
+					width: 'half',
+					interface: 'select-dropdown',
+					readonly: isRawValues,
+					options: {
+						choices: fieldChoices.value,
+						allowNone: true,
 					},
 				},
 			},
@@ -208,47 +206,27 @@ export default definePanel({
 				},
 			},
 			{
-				field: 'showAxisLabels',
-				type: 'string',
-				name: '$t:show_axis_labels',
+				field: 'min',
+				type: 'integer',
+				name: '$t:min_value',
 				meta: {
-					interface: 'select-dropdown',
-					options: {
-						choices: [
-							{
-								value: 'both',
-								text: '$t:both',
-							},
-							{
-								value: 'yOnly',
-								text: '$t:show_y_only',
-							},
-							{
-								value: 'xOnly',
-								text: '$t:show_x_only',
-							},
-							{
-								value: 'none',
-								text: '$t:none',
-							},
-						],
-					},
+					interface: 'input',
 					width: 'half',
-				},
-				schema: {
-					default_value: 'both',
+					options: {
+						placeholder: '$t:automatic',
+					},
 				},
 			},
 			{
-				field: 'showMarker',
-				name: '$t:panels.linechart.show_marker',
-				type: 'boolean',
-				schema: {
-					default_value: true,
-				},
+				field: 'max',
+				type: 'integer',
+				name: '$t:max_value',
 				meta: {
-					interface: 'boolean',
+					interface: 'input',
 					width: 'half',
+					options: {
+						placeholder: '$t:automatic',
+					},
 				},
 			},
 			{
@@ -279,8 +257,92 @@ export default definePanel({
 					default_value: 'smooth',
 				},
 			},
+			{
+				field: 'fillType',
+				type: 'string',
+				name: '$t:panels.time_series.fill_type',
+				meta: {
+					interface: 'select-dropdown',
+					width: 'half',
+					options: {
+						choices: [
+							{
+								text: 'Gradient',
+								value: 'gradient',
+							},
+							{
+								text: 'Solid',
+								value: 'solid',
+							},
+							{
+								text: 'Disabled',
+								value: 'disabled',
+							},
+						],
+					},
+				},
+				schema: {
+					default_value: 'gradient',
+				},
+			},
+			{
+				field: 'showAxisLabels',
+				type: 'string',
+				name: '$t:show_axis_labels',
+				meta: {
+					interface: 'select-dropdown',
+					options: {
+						choices: [
+							{
+								value: 'both',
+								text: '$t:both',
+							},
+							{
+								value: 'yAxis',
+								text: '$t:show_y_only',
+							},
+							{
+								value: 'xAxis',
+								text: '$t:show_x_only',
+							},
+							{
+								value: 'none',
+								text: '$t:none',
+							},
+						],
+					},
+					width: 'half',
+				},
+				schema: {
+					default_value: 'both',
+				},
+			},
+			{
+				field: 'showMarker',
+				name: '$t:panels.linechart.show_marker',
+				type: 'boolean',
+				schema: {
+					default_value: true,
+				},
+				meta: {
+					interface: 'boolean',
+					width: 'half',
+				},
+			},
+			{
+				field: 'showLegend',
+				type: 'boolean',
+				name: '$t:panels.linechart.show_legend',
+				meta: {
+					interface: 'boolean',
+					width: 'half',
+				},
+				schema: {
+					default_value: false,
+				},
+			},
 		];
 	},
-	minWidth: 12,
-	minHeight: 10,
+	minWidth: 6,
+	minHeight: 6,
 });

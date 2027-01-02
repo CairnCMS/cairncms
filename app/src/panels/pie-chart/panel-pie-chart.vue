@@ -13,7 +13,7 @@ import { isNil } from 'lodash';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { monoThemeGenerator } from './color-generator';
-import { checkMatchingConditionalFill, type ConditionalFillFormat } from './conditional-fill';
+import { checkMatchingConditionalFill, type ConditionalFillFormat } from '@/utils/conditional-fill';
 
 const props = withDefaults(
 	defineProps<{
@@ -113,6 +113,8 @@ async function setupChart() {
 
 	const colors = baseColors.map((baseColor, index) => {
 		const rawValue = props.data[index]?.['group']?.[props.column];
+		const aggregate = props.data[index]?.[props.function]?.[props.column];
+		if (isNumberColumn.value && isNil(aggregate)) return baseColor;
 		return formatColor(baseColor, isNumberColumn.value ? series[index] : rawValue);
 	});
 
@@ -187,7 +189,8 @@ async function setupChart() {
 					formatter: (seriesName: string) => `${seriesName}: `,
 				},
 				formatter: function (outOfOneHundred: number) {
-					return `${getPercentage((outOfOneHundred / total) * 100)}% (${n(outOfOneHundred / 100)})`;
+					const value = props.decimals === 0 ? outOfOneHundred : outOfOneHundred / 100;
+					return `${getPercentage((outOfOneHundred / total) * 100)}% (${n(value)})`;
 				},
 			},
 		},
@@ -217,14 +220,17 @@ async function setupChart() {
 }
 
 function getPercentage(value: number) {
-	return props.decimals && props.decimals >= 0 ? n(Number(value.toFixed(props.decimals))) : n(value);
+	return typeof props.decimals === 'number' && props.decimals >= 0
+		? n(Number(value.toFixed(props.decimals)))
+		: n(value);
 }
 
 function formatColor(color: string | number, value: string | number) {
-	if (isNil(value) || props.conditionalFill.length === 0) return color;
+	const rules = props.conditionalFill ?? [];
+	if (isNil(value) || rules.length === 0) return color;
 	let formattedColor = color;
 
-	for (const format of props.conditionalFill) {
+	for (const format of rules) {
 		const shouldChangeColor = checkMatchingConditionalFill(value, format, isNumberColumn.value);
 		if (shouldChangeColor) formattedColor = format.color;
 	}

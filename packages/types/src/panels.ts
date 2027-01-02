@@ -25,6 +25,12 @@ export interface PanelConfig {
 	minWidth: number;
 	minHeight: number;
 	skipUndefinedKeys?: string[];
+	preview?: string;
+	/**
+	 * The editor passes saved options with variable templates intact. The dashboard resolves variables first.
+	 * Preserve `{{ }}` templates, leave the input unchanged and return the same result on repeated normalization.
+	 */
+	normalizeOptions?: (options: Record<string, any>) => Record<string, any>;
 }
 
 export type Panel = {

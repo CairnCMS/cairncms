@@ -28,6 +28,7 @@ const props = withDefaults(
 		collectionField?: string;
 		collectionName?: string;
 		typeAllowList?: string[];
+		fieldDenyList?: string[];
 		disabled?: boolean;
 		placeholder?: string;
 		allowNone?: boolean;
@@ -36,6 +37,7 @@ const props = withDefaults(
 	}>(),
 	{
 		typeAllowList: () => [],
+		fieldDenyList: () => [],
 		allowForeignKeys: true,
 	}
 );
@@ -71,6 +73,7 @@ const selectItems = computed(() =>
 		if (props.allowPrimaryKey === false && field?.schema?.is_primary_key === true) disabled = true;
 		if (props.allowForeignKeys === false && field?.schema?.foreign_key_table) disabled = true;
 		if (props.typeAllowList.length > 0 && props.typeAllowList.includes(field.type) === false) disabled = true;
+		if (props.fieldDenyList.includes(field.field)) disabled = true;
 
 		return {
 			text: field.name,

@@ -285,7 +285,7 @@ async function getDBQuery(
 	let hasMultiRelationalSort: boolean | undefined;
 
 	if (queryCopy.sort) {
-		const sortResult = applySort(knex, schema, dbQuery, queryCopy.sort, table, aliasMap, true);
+		const sortResult = applySort(knex, schema, dbQuery, queryCopy, table, aliasMap, true);
 
 		sortRecords = sortResult.sortRecords;
 		hasMultiRelationalSort = sortResult.hasMultiRelationalSort;

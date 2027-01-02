@@ -1,11 +1,12 @@
 import api from '@/api';
 import { usePermissionsStore } from '@/stores/permissions';
-import { queryToGqlString } from '@/utils/query-to-gql-string';
+import { normalizePanelOptions } from '@/utils/normalize-panel-options';
+import { isSendableQuery, queryToGqlString } from '@/utils/query-to-gql-string';
 import { unexpectedError } from '@/utils/unexpected-error';
-import { Item, Panel } from '@cairncms/types';
-import { getSimpleHash, toArray, applyOptionsData } from '@cairncms/utils';
+import { Item, Panel, PanelConfig, Query } from '@cairncms/types';
+import { toArray, applyOptionsData } from '@cairncms/utils';
 import { AxiosResponse } from 'axios';
-import { assign, clone, get, isUndefined, mapKeys, omit, omitBy, pull, uniq } from 'lodash';
+import { assign, clone, get, isEqual, isObjectLike, isUndefined, omit, omitBy, pull, uniq } from 'lodash';
 import { nanoid } from 'nanoid';
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import { computed, reactive, ref, unref } from 'vue';
@@ -19,6 +20,29 @@ export type CreatePanel = Partial<Panel> &
 	Pick<Panel, 'id' | 'width' | 'height' | 'position_x' | 'position_y' | 'type' | 'options'>;
 
 const MAX_CACHE_SIZE = 3; // Max number of dashboards to keep in cache at a time
+
+type PanelRequest = { collection: string; query: Query };
+
+/** One started load of a panel's data. Its object identity is the load's identity. */
+type PanelLoad = { requests: PanelRequest[]; pending: boolean };
+
+type BatchRequest = PanelRequest & { panel: string; load: PanelLoad; index: number; length: number };
+
+/** Checks that a panel's request names a collection and has a query the batch can send. */
+function isSendableRequest(request: unknown): request is PanelRequest {
+	if (!isNonArrayObject(request)) return false;
+
+	const { collection, query } = request as Partial<PanelRequest>;
+
+	return (
+		typeof collection === 'string' && collection.trim() !== '' && isNonArrayObject(query) && isSendableQuery(query!)
+	);
+}
+
+/** Accepts any object a panel can build its request from, including class instances, but not an array. */
+function isNonArrayObject(value: unknown): value is object {
+	return isObjectLike(value) && !Array.isArray(value);
+}
 
 export const useInsightsStore = defineStore('insightsStore', () => {
 	/** All available dashboards in the platform */
@@ -48,6 +72,9 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 
 	// Missing entries allow all fields. An explicit null allows none.
 	const createWritable = new Map<string, string[] | null>();
+
+	// A response applies to a panel only while it belongs to that panel's current load
+	const currentLoads = new Map<string, PanelLoad>();
 
 	const refreshIntervals = {} as { [dashboard: string]: number };
 
@@ -151,16 +178,63 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 	}
 
 	function clearCache() {
+		lastLoaded.splice(0);
+		currentLoads.clear();
 		loading.value = [];
 		errors.value = {};
 		data.value = {};
 	}
 
 	function clearEdits() {
-		edits.create = [];
-		edits.update = [];
-		edits.delete = [];
-		createWritable.clear();
+		changeStagedPanels(() => {
+			edits.create = [];
+			edits.update = [];
+			edits.delete = [];
+			createWritable.clear();
+		});
+	}
+
+	/**
+	 * Applies a change to the staged panels. A panel whose type it changes returns to its never-loaded state, so
+	 * the new type never renders the old type's data. Returns the IDs of those panels.
+	 */
+	function changeStagedPanels(change: () => void): string[] {
+		const typesBefore = new Map(unref(panelsWithEdits).map(({ id, type }) => [id, type]));
+
+		change();
+
+		const changed = unref(panelsWithEdits)
+			.filter(({ id, type }) => typesBefore.has(id) && typesBefore.get(id) !== type)
+			.map(({ id }) => id);
+
+		for (const id of changed) showWithoutData(id);
+
+		return changed;
+	}
+
+	function describeQuery(
+		type: string,
+		options: Panel['options'] | undefined,
+		values: Record<string, any>
+	): string | undefined | Error {
+		const panelType = unref(panelTypes).find(({ id }) => id === type);
+
+		try {
+			return JSON.stringify(buildQuery(panelType, options, values));
+		} catch (error) {
+			return error instanceof Error ? error : new Error(String(error));
+		}
+	}
+
+	function buildQuery(
+		panelType: PanelConfig | undefined,
+		options: Panel['options'] | undefined,
+		values: Record<string, any>
+	) {
+		if (!panelType?.query) return undefined;
+
+		const filled = applyOptionsData(options ?? {}, values, panelType.skipUndefinedKeys);
+		return panelType.query(normalizePanelOptions(panelType, filled));
 	}
 
 	function getDashboard(id: string) {
@@ -171,24 +245,24 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 		return unref(panelsWithEdits).filter((panel) => panel.dashboard === dashboard);
 	}
 
-	async function refresh(dashboard: string) {
-		const panelsForDashboard = unref(panels).filter((panel) => panel.dashboard === dashboard);
+	/** Reloads a dashboard's panels. Set `replacePending` after a write, so no load from before it answers. */
+	async function refresh(dashboard: string, { replacePending = false }: { replacePending?: boolean } = {}) {
+		// The dashboard counts as the most recent before its load starts, so a slower load elsewhere can't evict it
+		pull(lastLoaded, dashboard);
+		lastLoaded.push(dashboard);
 
-		await loadPanelData(panelsForDashboard);
+		while (lastLoaded.length > MAX_CACHE_SIZE) {
+			const removed = lastLoaded.shift();
 
-		if (lastLoaded.includes(dashboard) === false) {
-			lastLoaded.push(dashboard);
+			const removedPanels = unref(panels)
+				.filter((panel) => panel.dashboard === removed)
+				.map(({ id }) => id);
 
-			if (lastLoaded.length > MAX_CACHE_SIZE) {
-				const removed = lastLoaded.shift();
-
-				const removedPanels = unref(panels)
-					.filter((panel) => panel.dashboard === removed)
-					.map(({ id }) => id);
-
-				data.value = omit(data.value, ...removedPanels);
-			}
+			data.value = omit(data.value, ...removedPanels);
+			forget(...removedPanels);
 		}
+
+		await loadPanelData(getPanelsForDashboard(dashboard), { replacePending });
 	}
 
 	function emptyRelations() {
@@ -210,79 +284,137 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 		return false;
 	}
 
+	/** Forgets panels' current loads, so no response still in flight can apply to them or end their loading. */
+	function forget(...panelIds: string[]) {
+		for (const id of panelIds) currentLoads.delete(id);
+
+		if (panelIds.some((id) => unref(loading).includes(id))) {
+			loading.value = pull([...unref(loading)], ...panelIds);
+		}
+	}
+
+	/** Shows a panel's empty state. */
+	function showNoData(panel: string) {
+		forget(panel);
+		data.value = assign({}, data.value, { [panel]: {} });
+		errors.value = omit(errors.value, panel);
+	}
+
+	/** Returns a panel that needs no data to the state of one that was never loaded. */
+	function showWithoutData(panel: string) {
+		forget(panel);
+		if (panel in unref(data)) data.value = omit(data.value, panel);
+		if (panel in unref(errors)) errors.value = omit(errors.value, panel);
+	}
+
+	/** Shows the error that stopped a panel's request from being prepared. */
+	function showPreparationError(panel: string, error: unknown) {
+		forget(panel);
+		errors.value = assign({}, errors.value, { [panel]: error });
+	}
+
+	/**
+	 * Loads panels' data in one batch. An identical load already in flight is shared, unless `replacePending` is
+	 * set because the data may have changed since that load started.
+	 */
 	async function loadPanelData(
-		panels: Pick<Panel, 'id' | 'options' | 'type'> | Pick<Panel, 'id' | 'options' | 'type'>[]
+		panels: Pick<Panel, 'id' | 'options' | 'type'> | Pick<Panel, 'id' | 'options' | 'type'>[],
+		{ replacePending = false }: { replacePending?: boolean } = {}
 	) {
 		panels = toArray(panels);
 
-		const queries = new Map();
+		const requests: BatchRequest[] = [];
 
 		for (const panel of panels) {
-			const req = prepareQuery(panel);
+			let panelRequests: PanelRequest[];
 
-			if (!req) continue;
+			try {
+				const prepared = prepareQuery(panel);
 
-			if (hasEmptyRelation(panel)) {
-				data.value[panel.id] = {};
+				if (!prepared) {
+					showWithoutData(panel.id);
+					continue;
+				}
+
+				if (hasEmptyRelation(panel)) {
+					showNoData(panel.id);
+					continue;
+				}
+
+				panelRequests = toArray(prepared);
+
+				// A panel with nothing the batch can send renders without data, as one that needs no data does
+				if (panelRequests.length === 0 || !panelRequests.every(isSendableRequest)) {
+					showWithoutData(panel.id);
+					continue;
+				}
+			} catch (error) {
+				showPreparationError(panel.id, error);
 				continue;
 			}
 
-			toArray(req).forEach(({ collection, query }, index) => {
-				const key = getSimpleHash(panel.id + collection + JSON.stringify(query));
-				queries.set(key, { panel: panel.id, collection, query, key, index, length: toArray(req).length });
+			const current = currentLoads.get(panel.id);
+			if (!replacePending && current?.pending && isEqual(current.requests, panelRequests)) continue;
+
+			const load: PanelLoad = { requests: panelRequests, pending: true };
+			currentLoads.set(panel.id, load);
+
+			panelRequests.forEach(({ collection, query }, index) => {
+				requests.push({ panel: panel.id, load, index, length: panelRequests.length, collection, query });
 			});
 		}
 
-		loading.value = uniq([...loading.value, ...Array.from(queries.values()).map(({ panel }) => panel)]);
+		if (requests.length === 0) return;
 
-		const gqlString = queryToGqlString(
-			Array.from(queries.values())
-				.filter(({ collection }) => {
-					return collection.startsWith('directus_') === false;
-				})
-				.map(({ key, ...rest }) => ({ key: `query_${key}`, ...rest }))
-		);
+		loading.value = uniq([...loading.value, ...requests.map(({ panel }) => panel)]);
 
-		const systemGqlString = queryToGqlString(
-			Array.from(queries.values())
-				.filter(({ collection }) => {
-					return collection.startsWith('directus_') === true;
-				})
-				.map(({ key, ...rest }) => ({
-					key: `query_${key}`,
-					...rest,
-				}))
-		);
+		// Aliases are positions in the batch: identical batches send identical text, and the API reads an
+		// eight-character alias to name a failing panel
+		const byAlias = new Map(requests.map((request, index) => [`query_${String(index).padStart(8, '0')}`, request]));
+
+		const queryFor = (system: boolean) =>
+			queryToGqlString(
+				Array.from(byAlias)
+					.filter(([, { collection }]) => collection.startsWith('directus_') === system)
+					.map(([key, { collection, query }]) => ({ key, collection, query }))
+			);
+
+		const isCurrent = ({ panel, load }: BatchRequest) => currentLoads.get(panel) === load;
 
 		try {
-			const requests: Promise<AxiosResponse<any, any>>[] = [];
+			const gqlString = queryFor(false);
+			const systemGqlString = queryFor(true);
 
-			if (gqlString) requests.push(api.post(`/graphql`, { query: gqlString }));
-			if (systemGqlString) requests.push(api.post(`/graphql/system`, { query: systemGqlString }));
+			const calls: Promise<AxiosResponse<any, any>>[] = [];
 
-			const responses = await Promise.all(requests);
+			if (gqlString) calls.push(api.post(`/graphql`, { query: gqlString }));
+			if (systemGqlString) calls.push(api.post(`/graphql/system`, { query: systemGqlString }));
 
-			const results: { [panel: string]: Item | Item[] } = {};
+			const responses = await Promise.all(calls);
 
-			for (const { data } of responses) {
-				const result = mapKeys(data.data, (_, key) => key.substring('query_'.length));
+			const results = new Map<string, unknown[]>();
 
-				for (const [key, data] of Object.entries(result)) {
-					const { panel, length } = queries.get(key);
-					if (length === 1) results[panel] = data;
-					else if (!results[panel]) results[panel] = [data];
-					else results[panel].push(data);
+			for (const { data: response } of responses) {
+				for (const [alias, value] of Object.entries(response.data ?? {})) {
+					const request = byAlias.get(alias);
+					if (!request || !isCurrent(request)) continue;
+
+					const panelResults = results.get(request.panel) ?? new Array(request.length);
+					panelResults[request.index] = value;
+					results.set(request.panel, panelResults);
 				}
 
-				if (Array.isArray(data.errors)) {
-					setErrorsFromResponseData(data.errors);
+				if (Array.isArray(response.errors)) {
+					setErrorsFromResponseData(response.errors);
 				}
 			}
 
-			data.value = assign({}, data.value, results);
+			const loaded = Object.fromEntries(
+				Array.from(results, ([panel, values]) => [panel, values.length === 1 ? values[0] : values])
+			);
 
-			const succeededPanels = Object.keys(results);
-			errors.value = omit(errors.value, ...succeededPanels);
+			data.value = assign({}, data.value, loaded);
+			errors.value = omit(errors.value, ...results.keys());
 		} catch (err: any) {
 			/**
 			 * A thrown error means the request failed completely. This can happen for a wide variety
@@ -290,13 +422,18 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 			 * GraphQL validation error will throw a 400 rather than a 200+partial data, so we need to
 			 * retry the request without the failed panels */
 
-			if (err.response.status === 400 && Array.isArray(err.response.data?.errors)) {
+			if (err.response?.status === 400 && Array.isArray(err.response.data?.errors)) {
 				const failedIDs = setErrorsFromResponseData(err.response.data.errors);
 
-				const panelsToTryAgain = panels.filter(({ id }) => failedIDs.includes(id) === false);
+				// The failed batch's loads are released first, so the retry isn't shared with them
+				release(requests);
+
+				const panelsToTryAgain = panels.filter(
+					({ id }) => !failedIDs.includes(id) && requests.some((request) => request.panel === id && isCurrent(request))
+				);
 
 				// Make sure we don't end in an infinite loop of retries
-				if (panels.length !== panelsToTryAgain.length) {
+				if (failedIDs.length > 0) {
 					await loadPanelData(panelsToTryAgain);
 				} else {
 					unexpectedError(err);
@@ -305,7 +442,8 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 				unexpectedError(err);
 			}
 		} finally {
-			loading.value = pull(unref(loading), ...Array.from(queries.values()).map(({ panel }) => panel));
+			release(requests);
+			forget(...uniq(requests.filter(isCurrent).map(({ panel }) => panel)));
 		}
 
 		/**
@@ -315,23 +453,26 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 			const failedIDs: string[] = [];
 
 			for (const gqlError of responseErrors) {
-				const queryKey = gqlError?.extensions?.graphqlErrors?.[0]?.path?.[0];
-				if (!queryKey) continue;
-				const panelID = queries.get(queryKey.substring('query_'.length))?.panel;
-				if (!panelID) continue;
-				failedIDs.push(panelID);
-				errors.value = assign({}, errors.value, { [panelID]: gqlError });
+				const alias = gqlError?.extensions?.graphqlErrors?.[0]?.path?.[0];
+				const request = alias ? byAlias.get(alias) : undefined;
+				if (!request) continue;
+
+				failedIDs.push(request.panel);
+
+				if (isCurrent(request)) errors.value = assign({}, errors.value, { [request.panel]: gqlError });
 			}
 
 			return failedIDs;
 		}
 	}
 
+	function release(requests: BatchRequest[]) {
+		for (const { load } of requests) load.pending = false;
+	}
+
 	function prepareQuery(panel: Pick<Panel, 'options' | 'type'>) {
 		const panelType = unref(panelTypes).find((panelType) => panelType.id === panel.type);
-		return (
-			panelType?.query?.(applyOptionsData(panel.options ?? {}, unref(variables), panelType.skipUndefinedKeys)) ?? null
-		);
+		return buildQuery(panelType, panel.options, unref(variables));
 	}
 
 	function stagePanelCreate(panel: CreatePanel, writableFields?: string[] | null) {
@@ -356,56 +497,45 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 
 		if (isNew && writableFields !== undefined) createWritable.set(id, writableFields);
 
-		/**
-		 * Check what the currently used data query is, so we can compare it to the new query later to
-		 * decide whether or not to reload the data
-		 */
-		let oldQuery;
+		const before = unref(panelsWithEdits).find((panel) => panel.id === id);
 
-		if ('options' in panelEdits) {
-			// Edits not yet applied
-			const panel = unref(panelsWithEdits).find((panel) => panel.id === id);
+		const oldQuery =
+			before && 'options' in panelEdits ? describeQuery(before.type, before.options, unref(variables)) : undefined;
 
-			if (panel) {
-				const panelType = unref(panelTypes).find((panelType) => panelType.id === panel.type)!;
+		const typeChanged = changeStagedPanels(() => {
+			if (arr.map(({ id }) => id).includes(id)) {
+				const updatedArr = arr.map((currentEdit) => {
+					if (currentEdit.id === id) {
+						return assign({}, currentEdit, panelEdits);
+					}
 
-				oldQuery = panelType.query?.(
-					applyOptionsData(panel.options ?? {}, unref(variables), panelType.skipUndefinedKeys)
-				);
+					return currentEdit;
+				});
+
+				if (isNew) edits.create = updatedArr as CreatePanel[];
+				else edits.update = updatedArr;
+			} else {
+				arr.push({ id, ...panelEdits });
 			}
+		}).includes(id);
+
+		const panel = unref(panelsWithEdits).find((panel) => panel.id === id)!;
+
+		if (typeChanged) {
+			loadPanelData(panel);
+		} else if ('options' in panelEdits) {
+			const newQuery = describeQuery(panel.type, panelEdits.options, unref(variables));
+			if (oldQuery !== newQuery) loadPanelData(panel);
 		}
 
-		if (arr.map(({ id }) => id).includes(id)) {
-			const updatedArr = arr.map((currentEdit) => {
-				if (currentEdit.id === id) {
-					return assign({}, currentEdit, panelEdits);
-				}
-
-				return currentEdit;
-			});
-
-			if (isNew) edits.create = updatedArr as CreatePanel[];
-			else edits.update = updatedArr;
-		} else {
-			arr.push({ id, ...panelEdits });
-		}
-
-		// Reload data for panel if the query has changed
-		if ('options' in panelEdits) {
-			// This panel has the edits applied
-			const panel = unref(panelsWithEdits).find((panel) => panel.id === id)!;
-			const panelType = unref(panelTypes).find((panelType) => panelType.id === panel.type)!;
-
-			const newQuery = panelType.query?.(
-				applyOptionsData(panelEdits.options ?? {}, unref(variables), panelType.skipUndefinedKeys)
-			);
-
-			if (JSON.stringify(oldQuery) !== JSON.stringify(newQuery)) loadPanelData(panel);
-
-			// Clear relational variable cache if collection was changed
-			if (panel.type === 'relational-variable' && panelEdits.options?.collection && panel.options?.field) {
-				variables.value[panel.options.field] = undefined;
-			}
+		// Clear relational variable cache if collection was changed
+		if (
+			'options' in panelEdits &&
+			panel.type === 'relational-variable' &&
+			panelEdits.options?.collection &&
+			panel.options?.field
+		) {
+			variables.value[panel.options.field] = undefined;
 		}
 	}
 
@@ -431,6 +561,9 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 	}
 
 	function stagePanelDelete(panelKey: string) {
+		forget(panelKey);
+		data.value = omit(data.value, panelKey);
+
 		if (edits.create.some((created) => created.id === panelKey)) {
 			edits.create = edits.create.filter((created) => created.id !== panelKey);
 			createWritable.delete(panelKey);
@@ -439,7 +572,6 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 
 		edits.update = edits.update.filter((updated) => updated.id !== panelKey);
 		edits.delete.push(panelKey);
-		data.value = omit(data.value, panelKey);
 	}
 
 	async function saveChanges() {
@@ -496,8 +628,14 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 		// Find all panels that are using this variable in their options
 		const regex = new RegExp(`{{\\s*?${escapeStringRegexp(field)}\\s*?}}`);
 
+		// A panel on a cached dashboard may have no data because the old value left it without a query
+		const isCached = (panel: (typeof panelsWithEdits.value)[number]) =>
+			panel.id in unref(data) ||
+			currentLoads.has(panel.id) ||
+			(!!panel.dashboard && lastLoaded.includes(panel.dashboard) && panel.id in unref(errors) === false);
+
 		const needReload = unref(panelsWithEdits).filter((panel) => {
-			if (panel.id in unref(data) === false) return false;
+			if (!isCached(panel)) return false;
 
 			const optionsString = JSON.stringify(panel.options ?? {});
 			const containsVariable = regex.test(optionsString);
@@ -506,15 +644,11 @@ export const useInsightsStore = defineStore('insightsStore', () => {
 			const panelType = unref(panelTypes).find((panelType) => panelType.id === panel.type);
 			if (!panelType) return false;
 
-			const oldQuery = panelType.query?.(
-				applyOptionsData(panel.options ?? {}, unref(variables), panelType.skipUndefinedKeys)
+			// A query that throws counts as changed, so the reload shows its error and the other panels still reload
+			return (
+				describeQuery(panel.type, panel.options, unref(variables)) !==
+				describeQuery(panel.type, panel.options, unref(newVariables))
 			);
-
-			const newQuery = panelType.query?.(
-				applyOptionsData(panel.options ?? {}, unref(newVariables), panelType.skipUndefinedKeys)
-			);
-
-			return JSON.stringify(oldQuery) !== JSON.stringify(newQuery);
 		});
 
 		variables.value = newVariables;

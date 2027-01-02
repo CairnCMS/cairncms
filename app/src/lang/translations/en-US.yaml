@@ -201,6 +201,8 @@ duplicate_where_to: Where would you like to duplicate this field to?
 language: Language
 language_placeholder: Select a language...
 aggregate_function: Aggregate Function
+aggregation: Aggregation
+series_grouping: Series Grouping
 aggregate_precision: Aggregate Precision
 group_aggregation: Group Aggregation
 group_precision: Group Precision
@@ -629,6 +631,7 @@ errors:
   METHOD_NOT_ALLOWED: Method not allowed
   REQUESTS_EXCEEDED: Requests limit reached
   CONTENT_TOO_LARGE: Submitted item/file is too large
+  DASHBOARD_DUPLICATE_POST_COMMIT_FAILED: The dashboard was copied. Do not retry the copy.
 security: Security
 value_hashed: Value Securely Hashed
 bookmark_name: Bookmark name...
@@ -866,6 +869,13 @@ decimals_placeholder: Number of decimal places...
 no_dashboards: No Dashboards
 no_dashboards_copy: You don’t have any Dashboards yet.
 create_dashboard: Create Dashboard
+search_dashboard: Search Dashboard...
+export_dashboard: Export Dashboard
+duplicate_dashboard: Duplicate Dashboard
+dashboard_copy_name: '{name} (copy)'
+duplicate_dashboard_saved_cache: Ask your system administrator to clear the cache.
+duplicate_dashboard_saved_read: Refresh the dashboard list to find it.
+duplicate_dashboard_unknown_copy: The dashboard may have been copied. Check the dashboard list. If the copy is missing, contact your system administrator before trying again.
 dashboard_name: Dashboard Name
 no_data: No Data
 no_data_in_flow: No data was produced or accessed within this Flow
@@ -1481,7 +1491,6 @@ translation: Translation
 translation_placeholder: Enter a translation...
 value: Value
 view_project: View Project
-weeks: {}
 report_error: Report Error
 start: Start
 table: Table
@@ -2029,6 +2038,9 @@ panels:
     name: Metric
     description: Show a single value based on a query
     field: Field
+  metric_list:
+    name: Metric List
+    description: List and visualize aggregate metrics from a collection
   time_series:
     name: Time Series
     description: Render a line chart based on values over time
@@ -2057,6 +2069,10 @@ panels:
     smooth: Smooth
     straight: Straight
     step_line: Step Line
+    show_legend: Show Legend
+    raw_values: None (raw values)
+    may_be_incomplete: Showing the first {count} rows the server allows. This chart may be incomplete.
+    too_many_points: Too much data to draw. Narrow the filter or the series grouping.
   meter:
     name: Meter
     description: Meter for tracking values
@@ -2192,3 +2208,37 @@ operations:
     batch: Batch
     batch_size: Batch Size
     cache: Cache
+unit: Unit
+standard: Standard
+scientific: Scientific
+engineering: Engineering
+compact: Compact
+currency: Currency
+notation: Notation
+style: Style
+fonts:
+  thin: Thin
+  extra_light: Extra Light
+  light: Light
+  normal: Normal
+  medium: Medium
+  semi_bold: Semi Bold
+  bold: Bold
+  extra_bold: Extra Bold
+  black: Black
+  italic: Italic
+  oblique: Oblique
+  small: Small
+  large: Large
+  auto: Auto
+text_wrap: Text Wrap
+center: Center
+justify: Justify
+text_align: Text Align
+font_weight: Font Weight
+font_style: Font Style
+font_size: Font Size
+minimum_fraction_digits: Minimum Decimals
+maximum_fraction_digits: Maximum Decimals
+show_percentage: Show Percentage
+percent: Percent

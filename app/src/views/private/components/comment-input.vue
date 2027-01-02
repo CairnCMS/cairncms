@@ -69,7 +69,6 @@
 import api from '@/api';
 import { useShortcut } from '@/composables/use-shortcut';
 import { Activity } from '@/types/activity';
-import { md } from '@/utils/md';
 import { notify } from '@/utils/notify';
 import { unexpectedError } from '@/utils/unexpected-error';
 import { userName } from '@/utils/user-name';
@@ -110,7 +109,7 @@ watch(
 	() => props.existingComment,
 	() => {
 		if (props.existingComment?.comment) {
-			newCommentContent.value = md(props.existingComment.comment);
+			newCommentContent.value = props.existingComment.comment;
 		}
 	},
 	{ immediate: true }

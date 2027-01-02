@@ -1,11 +1,13 @@
 import { definePanel } from '@cairncms/utils';
 import PanelRelationalVariable from './panel-relational-variable.vue';
+import PreviewSVG from './preview.svg?raw';
 
 export default definePanel({
 	id: 'relational-variable',
 	name: '$t:panels.relational-variable.name',
 	description: '$t:panels.relational-variable.description',
 	icon: 'science',
+	preview: PreviewSVG,
 	component: PanelRelationalVariable,
 	variable: true,
 	options: [

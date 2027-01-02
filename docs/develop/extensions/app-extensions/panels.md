@@ -6,7 +6,7 @@ sidebar:
   order: 6
 ---
 
-A panel is a unit of analytics or interaction inside an Insights dashboard. CairnCMS ships six built-in panel types (Label, List, Metric, Time Series, Global Variable, Global Relational Variable); a panel extension adds a new one.
+A panel is a unit of analytics or interaction inside an Insights dashboard. CairnCMS ships eleven [built-in panel types](/docs/guides/insights/#panel-types), and a panel extension adds a new one.
 
 A panel extension is a single npm package created by the [extensions toolchain](/docs/develop/extensions/creating-extensions/). It registers a panel type with a Vue component, a configuration schema, and an optional query function that the platform calls to fetch the panel's data.
 
@@ -48,7 +48,8 @@ The fields available on a panel configuration object:
 - **`id`** — unique key. Scope proprietary panels with an author or organization prefix.
 - **`name`** — display name shown in the panel-type picker.
 - **`icon`** — icon name from the Material icon set or one of CairnCMS's custom icons.
-- **`description`** — short description (under 80 characters) shown alongside the panel in the picker.
+- **`description`** — short description of the panel, under 80 characters.
+- **`preview`** — the image on the panel's tile in the panel type picker. Set it to an image URL or an SVG string starting with `<svg`. Omit it to show the panel's icon.
 - **`component`** — the Vue component that renders the panel.
 - **`options`** — configuration fields exposed when an editor configures the panel. Same shape as other extension options: an array of field definitions, a `{ standard, advanced }` object, a function that returns either, a Vue component for fully custom rendering, or `null` for no options.
 - **`query`** — optional function that returns a query (or array of queries) the platform should run before rendering the component. The result is passed to the component as a `data` prop.
@@ -56,8 +57,28 @@ The fields available on a panel configuration object:
 - **`minWidth`** — minimum width in dashboard grid units.
 - **`minHeight`** — minimum height in dashboard grid units.
 - **`skipUndefinedKeys`** — array of option keys to preserve as `undefined` instead of dropping during config save. Rare; needed for options whose unset state is meaningful.
+- **`normalizeOptions`** — optional function that converts a panel's saved options to the shape the panel works with. See [Converting saved options](#converting-saved-options).
 
 `minWidth` and `minHeight` are required. The dashboard grid prevents users from sizing the panel below those bounds.
+
+### Converting saved options
+
+When a new version of a panel renames or reshapes an option, `normalizeOptions` keeps panels saved with the earlier options working. This one reads a saved `table` option as `collection`:
+
+```js
+normalizeOptions: (options) => {
+  if (options.table === undefined) return options;
+
+  const { table, ...rest } = options;
+  return { collection: table, ...rest };
+},
+```
+
+The function must:
+
+- return the same options when it runs on options it already converted
+- leave the options it receives unchanged
+- keep `{{ }}` variable templates as they are
 
 ## The query function
 
@@ -74,7 +95,7 @@ export default definePanel({
   query: (options) => ({
     collection: options.collection,
     query: {
-      aggregate: { count: '*' },
+      aggregate: { count: ['*'] },
       filter: options.filter ?? {},
     },
   }),
@@ -96,7 +117,9 @@ The query function signature is `(options) => PanelQuery | PanelQuery[] | undefi
 - **`collection`** — the collection to query
 - **`query`** — a standard CairnCMS query object (filter, fields, sort, limit, aggregate, groupBy, search, page)
 
-When the function returns multiple queries, the platform runs each one and passes the results to the component as an array on the `data` prop in the same order. The `PanelQuery` type also has an optional `key` field, but the current runtime ignores it and generates its own internal hash for caching.
+When the function returns multiple queries, the platform runs each one and passes the results to the component as an array on the `data` prop in the same order. The `PanelQuery` type also has an optional `key` field, which the platform ignores.
+
+Return `undefined` or an empty array when the panel has nothing to request for its current options. The component then renders without data, and any data from earlier options is cleared.
 
 If a panel does not need server data, for example, a label panel, omit `query` entirely.
 

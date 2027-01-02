@@ -4,6 +4,7 @@ import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { useFieldsStore } from '@/stores/fields';
+import { useInsightsStore } from '@/stores/insights';
 import { useRelationsStore } from '@/stores/relations';
 import PanelList from './panel-list.vue';
 import { fld, rel } from '@/__utils__/field-relation-fixtures';
@@ -95,6 +96,26 @@ describe('list panel row editing', () => {
 			expect(apiPatch).toHaveBeenCalledWith(`/items/articles/${key}`, { title: 'Renamed' });
 		}
 	);
+
+	it('refreshes its dashboard once the save finishes, replacing reads already in flight', async () => {
+		let finishSave!: () => void;
+		apiPatch.mockImplementationOnce(() => new Promise((resolve) => (finishSave = () => resolve({}))));
+
+		const wrapper = mountPanel([{ id: 5, title: 'Row' }]);
+		await flushPromises();
+
+		await wrapper.find('.v-list-item-stub').trigger('click');
+		drawer(wrapper).vm.$emit('input', { title: 'Renamed', id: 5 });
+		await flushPromises();
+
+		const { refresh } = useInsightsStore();
+		expect(refresh).not.toHaveBeenCalled();
+
+		finishSave();
+		await flushPromises();
+
+		expect(refresh).toHaveBeenCalledWith('dash-1', { replacePending: true });
+	});
 });
 
 describe('list panel strips unbound parent links', () => {

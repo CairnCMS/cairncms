@@ -2,9 +2,14 @@ import { createTestingPinia } from '@pinia/testing';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, ref } from 'vue';
+import { defineComponent, ref, type Component } from 'vue';
 import { createI18n } from 'vue-i18n';
 import type { ItemPermissions, Panel, Permission, PermissionsAction, User } from '@cairncms/types';
+import { applyOptionsData } from '@cairncms/utils';
+import VForm from '@/components/v-form/v-form.vue';
+import lineChart from '@/panels/line-chart';
+import { normalizeLineChartOptions } from '@/panels/line-chart/normalize-options';
+import { useFieldsStore } from '@/stores/fields';
 import { useInsightsStore, type CreatePanel } from '@/stores/insights';
 import { usePermissionsStore } from '@/stores/permissions';
 import { useUserStore } from '@/stores/user';
@@ -48,28 +53,54 @@ vi.mock('vue-router', async (importOriginal) => ({
 	onBeforeRouteLeave: vi.fn(),
 }));
 
+const { panelTypes } = vi.hoisted(() => ({
+	panelTypes: [
+		{ id: 'label', name: 'Label', icon: 'title', options: null, preview: '<svg class="label-preview"></svg>' },
+		{ id: 'line-chart', name: 'Line Chart', icon: 'show_chart', options: null, preview: '/previews/line-chart.png' },
+		{ id: 'metric', name: 'Metric', icon: 'functions', options: null },
+		{ id: 'pie-chart', name: 'Pie Chart', icon: 'pie_chart', options: null },
+	],
+}));
+
 vi.mock('@/extensions', async () => {
 	const { ref: r } = await import('vue');
-	return {
-		useExtensions: () => ({
-			panels: r([{ id: 'metric', name: 'Metric', icon: 'functions', description: '', options: null }]),
-		}),
-	};
+	return { useExtensions: () => ({ panels: r(panelTypes) }) };
 });
+
+const { convertingTypes } = vi.hoisted(() => ({
+	convertingTypes: {
+		converted: {
+			options: vi.fn((_context: Record<string, any>) => []),
+			normalizeOptions: (options: Record<string, any>) => {
+				const { table, ...rest } = options;
+				return table === undefined ? options : { ...rest, collection: table };
+			},
+		},
+		broken: {
+			options: vi.fn((_context: Record<string, any>) => []),
+			normalizeOptions: () => {
+				throw new Error('cannot convert');
+			},
+		},
+	} as Record<string, Record<string, any>>,
+}));
 
 vi.mock('@/composables/use-extension', async () => {
 	const { computed, unref } = await import('vue');
+	const { default: lineChart } = await import('@/panels/line-chart');
 
 	const dimensions: Record<string, { minWidth: number; minHeight: number }> = {
 		metric: { minWidth: 8, minHeight: 6 },
 	};
+
+	const types: Record<string, Record<string, any>> = { ...convertingTypes, 'line-chart': lineChart };
 
 	return {
 		useExtension: (_type: unknown, id: unknown) =>
 			computed(() => {
 				const key = unref(id) as string | null;
 				if (!key) return null;
-				return { ...(dimensions[key] ?? { minWidth: 4, minHeight: 4 }), options: null };
+				return { ...(dimensions[key] ?? { minWidth: 4, minHeight: 4 }), options: null, ...types[key] };
 			}),
 	};
 });
@@ -101,12 +132,24 @@ const VButton = defineComponent({
 
 const Field = defineComponent({
 	name: 'FieldStub',
-	props: { disabled: { type: Boolean, default: false }, placeholder: { type: String, default: '' } },
+	props: {
+		disabled: { type: Boolean, default: false },
+		placeholder: { type: String, default: '' },
+		modelValue: { type: null, default: undefined },
+		options: { type: null, default: undefined },
+	},
 	emits: ['update:modelValue', 'input'],
 	template: '<div class="field-stub" :data-placeholder="placeholder" :data-disabled="disabled" />',
 });
 
 const VDrawer = { template: '<div><slot name="actions" /><slot /></div>' };
+
+const FormFieldStub = defineComponent({
+	name: 'FormFieldStub',
+	props: { field: { type: Object, required: true }, modelValue: { type: null, default: undefined } },
+	emits: ['update:modelValue'],
+	template: '<div class="form-field-stub" :data-field="field.field" />',
+});
 
 const stubs = {
 	'v-drawer': VDrawer,
@@ -228,10 +271,14 @@ function mountEditor(
 		staged?: CreatePanel[];
 		dashboardKey?: string;
 		realStaging?: boolean;
+		realOptionsForm?: boolean;
+		fields?: Record<string, any>[];
 	} = {}
 ) {
 	const pinia = createTestingPinia({ createSpy: vi.fn, stubActions: false });
 	setActivePinia(pinia);
+
+	if (options.fields) useFieldsStore().fields = options.fields as any;
 
 	const insights = useInsightsStore();
 	if (options.panels !== undefined) setSavedPanels(insights, options.panels);
@@ -245,9 +292,18 @@ function mountEditor(
 	usePermissionsStore().permissions = options.permissions ?? [];
 	useUserStore().currentUser = makeUser(options.admin ?? false);
 
+	const formStubs: Record<string, Component | boolean> = options.realOptionsForm
+		? { 'extension-options': false, 'form-field': FormFieldStub, 'v-info': true, 'validation-errors': true }
+		: {};
+
 	const wrapper = mount(PanelConfiguration, {
 		props: { dashboardKey: options.dashboardKey ?? DASH_A, panelKey },
-		global: { plugins: [i18n, pinia], stubs, directives: { tooltip: {} } },
+		global: {
+			plugins: [i18n, pinia],
+			stubs: { ...stubs, ...formStubs },
+			components: options.realOptionsForm ? { 'v-form': VForm } : {},
+			directives: { tooltip: {} },
+		},
 	});
 
 	return { wrapper, insights };
@@ -257,8 +313,22 @@ function doneButton(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
 	return wrapper.findAllComponents(VButton).find((button) => button.html().includes('data-name="check"'))!;
 }
 
-function typeSelect(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
-	return wrapper.findAllComponents(Field)[0]!;
+function typeTile(wrapper: ReturnType<typeof mountEditor>['wrapper'], id: string) {
+	return wrapper.findAll('button.panel-type')[panelTypes.findIndex((panelType) => panelType.id === id)]!;
+}
+
+async function chooseType(wrapper: ReturnType<typeof mountEditor>['wrapper'], id: string) {
+	await typeTile(wrapper, id).trigger('click');
+	await flushPromises();
+}
+
+async function clearType(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
+	await wrapper.find('button.panel-type.active').trigger('click');
+	await flushPromises();
+}
+
+function activeTypes(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
+	return wrapper.findAll('button.panel-type.active').map((tile) => tile.find('v-text-overflow').attributes('text'));
 }
 
 function fieldByPlaceholder(wrapper: ReturnType<typeof mountEditor>['wrapper'], placeholder: string) {
@@ -377,8 +447,7 @@ describe('panel configuration permission gating', () => {
 
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 	});
@@ -387,95 +456,78 @@ describe('panel configuration permission gating', () => {
 		const { wrapper } = mountEditor('+', { admin: true });
 		await flushPromises();
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
-		await flushPromises();
+		await clearType(wrapper);
+		expect(activeTypes(wrapper)).toEqual([]);
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 	});
 
-	it('does not restore a preset type when the selector is cleared in a create', async () => {
+	it('does not restore a preset type when its tile is cleared in a create', async () => {
 		const presets = { type: 'metric', dashboard: DASH_A, position_x: 1, position_y: 1, width: 8, height: 6 };
 
 		const { wrapper } = mountEditor('+', { permissions: [perm('create', ['type', 'name'], false, presets)] });
 		await flushPromises();
+		expect(activeTypes(wrapper)).toEqual(['Metric']);
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
-		await flushPromises();
+		await clearType(wrapper);
+		expect(activeTypes(wrapper)).toEqual([]);
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 	});
 
-	it('does not restore a staged type when the selector is cleared on reopen', async () => {
+	it('does not restore a staged type when its tile is cleared on reopen', async () => {
 		const { wrapper } = mountEditor('_dup', { admin: true, staged: [createPanelFixture({ id: '_dup' })] });
 		await flushPromises();
+		expect(activeTypes(wrapper)).toEqual(['Metric']);
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
-		await flushPromises();
+		await clearType(wrapper);
+		expect(activeTypes(wrapper)).toEqual([]);
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 	});
 
-	it('rejects a cleared required type in a persisted editor', async () => {
+	it('keeps a saved panel type when its tile is clicked again', async () => {
 		const { wrapper, insights } = mountEditor(PANEL_A, {
 			permissions: [perm('update', ['*'])],
 			panels: [panelFixture()],
 		});
 
 		await flushPromises();
+
+		await clearType(wrapper);
+
+		expect(activeTypes(wrapper)).toEqual(['Metric']);
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
-
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
-		await flushPromises();
-
-		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
 		doneButton(wrapper).vm.$emit('click');
 		await flushPromises();
 		expect(insights.stagePanelUpdate).not.toHaveBeenCalled();
 	});
 
-	it('allows a name-only save after a refresh drops a cleared type from the writable fields', async () => {
-		const responses: Array<ReturnType<typeof deferred<{ data: { data: ItemPermissions } }>>> = [];
-
-		apiGet.mockImplementation((path: string) => {
-			if (!path.includes('/permissions/me')) return Promise.resolve({ data: { data: [] } });
-			const d = deferred<{ data: { data: ItemPermissions } }>();
-			responses.push(d);
-			return d.promise;
-		});
+	it('keeps the header fields on a saved panel whose type the role cannot read, and saves a name-only edit', async () => {
+		const { type: _type, ...unreadable } = panelFixture();
 
 		const { wrapper, insights } = mountEditor(PANEL_A, {
-			permissions: [perm('update', ['*'], true)],
-			panels: [panelFixture()],
+			permissions: [perm('update', ['name'])],
+			panels: [unreadable as Panel],
 			realStaging: true,
 		});
 
 		await flushPromises();
 
-		responses[0]!.resolve(itemCapability({ access: true, fields: ['type', 'name'] }));
-		await flushPromises();
+		expect(activeTypes(wrapper)).toEqual([]);
+		expect(optionsField(wrapper)).toBeUndefined();
+		expect(fieldByPlaceholder(wrapper, 'panel_name_placeholder').props('disabled')).toBe(false);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
 		fieldByPlaceholder(wrapper, 'panel_name_placeholder').vm.$emit('update:modelValue', 'Renamed');
-		await flushPromises();
-
-		expect(doneButton(wrapper).props('disabled')).toBe(true);
-
-		setSavedPanels(insights, [panelFixture({ name: 'Refreshed Stored' })]);
-		await flushPromises();
-
-		responses[1]!.resolve(itemCapability({ access: true, fields: ['name'] }));
 		await flushPromises();
 
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
@@ -553,8 +605,7 @@ describe('panel configuration permission gating', () => {
 		await flushPromises();
 		expect(doneButton(allowed.wrapper).props('disabled')).toBe(true);
 
-		typeSelect(allowed.wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(allowed.wrapper, 'metric');
 		expect(doneButton(allowed.wrapper).props('disabled')).toBe(false);
 
 		doneButton(allowed.wrapper).vm.$emit('click');
@@ -607,8 +658,7 @@ describe('panel configuration permission gating', () => {
 		const { wrapper, insights } = mountEditor('+', { admin: true, dashboardKey: DASH_A, realStaging: true });
 		await flushPromises();
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 
 		doneButton(wrapper).vm.$emit('click');
 		await flushPromises();
@@ -629,8 +679,7 @@ describe('panel configuration permission gating', () => {
 		const { wrapper, insights } = mountEditor('+', { admin: true, dashboardKey: DASH_A, realStaging: true });
 		await flushPromises();
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		doneButton(wrapper).vm.$emit('click');
 		await flushPromises();
 
@@ -757,8 +806,7 @@ describe('panel configuration permission gating', () => {
 		const { wrapper, insights } = mountEditor('+', { admin: true, dashboardKey: DASH_A });
 		await flushPromises();
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 
 		await wrapper.setProps({ dashboardKey: DASH_B });
@@ -766,8 +814,7 @@ describe('panel configuration permission gating', () => {
 
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 
 		doneButton(wrapper).vm.$emit('click');
 		await flushPromises();
@@ -980,5 +1027,413 @@ describe('panel configuration preset merge', () => {
 
 		const body = createPostBody();
 		expect((body[0] as { options: unknown }).options).toEqual({ a: 1, b: null });
+	});
+});
+
+describe('panel configuration for types that convert their saved options', () => {
+	const saved = () => panelFixture({ type: 'converted', options: { table: 'orders', color: 'red' } });
+
+	function stagedEdits(insights: ReturnType<typeof useInsightsStore>) {
+		return insights.edits.update.find(({ id }) => id === PANEL_A);
+	}
+
+	it('opens the converted options and builds the settings from them', async () => {
+		const { wrapper } = mountEditor(PANEL_A, { admin: true, panels: [saved()] });
+		await flushPromises();
+
+		expect(optionsField(wrapper).props('modelValue')).toEqual({ collection: 'orders', color: 'red' });
+
+		expect(convertingTypes['converted']!['options']).toHaveBeenLastCalledWith(
+			expect.objectContaining({ options: { collection: 'orders', color: 'red' } })
+		);
+	});
+
+	it('saves the converted options once they are edited', async () => {
+		const { wrapper, insights } = mountEditor(PANEL_A, { admin: true, panels: [saved()], realStaging: true });
+		await flushPromises();
+
+		optionsField(wrapper).vm.$emit('update:modelValue', { collection: 'orders', color: 'blue' });
+		await flushPromises();
+
+		doneButton(wrapper).vm.$emit('click');
+		await flushPromises();
+
+		expect(stagedEdits(insights)?.options).toEqual({ collection: 'orders', color: 'blue' });
+	});
+
+	it.each([
+		['with full access', [perm('update', ['*'])]],
+		['with only the name writable', [perm('update', ['name'])]],
+	])('never writes the options of a panel that is only renamed %s', async (_name, permissions) => {
+		const { wrapper, insights } = mountEditor(PANEL_A, { permissions, panels: [saved()], realStaging: true });
+		await flushPromises();
+
+		fieldByPlaceholder(wrapper, 'panel_name_placeholder').vm.$emit('update:modelValue', 'Renamed');
+		await flushPromises();
+
+		doneButton(wrapper).vm.$emit('click');
+		await flushPromises();
+
+		expect(stagedEdits(insights)).toMatchObject({ name: 'Renamed' });
+		expect(stagedEdits(insights)).not.toHaveProperty('options');
+	});
+
+	it('opens the saved options when the normalizer throws', async () => {
+		const { wrapper } = mountEditor(PANEL_A, {
+			admin: true,
+			panels: [panelFixture({ type: 'broken', options: { table: 'orders' } })],
+		});
+
+		await flushPromises();
+
+		expect(optionsField(wrapper).props('modelValue')).toEqual({ table: 'orders' });
+	});
+});
+
+describe('panel configuration for saved line charts', () => {
+	const chartFields = ['id', 'period', 'region', 'amount'].map((field) => ({
+		collection: 'orders',
+		field,
+		name: field,
+		type: field === 'amount' ? 'integer' : 'string',
+	}));
+
+	async function saveColourOnly(options: Record<string, any>) {
+		const { wrapper, insights } = mountEditor(PANEL_A, {
+			admin: true,
+			panels: [panelFixture({ type: 'line-chart', options })],
+			realStaging: true,
+			fields: chartFields,
+		});
+
+		await flushPromises();
+
+		const opened = optionsField(wrapper).props('modelValue') as Record<string, any>;
+		const fields = (optionsField(wrapper).props('options') as { field: string }[]).map(({ field }) => field);
+
+		optionsField(wrapper).vm.$emit('update:modelValue', { ...opened, color: '#ff0000' });
+		await flushPromises();
+
+		doneButton(wrapper).vm.$emit('click');
+		await flushPromises();
+
+		const saved = insights.edits.update.find(({ id }) => id === PANEL_A)!.options as Record<string, any>;
+		return { opened, fields, saved };
+	}
+
+	function queryFor(options: Record<string, any>, variables: Record<string, any> = {}) {
+		return lineChart.query!(normalizeLineChartOptions(applyOptionsData(options, variables)));
+	}
+
+	it('keeps a chart that switches with a variable in its saved shape and settings through a colour-only save', async () => {
+		const stored = { collection: 'orders', group: '{{ split }}', function: 'sum', xAxis: 'period', yAxis: 'amount' };
+		const { opened, fields, saved } = await saveColourOnly(stored);
+
+		expect(opened).toEqual(stored);
+		expect(fields).toContain('group');
+		expect(fields).not.toContain('aggregation');
+		expect(saved).toEqual({ ...stored, color: '#ff0000' });
+
+		expect(queryFor(stored, { split: 'region' })).toMatchObject({
+			query: { aggregate: { sum: ['period'] }, group: ['region'] },
+		});
+
+		expect(queryFor(saved, { split: 'region' })).toEqual(queryFor(stored, { split: 'region' }));
+		expect(queryFor(stored, { split: null })).toMatchObject({ query: { fields: ['amount', 'period'] } });
+		expect(queryFor(saved, { split: null })).toEqual(queryFor(stored, { split: null }));
+	});
+
+	const savedCharts: [string, Record<string, any>, Record<string, unknown>][] = [
+		[
+			'a grouped chart',
+			{ collection: 'orders', group: 'region', function: 'sum', xAxis: 'amount' },
+			{ aggregate: { sum: ['amount'] }, group: ['region'] },
+		],
+		[
+			'a raw values chart',
+			{ collection: 'orders', xAxis: 'period', yAxis: 'amount' },
+			{ fields: ['amount', 'period'] },
+		],
+		[
+			'a raw values chart switched from a Time Series',
+			{ collection: 'orders', valueField: 'total', dateField: 'created', xAxis: 'period', yAxis: 'amount' },
+			{ fields: ['amount', 'period'] },
+		],
+		[
+			'a row count',
+			{ collection: 'orders', group: 'region', function: 'count' },
+			{ aggregate: { count: ['*'] }, group: ['region'] },
+		],
+		[
+			'a field count',
+			{ collection: 'orders', group: 'region', function: 'count', xAxis: 'amount' },
+			{ aggregate: { count: ['amount'] }, group: ['region'] },
+		],
+	];
+
+	it.each(savedCharts)(
+		'converts %s on a colour-only save, which still sends the same query',
+		async (_name, stored, query) => {
+			const { saved } = await saveColourOnly(stored);
+
+			expect(saved).not.toHaveProperty('group');
+			expect(saved).not.toHaveProperty('function');
+			expect(saved['aggregation']).toBeDefined();
+			expect(queryFor(stored)).toMatchObject({ query });
+			expect(queryFor(saved)).toEqual(queryFor(stored));
+		}
+	);
+
+	describe('through the real settings form', () => {
+		const EARLIER_NAMES = ['group', 'function', 'xAxis', 'yAxis'];
+
+		const earlierNamesIn = (options: Record<string, any>) =>
+			Object.keys(options).filter((key) => EARLIER_NAMES.includes(key));
+
+		function formField(wrapper: ReturnType<typeof mountEditor>['wrapper'], name: string) {
+			return wrapper.findAllComponents(FormFieldStub).find((field) => field.props('field')['field'] === name)!;
+		}
+
+		async function fill(wrapper: ReturnType<typeof mountEditor>['wrapper'], values: [string, unknown][]) {
+			for (const [name, value] of values) {
+				formField(wrapper, name).vm.$emit('update:modelValue', value);
+				await flushPromises();
+			}
+		}
+
+		async function saveColourThroughForm(stored: Record<string, any>) {
+			apiGet.mockImplementation(() => Promise.resolve({ data: { data: [] } }));
+
+			const { wrapper, insights } = mountEditor(PANEL_A, {
+				admin: true,
+				panels: [panelFixture({ type: 'line-chart', options: stored })],
+				realStaging: true,
+				realOptionsForm: true,
+				fields: chartFields,
+			});
+
+			await flushPromises();
+			await fill(wrapper, [['color', '#ff0000']]);
+
+			doneButton(wrapper).vm.$emit('click');
+			await flushPromises();
+			await insights.saveChanges();
+
+			const body = apiPatch.mock.calls.find(([path]) => path === '/panels')?.[1] as Record<string, any>[];
+			return body[0]!['options'] as Record<string, any>;
+		}
+
+		it.each(savedCharts)(
+			'saves a colour edit to %s under names the earlier chart does not read',
+			async (_name, stored, query) => {
+				const persisted = await saveColourThroughForm(stored);
+
+				expect(persisted['color']).toBe('#ff0000');
+				expect(earlierNamesIn(persisted)).toEqual([]);
+				expect(queryFor(stored)).toMatchObject({ query });
+				expect(queryFor(persisted)).toEqual(queryFor(stored));
+			}
+		);
+
+		it('keeps both sets of axes on a raw values chart left at the default after an earlier version edited it', async () => {
+			const stored = {
+				collection: 'orders',
+				categoryField: 'period',
+				measureField: 'amount',
+				xAxis: 'amount',
+				yAxis: 'period',
+			};
+
+			const persisted = await saveColourThroughForm(stored);
+
+			expect(persisted).toEqual({ ...stored, color: '#ff0000' });
+			expect(queryFor(persisted)).toMatchObject({ query: { fields: ['amount', 'period'] } });
+		});
+
+		it.each([
+			[
+				'the X-Axis first, leaving raw values',
+				[
+					['collection', 'orders'],
+					['categoryField', 'period'],
+					['measureField', 'amount'],
+				],
+				{ fields: ['amount', 'period'] },
+			],
+			[
+				'the aggregation first',
+				[
+					['collection', 'orders'],
+					['aggregation', 'sum'],
+					['categoryField', 'period'],
+					['measureField', 'amount'],
+					['grouping', 'region'],
+				],
+				{ aggregate: { sum: ['amount'] }, group: ['period', 'region'] },
+			],
+		] as [string, [string, unknown][], Record<string, unknown>][])(
+			'creates a chart filled in with %s, which keeps its settings when reopened',
+			async (_name, values, query) => {
+				apiGet.mockImplementation(() => Promise.resolve({ data: { data: [] } }));
+
+				const { wrapper, insights } = mountEditor('+', {
+					admin: true,
+					dashboardKey: DASH_A,
+					realStaging: true,
+					realOptionsForm: true,
+					fields: chartFields,
+				});
+
+				await flushPromises();
+
+				await chooseType(wrapper, 'line-chart');
+				await fill(wrapper, values);
+
+				doneButton(wrapper).vm.$emit('click');
+				await flushPromises();
+
+				const staged = insights.edits.create[0]!;
+				const options = staged.options as Record<string, any>;
+
+				expect(earlierNamesIn(options)).toEqual([]);
+				expect(queryFor(options)).toMatchObject({ query });
+
+				await wrapper.setProps({ panelKey: staged.id });
+				await flushPromises();
+
+				expect(wrapper.findComponent(VForm).props('modelValue')).toEqual(options);
+			}
+		);
+	});
+});
+
+describe('panel type picker', () => {
+	function setWindowWidth(width: number) {
+		Object.defineProperty(window, 'innerWidth', { value: width, configurable: true, writable: true });
+	}
+
+	afterEach(() => {
+		setWindowWidth(1024);
+	});
+
+	function settingsRow(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
+		return wrapper
+			.find('.panel-settings')
+			.attributes('style')
+			?.match(/grid-row: (\d+)/)?.[1];
+	}
+
+	it('lists the panel types in the order given, each with its preview or its icon', async () => {
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		const tiles = wrapper.findAll('button.panel-type');
+
+		expect(tiles.map((tile) => tile.find('v-text-overflow').attributes('text'))).toEqual([
+			'Label',
+			'Line Chart',
+			'Metric',
+			'Pie Chart',
+		]);
+
+		expect(tiles[0]!.find('.svg svg.label-preview').exists()).toBe(true);
+		expect(tiles[1]!.find('img').attributes('src')).toBe('/previews/line-chart.png');
+		expect(tiles[2]!.find('.fallback i').attributes('data-name')).toBe('functions');
+	});
+
+	it('chooses, switches and clears the type of a new panel, graying the other tiles', async () => {
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		const pressed = () => wrapper.findAll('button.panel-type').map((tile) => tile.attributes('aria-pressed'));
+
+		expect(pressed()).toEqual(['false', 'false', 'false', 'false']);
+
+		await chooseType(wrapper, 'metric');
+		expect(activeTypes(wrapper)).toEqual(['Metric']);
+		expect(pressed()).toEqual(['false', 'false', 'true', 'false']);
+		expect(wrapper.findAll('button.panel-type.gray')).toHaveLength(3);
+
+		await chooseType(wrapper, 'label');
+		expect(activeTypes(wrapper)).toEqual(['Label']);
+		expect(pressed()).toEqual(['true', 'false', 'false', 'false']);
+
+		await chooseType(wrapper, 'label');
+		expect(activeTypes(wrapper)).toEqual([]);
+		expect(pressed()).toEqual(['false', 'false', 'false', 'false']);
+		expect(wrapper.findAll('button.panel-type.gray')).toHaveLength(0);
+	});
+
+	it('shows no settings for a new panel until a type is chosen', async () => {
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		expect(wrapper.find('.panel-settings').exists()).toBe(false);
+		expect(fieldByPlaceholder(wrapper, 'panel_name_placeholder')).toBeUndefined();
+
+		await chooseType(wrapper, 'metric');
+
+		expect(optionsField(wrapper).exists()).toBe(true);
+		expect(fieldByPlaceholder(wrapper, 'panel_name_placeholder').exists()).toBe(true);
+	});
+
+	it.each([
+		['a saved panel whose type the role cannot update', PANEL_A, [perm('update', ['name'])], 'Metric'],
+		[
+			'a new panel whose type comes from a preset the role cannot write',
+			'+',
+			[perm('create', ['name'], false, { type: 'metric', dashboard: DASH_A })],
+			'Metric',
+		],
+	])('keeps the type of %s from clicks and keys', async (_name, panelKey, permissions, active) => {
+		const { wrapper } = mountEditor(panelKey, { permissions, panels: [panelFixture()] });
+		await flushPromises();
+
+		const tile = typeTile(wrapper, 'label');
+
+		expect(wrapper.findAll('button.panel-type').every((each) => each.attributes('disabled') !== undefined)).toBe(true);
+
+		await tile.trigger('click');
+		await tile.trigger('keydown', { key: 'Enter' });
+		await tile.trigger('keyup', { key: ' ' });
+		await flushPromises();
+
+		expect(activeTypes(wrapper)).toEqual([active]);
+	});
+
+	it.each([
+		[399, '4', '5'],
+		[400, '3', '3'],
+		[599, '3', '3'],
+		[600, '2', '3'],
+		[839, '2', '3'],
+		[840, '2', '2'],
+	])('opens the settings after the chosen row at a %ipx window', async (width, thirdRow, fourthRow) => {
+		setWindowWidth(width);
+
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		await chooseType(wrapper, 'metric');
+		expect(settingsRow(wrapper)).toBe(thirdRow);
+
+		await chooseType(wrapper, 'pie-chart');
+		expect(settingsRow(wrapper)).toBe(fourthRow);
+	});
+
+	it('moves the settings when the window is resized', async () => {
+		setWindowWidth(1024);
+
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		await chooseType(wrapper, 'pie-chart');
+		expect(settingsRow(wrapper)).toBe('2');
+
+		setWindowWidth(500);
+		window.dispatchEvent(new Event('resize'));
+		await flushPromises();
+
+		expect(settingsRow(wrapper)).toBe('3');
 	});
 });

@@ -1,4 +1,15 @@
-export type PanelFunction = 'count' | 'countDistinct' | 'avg' | 'avgDistinct' | 'sum' | 'sumDistinct' | 'min' | 'max';
+export const PANEL_FUNCTIONS = [
+	'count',
+	'countDistinct',
+	'avg',
+	'avgDistinct',
+	'sum',
+	'sumDistinct',
+	'min',
+	'max',
+] as const;
+
+export type PanelFunction = (typeof PANEL_FUNCTIONS)[number];
 
 export type BaseConditionalFillOperators = '=' | '!=' | '>' | '>=' | '<' | '<=';
 
