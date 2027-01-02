@@ -631,6 +631,7 @@ errors:
   METHOD_NOT_ALLOWED: Method not allowed
   REQUESTS_EXCEEDED: Requests limit reached
   CONTENT_TOO_LARGE: Submitted item/file is too large
+  DASHBOARD_DUPLICATE_POST_COMMIT_FAILED: The dashboard was copied. Do not retry the copy.
 security: Security
 value_hashed: Value Securely Hashed
 bookmark_name: Bookmark name...
@@ -872,8 +873,9 @@ search_dashboard: Search Dashboard...
 export_dashboard: Export Dashboard
 duplicate_dashboard: Duplicate Dashboard
 dashboard_copy_name: '{name} (copy)'
-duplicate_dashboard_failed: Couldn't duplicate the dashboard
-duplicate_dashboard_saved: The copy was saved, but a step after saving failed. Don't duplicate the dashboard again.
+duplicate_dashboard_saved_cache: Ask your system administrator to clear the cache.
+duplicate_dashboard_saved_read: Refresh the dashboard list to find it.
+duplicate_dashboard_unknown_copy: The dashboard may have been copied. Check the dashboard list. If the copy is missing, contact your system administrator before trying again.
 dashboard_name: Dashboard Name
 no_data: No Data
 no_data_in_flow: No data was produced or accessed within this Flow

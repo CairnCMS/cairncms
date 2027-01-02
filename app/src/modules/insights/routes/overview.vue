@@ -226,7 +226,7 @@
 </template>
 
 <script setup lang="ts">
-import api from '@/api';
+import api, { type RequestError } from '@/api';
 import { Header, Sort } from '@/components/v-table/types';
 import { useImportAllowed } from '@/composables/use-import-allowed';
 import { router } from '@/router';
@@ -235,11 +235,13 @@ import { useInsightsStore } from '@/stores/insights';
 import { usePermissionsStore } from '@/stores/permissions';
 import { useUserStore } from '@/stores/user';
 import { Dashboard } from '@/types/insights';
+import { SnackbarRaw } from '@/types/notifications';
 import { exportDashboards } from '@/utils/export-dashboards';
 import { notify } from '@/utils/notify';
 import { unexpectedError } from '@/utils/unexpected-error';
 import BasicImportSidebarDetail from '@/views/private/components/basic-import-sidebar-detail.vue';
-import { sortBy } from 'lodash';
+import type { AxiosResponse } from 'axios';
+import { isPlainObject, sortBy } from 'lodash';
 import { computed, ref, Ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import DashboardDialog from '../components/dashboard-dialog.vue';
@@ -358,25 +360,74 @@ function navigateToDashboard({ item: dashboard }: { item: Dashboard }) {
 
 const duplicating = ref<string | null>(null);
 
+type DuplicateOutcome = { notice: SnackbarRaw } | { refusal: RequestError };
+
+/**
+ * Never sends the copy again. A response that doesn't prove the outcome leaves the user to check before retrying.
+ */
 async function duplicateDashboard(dashboard: Dashboard, close: () => void) {
 	duplicating.value = dashboard.id;
 
 	try {
-		await api.post(`/dashboards/${dashboard.id}/duplicate`, copyNameBody(dashboard));
-		await insightsStore.hydrate();
-	} catch (error: any) {
-		const failure = error?.response?.data?.errors?.[0];
+		const outcome = await api
+			.post(`/dashboards/${dashboard.id}/duplicate`, copyNameBody(dashboard))
+			.then(copiedOutcome, failedOutcome);
 
-		if (failure?.extensions?.code === 'DASHBOARD_DUPLICATE_POST_COMMIT_FAILED') {
-			await insightsStore.hydrate();
-			notify({ title: t('duplicate_dashboard_saved'), type: 'warning' });
-		} else {
-			notify({ title: t('duplicate_dashboard_failed'), text: failure?.message, type: 'error' });
+		if ('refusal' in outcome) {
+			unexpectedError(outcome.refusal);
+			return;
 		}
+
+		notify(outcome.notice);
+		await insightsStore.hydrate();
 	} finally {
 		duplicating.value = null;
 		close();
 	}
+}
+
+function copiedOutcome(response: AxiosResponse): DuplicateOutcome {
+	if (response.status === 204 || (response.status === 200 && isPlainObject(response.data?.data))) {
+		return { notice: { title: t('item_create_success', 1) } };
+	}
+
+	return unknownOutcome();
+}
+
+function failedOutcome(error: any): DuplicateOutcome {
+	const failure = error?.response?.data?.errors?.[0];
+	const status = error?.response?.status;
+
+	if (failure?.extensions?.code === 'DASHBOARD_DUPLICATE_POST_COMMIT_FAILED') {
+		const guidance: Record<string, string> = {
+			cache: t('duplicate_dashboard_saved_cache'),
+			read: t('duplicate_dashboard_saved_read'),
+		};
+
+		return {
+			notice: {
+				title: t('errors.DASHBOARD_DUPLICATE_POST_COMMIT_FAILED'),
+				text: guidance[failure.extensions.phase],
+				type: 'warning',
+				dialog: true,
+			},
+		};
+	}
+
+	if (failure && typeof status === 'number' && status >= 400 && status < 500) return { refusal: error };
+
+	return unknownOutcome();
+}
+
+function unknownOutcome(): DuplicateOutcome {
+	return {
+		notice: {
+			title: t('unexpected_error'),
+			text: t('duplicate_dashboard_unknown_copy'),
+			type: 'warning',
+			dialog: true,
+		},
+	};
 }
 
 const exporting = ref(false);

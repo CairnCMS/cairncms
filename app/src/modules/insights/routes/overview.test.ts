@@ -1,20 +1,24 @@
 import { createTestingPinia } from '@pinia/testing';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { saveAs } from 'file-saver';
-import { setActivePinia } from 'pinia';
+import { getActivePinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, type Component } from 'vue';
 import { createI18n } from 'vue-i18n';
 import RealCheckbox from '@/components/v-checkbox.vue';
+import VError from '@/components/v-error.vue';
 import RealTable from '@/components/v-table/v-table.vue';
 import { useFieldsStore } from '@/stores/fields';
 import { useInsightsStore } from '@/stores/insights';
+import { useNotificationsStore } from '@/stores/notifications';
 import { usePermissionsStore } from '@/stores/permissions';
 import { useServerStore } from '@/stores/server';
 import { useUserStore } from '@/stores/user';
 import { notify } from '@/utils/notify';
 import { unexpectedError } from '@/utils/unexpected-error';
 import BasicImportSidebarDetail from '@/views/private/components/basic-import-sidebar-detail.vue';
+import NotificationDialogs from '@/views/private/components/notification-dialogs.vue';
+import NotificationsGroup from '@/views/private/components/notifications-group.vue';
 import Overview from './overview.vue';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }));
@@ -41,8 +45,12 @@ const i18n = createI18n({
 	messages: {
 		'en-US': {
 			dashboard_copy_name: '{name} (copy)',
-			duplicate_dashboard_failed: 'Duplicate failed',
-			duplicate_dashboard_saved: 'Copy saved',
+			item_create_success: 'Item Created | Items Created',
+			unexpected_error: 'Unexpected Error',
+			errors: { DASHBOARD_DUPLICATE_POST_COMMIT_FAILED: 'Copied, do not retry' },
+			duplicate_dashboard_saved_cache: 'Cache guidance',
+			duplicate_dashboard_saved_read: 'Read guidance',
+			duplicate_dashboard_unknown_copy: 'Check with an administrator',
 			batch_delete_confirm: 'none | Delete this one? | Delete these {count}?',
 		},
 	},
@@ -91,13 +99,19 @@ const VInput = defineComponent({
 	template: '<input class="search" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
 });
 
-type Access = { admin?: boolean; granted?: string[]; createFields?: string[]; realTable?: boolean };
+type Access = {
+	admin?: boolean;
+	granted?: string[];
+	createFields?: string[];
+	realTable?: boolean;
+	realStores?: boolean;
+};
 
 function mountOverview(
 	dashboards: Record<string, any>[],
-	{ admin = false, granted, createFields = ['*'], realTable = false }: Access = {}
+	{ admin = false, granted, createFields = ['*'], realTable = false, realStores = false }: Access = {}
 ) {
-	const pinia = createTestingPinia({ createSpy: vi.fn });
+	const pinia = createTestingPinia({ createSpy: vi.fn, stubActions: !realStores });
 	setActivePinia(pinia);
 
 	(useUserStore() as any).currentUser = { role: { id: 'role-1', admin_access: admin } };
@@ -182,8 +196,8 @@ beforeEach(() => {
 	api.post.mockReset();
 	api.delete.mockReset();
 	deactivate.mockClear();
-	vi.mocked(notify).mockClear();
-	vi.mocked(unexpectedError).mockClear();
+	vi.mocked(notify).mockReset();
+	vi.mocked(unexpectedError).mockReset();
 	vi.mocked(saveAs).mockClear();
 });
 
@@ -329,7 +343,7 @@ describe('duplicate', () => {
 	])(
 		'posts to the duplicate endpoint for %s, naming the copy only when the name is writable',
 		async (_name, access, body) => {
-			api.post.mockResolvedValue({ data: { data: { id: 'd9' } } });
+			api.post.mockResolvedValue({ status: 200, data: { data: { id: 'd9' } } });
 			const wrapper = mountOverview([SALES], access);
 
 			await rowItem(wrapper, 'd1', 'duplicate').trigger('click');
@@ -346,7 +360,7 @@ describe('duplicate', () => {
 		['fits the column in characters, though not in UTF-16 units', wide.repeat(248), true],
 		['would overflow the column by one character', 'a'.repeat(249), false],
 	])('names the copy only when its whole translated name %s', async (_name, source, named) => {
-		api.post.mockResolvedValue({ data: { data: { id: 'd9' } } });
+		api.post.mockResolvedValue({ status: 200, data: { data: { id: 'd9' } } });
 		const wrapper = mountOverview([{ ...SALES, name: source }], { admin: true });
 		vi.mocked(useFieldsStore().getField).mockReturnValue({ schema: { max_length: 255 } } as any);
 
@@ -356,10 +370,19 @@ describe('duplicate', () => {
 		expect(api.post).toHaveBeenCalledWith('/dashboards/d1/duplicate', named ? { name: `${source} (copy)` } : {});
 	});
 
-	it.each([
-		['a 200 with the copy', { data: { data: { id: 'd9' } } }],
-		['a 204 for a copy the role cannot read', { status: 204, data: '' }],
-	])('refreshes the list, clears the spinner and closes the menu after %s', async (_name, response) => {
+	async function duplicateSales(settle: (post: typeof api.post) => void, access: Access = {}) {
+		settle(api.post);
+		const wrapper = mountOverview([SALES], access);
+
+		await rowItem(wrapper, 'd1', 'duplicate').trigger('click');
+		await flushPromises();
+
+		return wrapper;
+	}
+
+	const created = { title: 'Item Created' };
+
+	it('confirms a copy answered with 200, then refreshes the list, clears the spinner and closes the menu', async () => {
 		let resolve!: (value: unknown) => void;
 		api.post.mockReturnValue(new Promise((done) => (resolve = done)));
 		const wrapper = mountOverview([SALES]);
@@ -367,46 +390,112 @@ describe('duplicate', () => {
 		await rowItem(wrapper, 'd1', 'duplicate').trigger('click');
 		expect(wrapper.find('.row-d1 .spinner').exists()).toBe(true);
 
-		resolve(response);
-		await flushPromises();
-
-		expect(useInsightsStore().hydrate).toHaveBeenCalledTimes(1);
-		expect(wrapper.find('.row-d1 .spinner').exists()).toBe(false);
-		expect(deactivate).toHaveBeenCalledTimes(1);
-		expect(notify).not.toHaveBeenCalled();
-	});
-
-	it.each([
-		[
-			'a refused copy',
-			{
-				response: {
-					data: { errors: [{ message: 'Would change the copy.', extensions: { code: 'INVALID_PAYLOAD' } }] },
-				},
-			},
-			'Would change the copy.',
-		],
-		['a request that never reached the server', new Error('Network Error'), undefined],
-	])('shows one message for %s, clears the spinner and closes the menu', async (_name, error, text) => {
-		api.post.mockRejectedValue(error);
-		const wrapper = mountOverview([SALES]);
-
-		await rowItem(wrapper, 'd1', 'duplicate').trigger('click');
+		resolve({ status: 200, data: { data: { id: 'd9', name: 'Sales (copy)' } } });
 		await flushPromises();
 
 		expect(notify).toHaveBeenCalledTimes(1);
-		expect(notify).toHaveBeenCalledWith({ title: 'Duplicate failed', text, type: 'error' });
-		expect(unexpectedError).not.toHaveBeenCalled();
-		expect(useInsightsStore().hydrate).not.toHaveBeenCalled();
+		expect(notify).toHaveBeenCalledWith(created);
+		expect(useInsightsStore().hydrate).toHaveBeenCalledTimes(1);
 		expect(wrapper.find('.row-d1 .spinner').exists()).toBe(false);
 		expect(deactivate).toHaveBeenCalledTimes(1);
 	});
 
-	it.each(['cache', 'actions', 'cache_and_actions', 'read'])(
-		'refreshes the list and says the copy was saved after a %s failure past commit',
-		async (phase) => {
-			api.post.mockRejectedValue({
+	it('confirms a copy the role can read only part of, even without its id', async () => {
+		await duplicateSales((post) => post.mockResolvedValue({ status: 200, data: { data: { name: 'Sales (copy)' } } }));
+
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledWith(created);
+		expect(useInsightsStore().hydrate).toHaveBeenCalledTimes(1);
+	});
+
+	it('confirms a copy answered with 204 the same way', async () => {
+		await duplicateSales((post) => post.mockResolvedValue({ status: 204, data: '' }));
+
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledWith(created);
+		expect(useInsightsStore().hydrate).toHaveBeenCalledTimes(1);
+		expect(deactivate).toHaveBeenCalledTimes(1);
+	});
+
+	it('still confirms the copy when the refresh after it fails', async () => {
+		api.get.mockRejectedValue(new Error('Network Error'));
+
+		await duplicateSales((post) => post.mockResolvedValue({ status: 200, data: { data: { id: 'd9' } } }), {
+			realStores: true,
+		});
+
+		expect(api.get).toHaveBeenCalled();
+		expect(useInsightsStore().dashboards).toEqual([]);
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledWith(created);
+	});
+
+	it.each([
+		['a 400', 400, 'INVALID_PAYLOAD', 'Would change the copy.'],
+		['a 403', 403, 'FORBIDDEN', "You don't have permission to access this."],
+	])(
+		'reports a copy refused with %s through the standard error handler, without a refresh',
+		async (_name, status, code, message) => {
+			const error = { response: { status, data: { errors: [{ message, extensions: { code } }] } } };
+			const wrapper = await duplicateSales((post) => post.mockRejectedValue(error));
+
+			expect(api.post).toHaveBeenCalledTimes(1);
+			expect(unexpectedError).toHaveBeenCalledTimes(1);
+			expect(unexpectedError).toHaveBeenCalledWith(error);
+			expect(notify).not.toHaveBeenCalled();
+			expect(useInsightsStore().hydrate).not.toHaveBeenCalled();
+			expect(wrapper.find('.row-d1 .spinner').exists()).toBe(false);
+			expect(deactivate).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	const unknown = { title: 'Unexpected Error', text: 'Check with an administrator', type: 'warning', dialog: true };
+
+	it.each([
+		['a request that got no response', (post: typeof api.post) => post.mockRejectedValue(new Error('Network Error'))],
+		[
+			'a gateway timeout page',
+			(post: typeof api.post) =>
+				post.mockRejectedValue({ response: { status: 504, data: '<html>Gateway Timeout</html>' } }),
+		],
+		[
+			'a server error',
+			(post: typeof api.post) =>
+				post.mockRejectedValue({
+					response: {
+						status: 500,
+						data: { errors: [{ message: 'Internal', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] },
+					},
+				}),
+		],
+		[
+			'a login page answered with 200',
+			(post: typeof api.post) => post.mockResolvedValue({ status: 200, data: '<html>Sign in</html>' }),
+		],
+		[
+			'a JSON body without a dashboard, answered with 200',
+			(post: typeof api.post) => post.mockResolvedValue({ status: 200, data: { data: null } }),
+		],
+	])('warns that the copy may have been saved after %s, and refreshes once', async (_name, settle) => {
+		const wrapper = await duplicateSales(settle);
+
+		expect(api.post).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledWith(unknown);
+		expect(unexpectedError).not.toHaveBeenCalled();
+		expect(useInsightsStore().hydrate).toHaveBeenCalledTimes(1);
+		expect(wrapper.find('.row-d1 .spinner').exists()).toBe(false);
+		expect(deactivate).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		['cache', 'Cache guidance'],
+		['read', 'Read guidance'],
+	])('keeps a warning with guidance after a %s failure past commit, and refreshes once', async (phase, text) => {
+		await duplicateSales((post) =>
+			post.mockRejectedValue({
 				response: {
+					status: 500,
 					data: {
 						errors: [
 							{
@@ -416,18 +505,112 @@ describe('duplicate', () => {
 						],
 					},
 				},
-			});
+			})
+		);
 
-			const wrapper = mountOverview([SALES]);
+		expect(api.post).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(notify).toHaveBeenCalledWith({ title: 'Copied, do not retry', text, type: 'warning', dialog: true });
+		expect(useInsightsStore().hydrate).toHaveBeenCalledTimes(1);
+		expect(deactivate).toHaveBeenCalledTimes(1);
+	});
+});
 
-			await rowItem(wrapper, 'd1', 'duplicate').trigger('click');
-			await flushPromises();
+describe('what the user sees after a copy', () => {
+	function mountNotices() {
+		const global = {
+			plugins: [i18n, getActivePinia()!],
+			components: { VError },
+			stubs: {
+				'v-dialog': { template: '<div class="dialog"><slot /></div>' },
+				'v-card': { template: '<div><slot /></div>' },
+				'v-card-title': { template: '<h2><slot /></h2>' },
+				'v-card-text': { template: '<p class="dialog-text"><slot /></p>' },
+				'v-card-actions': { template: '<div><slot /></div>' },
+				'v-button': VButton,
+				'notification-item': false,
+			},
+			directives: { tooltip: {} },
+		};
 
-			expect(useInsightsStore().hydrate).toHaveBeenCalledTimes(1);
-			expect(notify).toHaveBeenCalledWith({ title: 'Copy saved', type: 'warning' });
-			expect(deactivate).toHaveBeenCalledTimes(1);
-		}
-	);
+		return { dialogs: mount(NotificationDialogs, { global }), snackbars: mount(NotificationsGroup, { global }) };
+	}
+
+	async function duplicateWith(settle: (post: typeof api.post) => void) {
+		const actual = await vi.importActual<typeof import('@/utils/unexpected-error')>('@/utils/unexpected-error');
+
+		vi.mocked(notify).mockImplementation((notice) => useNotificationsStore().add(notice));
+		vi.mocked(unexpectedError).mockImplementation(actual.unexpectedError);
+		api.get.mockResolvedValue({ data: { data: [] } });
+		settle(api.post);
+
+		const wrapper = mountOverview([SALES], { realStores: true });
+		const notices = mountNotices();
+
+		await rowItem(wrapper, 'd1', 'duplicate').trigger('click');
+		await flushPromises();
+
+		return notices;
+	}
+
+	it('shows a confirmed copy as a brief notice', async () => {
+		const { dialogs, snackbars } = await duplicateWith((post) =>
+			post.mockResolvedValue({ status: 200, data: { data: { id: 'd9' } } })
+		);
+
+		expect(snackbars.text()).toContain('Item Created');
+		expect(dialogs.find('.dialog').exists()).toBe(false);
+	});
+
+	it.each([
+		[
+			'a refused copy, with the server reason',
+			(post: typeof api.post) =>
+				post.mockRejectedValue({
+					response: {
+						status: 400,
+						data: { errors: [{ message: 'Would change the copy.', extensions: { code: 'INVALID_PAYLOAD' } }] },
+					},
+				}),
+			'Invalid payload',
+			'[INVALID_PAYLOAD] Would change the copy.',
+		],
+		[
+			'an unknown outcome, with the advice to check with an administrator',
+			(post: typeof api.post) => post.mockRejectedValue({ response: { status: 504, data: '<html>Timeout</html>' } }),
+			'Unexpected Error',
+			'Check with an administrator',
+		],
+		[
+			'a failed cache purge after the copy was saved, with the recovery guidance',
+			(post: typeof api.post) =>
+				post.mockRejectedValue({
+					response: {
+						status: 500,
+						data: {
+							errors: [
+								{
+									message: 'Saved',
+									extensions: { code: 'DASHBOARD_DUPLICATE_POST_COMMIT_FAILED', committed: true, phase: 'cache' },
+								},
+							],
+						},
+					},
+				}),
+			'Copied, do not retry',
+			'Cache guidance',
+		],
+	])('shows %s until the user dismisses it', async (_name, settle, title, text) => {
+		const { dialogs, snackbars } = await duplicateWith(settle);
+
+		expect(dialogs.find('h2').text()).toBe(title);
+		expect(dialogs.find('.dialog-text').text()).toBe(text);
+		expect(snackbars.text()).toBe('');
+
+		await dialogs.find('button').trigger('click');
+
+		expect(dialogs.find('.dialog').exists()).toBe(false);
+	});
 });
 
 describe('export', () => {
@@ -474,16 +657,24 @@ describe('export', () => {
 	});
 
 	it('exports only the selected dashboards the search still shows', async () => {
-		api.get.mockResolvedValue({ data: { data: [] } });
+		api.get.mockImplementation(async (url: string, { params }: { params: Record<string, any> }) =>
+			params.page > 1 || url !== '/dashboards' ? { data: { data: [] } } : { data: { data: [SALES, SUPPORT] } }
+		);
+
 		const wrapper = mountOverview([SALES, SUPPORT, ARCHIVE]);
 
 		await select(wrapper, ['d1', 'd2', 'd3']);
 		await searchFor(wrapper, 's');
+
+		expect(names(wrapper)).toEqual(['Sales', 'support']);
+
 		await wrapper.find('.action-export').trigger('click');
 		await flushPromises();
 
 		expect(api.get.mock.calls[0]![1].params.filter).toEqual({ id: { _in: ['d1', 'd2'] } });
-		expect(saveAs).toHaveBeenCalledTimes(1);
+
+		const [file] = vi.mocked(saveAs).mock.calls[0]! as [Blob, string];
+		expect(JSON.parse(await file.text()).map(({ name }: { name: string }) => name)).toEqual(['Sales', 'support']);
 	});
 });
 
