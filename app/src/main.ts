@@ -1,6 +1,7 @@
 /* eslint-disable no-console -- Application startup owns browser diagnostics, timing, and the Vue error handler. */
 
 import { getVueComponentName } from '@/utils/get-vue-component-name';
+import { createHead } from '@unhead/vue/client';
 import { createPinia } from 'pinia';
 import { createApp } from 'vue';
 import App from './app.vue';
@@ -27,6 +28,7 @@ async function init() {
 	app.use(router);
 	app.use(i18n);
 	app.use(createPinia());
+	app.use(createHead());
 
 	app.config.errorHandler = (err, vm, info) => {
 		const source = getVueComponentName(vm);

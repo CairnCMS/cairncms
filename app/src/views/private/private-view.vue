@@ -96,10 +96,10 @@
 import VResizeable, { type ResizeableOptions } from '@/components/v-resizeable.vue';
 import { useElementSize, useSync } from '@cairncms/composables';
 import { useLocalStorage } from '@/composables/use-local-storage';
-import { useTitle } from '@/composables/use-title';
 import { useWindowSize } from '@/composables/use-window-size';
 import { useAppStore } from '@/stores/app';
 import { useUserStore } from '@/stores/user';
+import { useHead } from '@unhead/vue';
 import { debounce } from 'lodash';
 import { storeToRefs } from 'pinia';
 import { computed, nextTick, provide, ref, toRefs, watch } from 'vue';
@@ -123,6 +123,7 @@ const SIZES = {
 
 interface Props {
 	title?: string | null;
+	tabTitle?: string | null;
 	smallHeader?: boolean;
 	headerShadow?: boolean;
 	sidebarShadow?: boolean;
@@ -132,6 +133,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
 	title: null,
+	tabTitle: null,
 	smallHeader: false,
 	headerShadow: true,
 	sidebarShadow: false,
@@ -235,7 +237,7 @@ watch(splitViewWritable, async (splitView) => {
 	}
 });
 
-const { title } = toRefs(props);
+const { title, tabTitle } = toRefs(props);
 const navOpen = ref(false);
 const userStore = useUserStore();
 const appStore = useAppStore();
@@ -260,7 +262,7 @@ router.afterEach(() => {
 	fullScreen.value = false;
 });
 
-useTitle(title);
+useHead(() => ({ title: tabTitle.value ?? title.value }));
 
 function updateModuleNavWidth(width: number) {
 	moduleNavCurrentWidth.value = width;

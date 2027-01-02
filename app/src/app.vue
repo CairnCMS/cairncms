@@ -27,6 +27,7 @@ import { useServerStore } from '@/stores/server';
 import { useUserStore } from '@/stores/user';
 import { setFavicon } from '@/utils/set-favicon';
 import { User } from '@cairncms/types';
+import { useHead } from '@unhead/vue';
 import { StyleValue, computed, onMounted, onUnmounted, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { startIdleTracking, stopIdleTracking } from './idle';
@@ -78,13 +79,13 @@ watch(
 	{ immediate: true }
 );
 
-watch(
-	() => serverStore.info?.project?.project_name,
-	(projectName) => {
-		document.title = projectName || 'CairnCMS';
-	},
-	{ immediate: true }
-);
+useHead(() => {
+	const projectName = serverStore.info?.project?.project_name || 'CairnCMS';
+
+	return {
+		titleTemplate: (title?: string) => (title ? `${title} · ${projectName}` : projectName),
+	};
+});
 
 const customCSS = computed(() => {
 	return serverStore.info?.project?.custom_css || '';

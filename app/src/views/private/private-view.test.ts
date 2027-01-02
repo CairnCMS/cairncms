@@ -1,4 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
+import { createHead, renderDOMHead } from '@unhead/vue/client';
 import { config, mount } from '@vue/test-utils';
 import { GlobalMountOptions } from '@vue/test-utils/dist/types';
 import { setActivePinia } from 'pinia';
@@ -19,9 +20,19 @@ const i18n = createI18n({ legacy: false });
 vi.spyOn(i18n.global, 't').mockImplementation((key: any) => key);
 
 const global: GlobalMountOptions = {
-	plugins: [i18n],
+	plugins: [i18n, createHead()],
 	stubs: ['v-button', 'v-info', 'v-nav', 'v-overlay'],
 };
+
+async function mountWithHead(props: Record<string, unknown>) {
+	const head = createHead();
+	const wrapper = mount(PrivateView, { props, global: { ...global, plugins: [i18n, head] }, shallow: true });
+
+	await nextTick();
+	await renderDOMHead(head);
+
+	return { wrapper, head };
+}
 
 function setWindowWidth(width: number) {
 	Object.defineProperty(window, 'innerWidth', { value: width, configurable: true, writable: true });
@@ -155,4 +166,24 @@ test('falls back to the minimum width when stored main width is not numeric', ()
 	});
 
 	expect(wrapper.findComponent(VResizeable).props('width')).toBe(590);
+});
+
+test('uses the heading as the tab title', async () => {
+	await mountWithHead({ title: 'Articles' });
+
+	expect(document.title).toBe('Articles');
+});
+
+test('uses the tab title instead of the heading, including one that changes after the first render', async () => {
+	const { wrapper, head } = await mountWithHead({
+		title: 'Editing in Articles',
+		tabTitle: 'Articles | Editing in Articles',
+	});
+
+	expect(document.title).toBe('Articles | Editing in Articles');
+
+	await wrapper.setProps({ tabTitle: 'Articles | Sample' });
+	await renderDOMHead(head);
+
+	expect(document.title).toBe('Articles | Sample');
 });
