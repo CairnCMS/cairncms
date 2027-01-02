@@ -171,6 +171,36 @@ describe('system-flow-secret', () => {
 		expect(checkedSource(reference)).toBe('Flow secret');
 	});
 
+	it('shows a stored number in Value mode', () => {
+		const { wrapper } = mountControl({ value: 123, field: 'value' });
+
+		expect(checkedSource(wrapper)).toBe('Value');
+		expect(input(wrapper).props('modelValue')).toBe(123);
+		expect(nativeInput(wrapper).element.value).toBe('123');
+	});
+
+	it('keeps a stored number across Flow secret and back, with each emitted value fed back to it', async () => {
+		const { wrapper } = mountControl({ value: 123, field: 'value' });
+
+		await useFlowSecret(wrapper);
+		expect(lastEmitted(wrapper)).toEqual([{ $flowSecret: '' }]);
+		await wrapper.setProps({ value: { $flowSecret: '' } });
+
+		await chooseSource(wrapper, 'Value');
+		expect(lastEmitted(wrapper)).toEqual([123]);
+		await wrapper.setProps({ value: 123 });
+
+		expect(nativeInput(wrapper).element.value).toBe('123');
+	});
+
+	it('emits typed text over a stored number as a string, as the plain input does', async () => {
+		const { wrapper } = mountControl({ value: 123, field: 'value' });
+
+		await typeInto(wrapper, '1234');
+
+		expect(lastEmitted(wrapper)).toEqual(['1234']);
+	});
+
 	it.each([
 		['a value', 'https://api.example.com', null],
 		['a value', 'https://api.example.com', undefined],

@@ -88,7 +88,7 @@ const values = inject('values', ref<Record<string, unknown>>({}));
 const naming = inject(flowSecretNamingKey, ref({ flowName: null, stepName: null }));
 
 const mode = ref<Mode>('value');
-const text = ref<string | null>(null);
+const text = ref<string | number | null>(null);
 const name = ref('');
 
 const isFlowSecret = computed(() => mode.value === 'flowSecret');
@@ -117,7 +117,8 @@ watch(
 			const stored = value[FLOW_SECRET_MARKER];
 			mode.value = 'flowSecret';
 			name.value = typeof stored === 'string' ? stored : '';
-		} else if (typeof value === 'string') {
+		} else if (typeof value === 'string' || typeof value === 'number') {
+			// Paste Raw Value parses JSON, so a pasted number arrives as a number and stays one.
 			mode.value = 'value';
 			text.value = value;
 		} else {
@@ -143,7 +144,7 @@ function formatInput(event: Event) {
 	input.setSelectionRange(selectionStart, selectionEnd);
 }
 
-function setText(next: string | null) {
+function setText(next: string | number | null) {
 	text.value = next;
 	emit('input', next);
 }
