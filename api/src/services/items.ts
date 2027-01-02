@@ -162,6 +162,8 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 				throw opts.preMutationException;
 			}
 
+			opts.onEffectivePayload?.(payloadWithPresets);
+
 			const {
 				payload: payloadWithM2O,
 				revisions: revisionsM2O,
@@ -237,15 +239,18 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 					schema: this.schema,
 				});
 
-				const activity = await activityService.createOne({
-					action: Action.CREATE,
-					user: this.accountability!.user,
-					collection: this.collection,
-					ip: this.accountability!.ip,
-					user_agent: this.accountability!.userAgent,
-					origin: this.accountability!.origin,
-					item: primaryKey,
-				});
+				const activity = await activityService.createOne(
+					{
+						action: Action.CREATE,
+						user: this.accountability!.user,
+						collection: this.collection,
+						ip: this.accountability!.ip,
+						user_agent: this.accountability!.userAgent,
+						origin: this.accountability!.origin,
+						item: primaryKey,
+					},
+					{ ...opts.auditOptions }
+				);
 
 				// If revisions are tracked, create revisions record
 				if (this.schema.collections[this.collection]!.accountability === 'all') {
@@ -256,19 +261,22 @@ export class ItemsService<Item extends AnyItem = AnyItem> implements AbstractSer
 
 					const revisionDelta = await payloadService.prepareDelta(payloadAfterHooks);
 
-					const revision = await revisionsService.createOne({
-						activity: activity,
-						collection: this.collection,
-						item: primaryKey,
-						data: revisionDelta,
-						delta: revisionDelta,
-					});
+					const revision = await revisionsService.createOne(
+						{
+							activity: activity,
+							collection: this.collection,
+							item: primaryKey,
+							data: revisionDelta,
+							delta: revisionDelta,
+						},
+						{ ...opts.auditOptions }
+					);
 
 					// Make sure to set the parent field of the child-revision rows
 					const childrenRevisions = [...revisionsM2O, ...revisionsA2O, ...revisionsO2M];
 
 					if (childrenRevisions.length > 0) {
-						await revisionsService.updateMany(childrenRevisions, { parent: revision });
+						await revisionsService.updateMany(childrenRevisions, { parent: revision }, { ...opts.auditOptions });
 					}
 
 					if (opts.onRevisionCreate) {

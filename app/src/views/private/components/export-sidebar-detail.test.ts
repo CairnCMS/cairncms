@@ -4,10 +4,13 @@ import { createTestingPinia } from '@pinia/testing';
 import { config, flushPromises, shallowMount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { defineComponent } from 'vue';
+import { defineComponent, nextTick } from 'vue';
 import { createI18n } from 'vue-i18n';
+import { usePermissionsStore } from '@/stores/permissions';
 import { useServerStore } from '@/stores/server';
+import { useUserStore } from '@/stores/user';
 import { downloadLocalExport } from '@/utils/download-local-export';
+import BasicImportSidebarDetail from './basic-import-sidebar-detail.vue';
 import ExportSidebarDetail from './export-sidebar-detail.vue';
 
 const apiGet = vi.fn();
@@ -52,7 +55,21 @@ const selectPassthrough = defineComponent({
 
 type ExportSidebarProps = Partial<InstanceType<typeof ExportSidebarDetail>['$props']>;
 
-function mountExportSidebar(props: ExportSidebarProps = {}, queryLimit?: { default: number; max: number }) {
+const importFormStubs = {
+	BasicImportSidebarDetail: false,
+	'v-input': { template: '<div><slot name="prepend" /><slot name="input" /><slot name="append" /></div>' },
+	'v-button': {
+		props: { disabled: { type: Boolean, default: false } },
+		emits: ['click'],
+		template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
+	},
+};
+
+function mountExportSidebar(
+	props: ExportSidebarProps = {},
+	queryLimit?: { default: number; max: number },
+	importInto?: string[]
+) {
 	const pinia = createTestingPinia({ createSpy: vi.fn });
 	setActivePinia(pinia);
 
@@ -60,12 +77,19 @@ function mountExportSidebar(props: ExportSidebarProps = {}, queryLimit?: { defau
 		useServerStore().info.queryLimit = queryLimit;
 	}
 
+	if (importInto) {
+		(useUserStore() as any).currentUser = { role: { id: 'role-1', admin_access: false } };
+
+		vi.mocked(usePermissionsStore().hasPermission).mockImplementation((collection) => importInto.includes(collection));
+	}
+
 	return shallowMount(ExportSidebarDetail, {
 		props: { collection: 'articles', ...props },
 		global: {
 			plugins: [i18n, pinia],
 			components: { VDrawer: drawerPassthrough, VSelect: selectPassthrough },
-			stubs: { VDrawer: false, VSelect: false },
+			stubs: { VDrawer: false, VSelect: false, ...(importInto ? importFormStubs : {}) },
+			directives: { tooltip: {} },
 			provide: {
 				[STORES_INJECT]: {
 					useCollectionsStore: () => ({ collections: [] }),
@@ -269,5 +293,121 @@ describe('export sidebar query limit forcing', () => {
 		expect(call[2]).toMatchObject({ limit: 5 });
 		expect(call[3]).toBe(10);
 		expect(apiPost).not.toHaveBeenCalled();
+	});
+});
+
+describe('export sidebar import', () => {
+	test('imports through the shared import form for a user who can import, and passes its refresh on', async () => {
+		const wrapper = mountExportSidebar();
+		(useUserStore() as any).currentUser = { role: { id: 'role-1', admin_access: true } };
+		await nextTick();
+
+		const form = wrapper.findComponent(BasicImportSidebarDetail);
+
+		expect(form.exists()).toBe(true);
+		expect(form.props('collection')).toBe('articles');
+		expect(form.element.nextElementSibling?.tagName).toBe('V-DIVIDER');
+
+		form.vm.$emit('refresh');
+
+		expect(wrapper.emitted('refresh')).toHaveLength(1);
+	});
+
+	test('shows no import controls or divider to a user who cannot import', () => {
+		const wrapper = mountExportSidebar({}, undefined, []);
+
+		expect(wrapper.find('input[type="file"]').exists()).toBe(false);
+		expect(importDivider(wrapper)).toBe(false);
+	});
+
+	const importDivider = (wrapper: ReturnType<typeof mountExportSidebar>) =>
+		Array.from(wrapper.find('.fields').element.children).some((child) => child.tagName === 'V-DIVIDER');
+
+	const importable = ['articles', 'products'];
+	const chosen = () => new File(['[{"title":"Hello"}]'], 'article.json', { type: 'application/json' });
+
+	async function chooseFile(wrapper: ReturnType<typeof mountExportSidebar>) {
+		const input = wrapper.find('input[type="file"]');
+		const file = chosen();
+		Object.defineProperty(input.element, 'files', { value: { length: 1, item: () => file }, configurable: true });
+		await input.trigger('change');
+	}
+
+	const importButton = (wrapper: ReturnType<typeof mountExportSidebar>) =>
+		wrapper.findAll('button').find((button) => button.text().includes('import_data_button'))!;
+
+	const imported = () => apiPost.mock.calls.map(([path]) => path);
+
+	test('keeps a running import through a switch to a collection the user cannot import into, and back', async () => {
+		let finish!: (value: unknown) => void;
+		apiPost.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+		const wrapper = mountExportSidebar({}, undefined, importable);
+
+		await chooseFile(wrapper);
+		await importButton(wrapper).trigger('click');
+
+		await wrapper.setProps({ collection: 'categories' });
+
+		expect(wrapper.find('.uploading').exists()).toBe(false);
+		expect(wrapper.find('input[type="file"]').exists()).toBe(false);
+		expect(importDivider(wrapper)).toBe(false);
+
+		await wrapper.setProps({ collection: 'articles' });
+
+		expect(wrapper.find('.uploading').exists()).toBe(true);
+		expect(wrapper.find('input[type="file"]').exists()).toBe(false);
+		expect(importDivider(wrapper)).toBe(true);
+
+		finish({});
+		await flushPromises();
+
+		expect(imported()).toEqual(['/utils/import/articles']);
+		expect(wrapper.emitted('refresh')).toHaveLength(1);
+	});
+
+	test('leaves no file ready for another collection after an import that fails once the user has moved on', async () => {
+		let fail!: (reason: unknown) => void;
+		apiPost.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject))).mockResolvedValue({});
+		const wrapper = mountExportSidebar({}, undefined, importable);
+
+		await chooseFile(wrapper);
+		await importButton(wrapper).trigger('click');
+
+		await wrapper.setProps({ collection: 'categories' });
+		await wrapper.setProps({ collection: 'products' });
+
+		fail({ response: { status: 400, data: { errors: [{ extensions: { code: 'INVALID_PAYLOAD' } }] } } });
+		await flushPromises();
+
+		expect(wrapper.find('input[type="file"]').exists()).toBe(true);
+		expect(importButton(wrapper).attributes('disabled')).toBeDefined();
+
+		await importButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(imported()).toEqual(['/utils/import/articles']);
+	});
+
+	test('keeps the chosen file after a failed import, so the user can retry on the same collection', async () => {
+		apiPost
+			.mockRejectedValueOnce({
+				response: { status: 400, data: { errors: [{ extensions: { code: 'INVALID_PAYLOAD' } }] } },
+			})
+			.mockResolvedValue({});
+
+		const wrapper = mountExportSidebar({}, undefined, importable);
+
+		await chooseFile(wrapper);
+		await importButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(importButton(wrapper).attributes('disabled')).toBeUndefined();
+
+		await importButton(wrapper).trigger('click');
+		await flushPromises();
+
+		expect(imported()).toEqual(['/utils/import/articles', '/utils/import/articles']);
+		expect(((apiPost.mock.calls[1]![1] as FormData).get('file') as File).name).toBe('article.json');
+		expect(wrapper.emitted('refresh')).toHaveLength(1);
 	});
 });

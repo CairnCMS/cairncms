@@ -12,6 +12,7 @@ export * from './config-read-failed.js';
 export * from './config-schema-source.js';
 export * from './config-state-changed.js';
 export * from './config-unsupported-version.js';
+export * from './dashboard-duplicate-post-commit-failed.js';
 export * from './destructive-changes-required.js';
 export * from './graphql-validation.js';
 export * from './illegal-asset-transformation.js';

@@ -91,6 +91,8 @@
 				<div v-md="t('page_help_insights_dashboard')" class="page-description" />
 			</sidebar-detail>
 
+			<comments-sidebar-detail :key="primaryKey" collection="directus_dashboards" :primary-key="primaryKey" />
+
 			<refresh-sidebar-detail v-model="refreshInterval" @refresh="insightsStore.refresh(primaryKey)" />
 		</template>
 
@@ -217,6 +219,7 @@ import { useInsightsStore } from '@/stores/insights';
 import { usePermissionsStore } from '@/stores/permissions';
 import { normalizePanelOptions } from '@/utils/normalize-panel-options';
 import { pointOnLine } from '@/utils/point-on-line';
+import CommentsSidebarDetail from '@/views/private/components/comments-sidebar-detail.vue';
 import RefreshSidebarDetail from '@/views/private/components/refresh-sidebar-detail.vue';
 import type { Panel, PanelConfig } from '@cairncms/types';
 import { applyOptionsData } from '@cairncms/utils';

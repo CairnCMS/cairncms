@@ -1,5 +1,7 @@
-import { ForbiddenException } from '@cairncms/exceptions';
+import { ForbiddenException, InvalidPayloadException } from '@cairncms/exceptions';
 import express from 'express';
+import Joi from 'joi';
+import { DashboardDuplicatePostCommitFailedException } from '../exceptions/index.js';
 import { respond } from '../middleware/respond.js';
 import useCollection from '../middleware/use-collection.js';
 import { validateBatch } from '../middleware/validate-batch.js';
@@ -46,6 +48,44 @@ router.post(
 			}
 
 			throw error;
+		}
+
+		return next();
+	}),
+	respond
+);
+
+const duplicateSchema = Joi.object({
+	name: Joi.string().pattern(/\S/).messages({ 'string.pattern.base': '"name" must contain more than whitespace' }),
+});
+
+router.post(
+	'/:pk/duplicate',
+	asyncHandler(async (req, res, next) => {
+		const service = new DashboardsService({
+			accountability: req.accountability,
+			schema: req.schema,
+		});
+
+		const { error, value } = duplicateSchema.validate(req.body ?? {});
+
+		if (error) {
+			throw new InvalidPayloadException(error.message);
+		}
+
+		const key = await service.duplicate(req.params['pk']!, value);
+
+		// The responder processes exports before it checks for an empty result. A CSV export could fail after commit.
+		req.sanitizedQuery = {};
+
+		try {
+			res.locals['payload'] = { data: await service.readOne(key) };
+		} catch (error) {
+			if (error instanceof ForbiddenException) {
+				return next();
+			}
+
+			throw new DashboardDuplicatePostCommitFailedException('read');
 		}
 
 		return next();

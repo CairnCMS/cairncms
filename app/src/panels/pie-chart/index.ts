@@ -3,12 +3,14 @@ import { definePanel } from '@cairncms/utils';
 import { cssVar } from '@cairncms/utils/browser';
 import { computed } from 'vue';
 import PanelPieChart from './panel-pie-chart.vue';
+import PreviewSVG from './preview.svg?raw';
 
 export default definePanel({
 	id: 'pie-chart',
 	name: '$t:panels.piechart.name',
 	icon: 'pie_chart',
 	description: '$t:panels.piechart.description',
+	preview: PreviewSVG,
 	component: PanelPieChart,
 	query(options) {
 		if (!options.column) return;

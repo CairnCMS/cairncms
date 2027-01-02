@@ -53,13 +53,18 @@ vi.mock('vue-router', async (importOriginal) => ({
 	onBeforeRouteLeave: vi.fn(),
 }));
 
+const { panelTypes } = vi.hoisted(() => ({
+	panelTypes: [
+		{ id: 'label', name: 'Label', icon: 'title', options: null, preview: '<svg class="label-preview"></svg>' },
+		{ id: 'line-chart', name: 'Line Chart', icon: 'show_chart', options: null, preview: '/previews/line-chart.png' },
+		{ id: 'metric', name: 'Metric', icon: 'functions', options: null },
+		{ id: 'pie-chart', name: 'Pie Chart', icon: 'pie_chart', options: null },
+	],
+}));
+
 vi.mock('@/extensions', async () => {
 	const { ref: r } = await import('vue');
-	return {
-		useExtensions: () => ({
-			panels: r([{ id: 'metric', name: 'Metric', icon: 'functions', description: '', options: null }]),
-		}),
-	};
+	return { useExtensions: () => ({ panels: r(panelTypes) }) };
 });
 
 const { convertingTypes } = vi.hoisted(() => ({
@@ -308,8 +313,22 @@ function doneButton(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
 	return wrapper.findAllComponents(VButton).find((button) => button.html().includes('data-name="check"'))!;
 }
 
-function typeSelect(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
-	return wrapper.findAllComponents(Field)[0]!;
+function typeTile(wrapper: ReturnType<typeof mountEditor>['wrapper'], id: string) {
+	return wrapper.findAll('button.panel-type')[panelTypes.findIndex((panelType) => panelType.id === id)]!;
+}
+
+async function chooseType(wrapper: ReturnType<typeof mountEditor>['wrapper'], id: string) {
+	await typeTile(wrapper, id).trigger('click');
+	await flushPromises();
+}
+
+async function clearType(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
+	await wrapper.find('button.panel-type.active').trigger('click');
+	await flushPromises();
+}
+
+function activeTypes(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
+	return wrapper.findAll('button.panel-type.active').map((tile) => tile.find('v-text-overflow').attributes('text'));
 }
 
 function fieldByPlaceholder(wrapper: ReturnType<typeof mountEditor>['wrapper'], placeholder: string) {
@@ -428,8 +447,7 @@ describe('panel configuration permission gating', () => {
 
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 	});
@@ -438,95 +456,78 @@ describe('panel configuration permission gating', () => {
 		const { wrapper } = mountEditor('+', { admin: true });
 		await flushPromises();
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
-		await flushPromises();
+		await clearType(wrapper);
+		expect(activeTypes(wrapper)).toEqual([]);
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 	});
 
-	it('does not restore a preset type when the selector is cleared in a create', async () => {
+	it('does not restore a preset type when its tile is cleared in a create', async () => {
 		const presets = { type: 'metric', dashboard: DASH_A, position_x: 1, position_y: 1, width: 8, height: 6 };
 
 		const { wrapper } = mountEditor('+', { permissions: [perm('create', ['type', 'name'], false, presets)] });
 		await flushPromises();
+		expect(activeTypes(wrapper)).toEqual(['Metric']);
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
-		await flushPromises();
+		await clearType(wrapper);
+		expect(activeTypes(wrapper)).toEqual([]);
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 	});
 
-	it('does not restore a staged type when the selector is cleared on reopen', async () => {
+	it('does not restore a staged type when its tile is cleared on reopen', async () => {
 		const { wrapper } = mountEditor('_dup', { admin: true, staged: [createPanelFixture({ id: '_dup' })] });
 		await flushPromises();
+		expect(activeTypes(wrapper)).toEqual(['Metric']);
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
-		await flushPromises();
+		await clearType(wrapper);
+		expect(activeTypes(wrapper)).toEqual([]);
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 	});
 
-	it('rejects a cleared required type in a persisted editor', async () => {
+	it('keeps a saved panel type when its tile is clicked again', async () => {
 		const { wrapper, insights } = mountEditor(PANEL_A, {
 			permissions: [perm('update', ['*'])],
 			panels: [panelFixture()],
 		});
 
 		await flushPromises();
+
+		await clearType(wrapper);
+
+		expect(activeTypes(wrapper)).toEqual(['Metric']);
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
-
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
-		await flushPromises();
-
-		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
 		doneButton(wrapper).vm.$emit('click');
 		await flushPromises();
 		expect(insights.stagePanelUpdate).not.toHaveBeenCalled();
 	});
 
-	it('allows a name-only save after a refresh drops a cleared type from the writable fields', async () => {
-		const responses: Array<ReturnType<typeof deferred<{ data: { data: ItemPermissions } }>>> = [];
-
-		apiGet.mockImplementation((path: string) => {
-			if (!path.includes('/permissions/me')) return Promise.resolve({ data: { data: [] } });
-			const d = deferred<{ data: { data: ItemPermissions } }>();
-			responses.push(d);
-			return d.promise;
-		});
+	it('keeps the header fields on a saved panel whose type the role cannot read, and saves a name-only edit', async () => {
+		const { type: _type, ...unreadable } = panelFixture();
 
 		const { wrapper, insights } = mountEditor(PANEL_A, {
-			permissions: [perm('update', ['*'], true)],
-			panels: [panelFixture()],
+			permissions: [perm('update', ['name'])],
+			panels: [unreadable as Panel],
 			realStaging: true,
 		});
 
 		await flushPromises();
 
-		responses[0]!.resolve(itemCapability({ access: true, fields: ['type', 'name'] }));
-		await flushPromises();
+		expect(activeTypes(wrapper)).toEqual([]);
+		expect(optionsField(wrapper)).toBeUndefined();
+		expect(fieldByPlaceholder(wrapper, 'panel_name_placeholder').props('disabled')).toBe(false);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', null);
 		fieldByPlaceholder(wrapper, 'panel_name_placeholder').vm.$emit('update:modelValue', 'Renamed');
-		await flushPromises();
-
-		expect(doneButton(wrapper).props('disabled')).toBe(true);
-
-		setSavedPanels(insights, [panelFixture({ name: 'Refreshed Stored' })]);
-		await flushPromises();
-
-		responses[1]!.resolve(itemCapability({ access: true, fields: ['name'] }));
 		await flushPromises();
 
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
@@ -604,8 +605,7 @@ describe('panel configuration permission gating', () => {
 		await flushPromises();
 		expect(doneButton(allowed.wrapper).props('disabled')).toBe(true);
 
-		typeSelect(allowed.wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(allowed.wrapper, 'metric');
 		expect(doneButton(allowed.wrapper).props('disabled')).toBe(false);
 
 		doneButton(allowed.wrapper).vm.$emit('click');
@@ -658,8 +658,7 @@ describe('panel configuration permission gating', () => {
 		const { wrapper, insights } = mountEditor('+', { admin: true, dashboardKey: DASH_A, realStaging: true });
 		await flushPromises();
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 
 		doneButton(wrapper).vm.$emit('click');
 		await flushPromises();
@@ -680,8 +679,7 @@ describe('panel configuration permission gating', () => {
 		const { wrapper, insights } = mountEditor('+', { admin: true, dashboardKey: DASH_A, realStaging: true });
 		await flushPromises();
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		doneButton(wrapper).vm.$emit('click');
 		await flushPromises();
 
@@ -808,8 +806,7 @@ describe('panel configuration permission gating', () => {
 		const { wrapper, insights } = mountEditor('+', { admin: true, dashboardKey: DASH_A });
 		await flushPromises();
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 		expect(doneButton(wrapper).props('disabled')).toBe(false);
 
 		await wrapper.setProps({ dashboardKey: DASH_B });
@@ -817,8 +814,7 @@ describe('panel configuration permission gating', () => {
 
 		expect(doneButton(wrapper).props('disabled')).toBe(true);
 
-		typeSelect(wrapper).vm.$emit('update:modelValue', 'metric');
-		await flushPromises();
+		await chooseType(wrapper, 'metric');
 
 		doneButton(wrapper).vm.$emit('click');
 		await flushPromises();
@@ -1290,8 +1286,7 @@ describe('panel configuration for saved line charts', () => {
 
 				await flushPromises();
 
-				typeSelect(wrapper).vm.$emit('update:modelValue', 'line-chart');
-				await flushPromises();
+				await chooseType(wrapper, 'line-chart');
 				await fill(wrapper, values);
 
 				doneButton(wrapper).vm.$emit('click');
@@ -1309,5 +1304,136 @@ describe('panel configuration for saved line charts', () => {
 				expect(wrapper.findComponent(VForm).props('modelValue')).toEqual(options);
 			}
 		);
+	});
+});
+
+describe('panel type picker', () => {
+	function setWindowWidth(width: number) {
+		Object.defineProperty(window, 'innerWidth', { value: width, configurable: true, writable: true });
+	}
+
+	afterEach(() => {
+		setWindowWidth(1024);
+	});
+
+	function settingsRow(wrapper: ReturnType<typeof mountEditor>['wrapper']) {
+		return wrapper
+			.find('.panel-settings')
+			.attributes('style')
+			?.match(/grid-row: (\d+)/)?.[1];
+	}
+
+	it('lists the panel types in the order given, each with its preview or its icon', async () => {
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		const tiles = wrapper.findAll('button.panel-type');
+
+		expect(tiles.map((tile) => tile.find('v-text-overflow').attributes('text'))).toEqual([
+			'Label',
+			'Line Chart',
+			'Metric',
+			'Pie Chart',
+		]);
+
+		expect(tiles[0]!.find('.svg svg.label-preview').exists()).toBe(true);
+		expect(tiles[1]!.find('img').attributes('src')).toBe('/previews/line-chart.png');
+		expect(tiles[2]!.find('.fallback i').attributes('data-name')).toBe('functions');
+	});
+
+	it('chooses, switches and clears the type of a new panel, graying the other tiles', async () => {
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		const pressed = () => wrapper.findAll('button.panel-type').map((tile) => tile.attributes('aria-pressed'));
+
+		expect(pressed()).toEqual(['false', 'false', 'false', 'false']);
+
+		await chooseType(wrapper, 'metric');
+		expect(activeTypes(wrapper)).toEqual(['Metric']);
+		expect(pressed()).toEqual(['false', 'false', 'true', 'false']);
+		expect(wrapper.findAll('button.panel-type.gray')).toHaveLength(3);
+
+		await chooseType(wrapper, 'label');
+		expect(activeTypes(wrapper)).toEqual(['Label']);
+		expect(pressed()).toEqual(['true', 'false', 'false', 'false']);
+
+		await chooseType(wrapper, 'label');
+		expect(activeTypes(wrapper)).toEqual([]);
+		expect(pressed()).toEqual(['false', 'false', 'false', 'false']);
+		expect(wrapper.findAll('button.panel-type.gray')).toHaveLength(0);
+	});
+
+	it('shows no settings for a new panel until a type is chosen', async () => {
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		expect(wrapper.find('.panel-settings').exists()).toBe(false);
+		expect(fieldByPlaceholder(wrapper, 'panel_name_placeholder')).toBeUndefined();
+
+		await chooseType(wrapper, 'metric');
+
+		expect(optionsField(wrapper).exists()).toBe(true);
+		expect(fieldByPlaceholder(wrapper, 'panel_name_placeholder').exists()).toBe(true);
+	});
+
+	it.each([
+		['a saved panel whose type the role cannot update', PANEL_A, [perm('update', ['name'])], 'Metric'],
+		[
+			'a new panel whose type comes from a preset the role cannot write',
+			'+',
+			[perm('create', ['name'], false, { type: 'metric', dashboard: DASH_A })],
+			'Metric',
+		],
+	])('keeps the type of %s from clicks and keys', async (_name, panelKey, permissions, active) => {
+		const { wrapper } = mountEditor(panelKey, { permissions, panels: [panelFixture()] });
+		await flushPromises();
+
+		const tile = typeTile(wrapper, 'label');
+
+		expect(wrapper.findAll('button.panel-type').every((each) => each.attributes('disabled') !== undefined)).toBe(true);
+
+		await tile.trigger('click');
+		await tile.trigger('keydown', { key: 'Enter' });
+		await tile.trigger('keyup', { key: ' ' });
+		await flushPromises();
+
+		expect(activeTypes(wrapper)).toEqual([active]);
+	});
+
+	it.each([
+		[399, '4', '5'],
+		[400, '3', '3'],
+		[599, '3', '3'],
+		[600, '2', '3'],
+		[839, '2', '3'],
+		[840, '2', '2'],
+	])('opens the settings after the chosen row at a %ipx window', async (width, thirdRow, fourthRow) => {
+		setWindowWidth(width);
+
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		await chooseType(wrapper, 'metric');
+		expect(settingsRow(wrapper)).toBe(thirdRow);
+
+		await chooseType(wrapper, 'pie-chart');
+		expect(settingsRow(wrapper)).toBe(fourthRow);
+	});
+
+	it('moves the settings when the window is resized', async () => {
+		setWindowWidth(1024);
+
+		const { wrapper } = mountEditor('+', { admin: true });
+		await flushPromises();
+
+		await chooseType(wrapper, 'pie-chart');
+		expect(settingsRow(wrapper)).toBe('2');
+
+		setWindowWidth(500);
+		window.dispatchEvent(new Event('resize'));
+		await flushPromises();
+
+		expect(settingsRow(wrapper)).toBe('3');
 	});
 });
