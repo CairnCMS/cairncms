@@ -1,4 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
+import { createHead, renderDOMHead } from '@unhead/vue/client';
 import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -28,7 +29,10 @@ vi.mock('@/api', () => ({
 	},
 }));
 
-vi.mock('@cairncms/composables');
+vi.mock('@cairncms/composables', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@cairncms/composables')>()),
+	useCollection: vi.fn(),
+}));
 
 vi.mock('@/lang', () => ({ i18n: { global: { t: (key: string) => key } } }));
 vi.mock('@/utils/notify', () => ({ notify: vi.fn() }));
@@ -43,8 +47,13 @@ vi.mock('@/composables/use-edits-guard', () => ({
 	useEditsGuard: () => ({ confirmLeave: ref(false), leaveTo: ref(null) }),
 }));
 
+const { templateData } = await vi.hoisted(async () => {
+	const { ref } = await import('vue');
+	return { templateData: ref<Record<string, any> | undefined>({}) };
+});
+
 vi.mock('@/composables/use-template-data', () => ({
-	useTemplateData: () => ({ templateData: ref({}), loading: ref(false) }),
+	useTemplateData: () => ({ templateData, loading: ref(false) }),
 }));
 
 vi.mock('@/composables/use-item-views', () => ({
@@ -59,11 +68,9 @@ vi.mock('@/composables/use-item-views', () => ({
 	}),
 }));
 
-vi.mock('@/composables/use-title', () => ({ useTitle: vi.fn() }));
-
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('vue-router')>()),
-	useRouter: () => ({ push: vi.fn(), replace: vi.fn(), options: { history: { state: {} } } }),
+	useRouter: () => ({ push: vi.fn(), replace: vi.fn(), afterEach: vi.fn(), options: { history: { state: {} } } }),
 	useRoute: () => ({ params: {}, query: {} }),
 	onBeforeRouteLeave: vi.fn(),
 	onBeforeRouteUpdate: vi.fn(),
@@ -72,6 +79,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 import { useCollection } from '@cairncms/composables';
 import { usePermissionsStore } from '@/stores/permissions';
 import { useUserStore } from '@/stores/user';
+import RealPrivateView from '@/views/private/private-view.vue';
 import ContentItem from './item.vue';
 
 enableAutoUnmount(afterEach);
@@ -184,7 +192,17 @@ function makeField(partial: Partial<Field> & Pick<Field, 'field'>): Field {
 	};
 }
 
-function collectionMeta(): CollectionMeta {
+type CollectionShape = { singleton?: boolean; displayTemplate?: string | null };
+
+function collectionMeta(shape: CollectionShape = {}): CollectionMeta {
+	return {
+		...baseCollectionMeta(),
+		singleton: shape.singleton ?? true,
+		display_template: shape.displayTemplate ?? null,
+	};
+}
+
+function baseCollectionMeta(): CollectionMeta {
 	return {
 		collection: COLLECTION,
 		note: null,
@@ -207,10 +225,10 @@ function collectionMeta(): CollectionMeta {
 	};
 }
 
-function appCollection(): AppCollection {
+function appCollection(shape: CollectionShape = {}): AppCollection {
 	return {
 		collection: COLLECTION,
-		meta: collectionMeta(),
+		meta: collectionMeta(shape),
 		schema: null,
 		name: 'Settings',
 		icon: 'box',
@@ -275,22 +293,28 @@ function grants(options: Grants): Permission[] {
 	return permissions;
 }
 
-function mockCollection(options: { required?: boolean } = {}) {
+function mockCollection(options: { required?: boolean } & CollectionShape = {}) {
 	const collection: UsableCollection = {
-		info: computed(() => appCollection()),
+		info: computed(() => appCollection(options)),
 		fields: computed(() => fields(options)),
 		defaults: computed(() => ({})),
 		primaryKeyField: computed(() => idField),
 		userCreatedField: computed(() => null),
 		sortField: computed(() => null),
-		isSingleton: computed(() => true),
+		isSingleton: computed(() => options.singleton ?? true),
 		accountabilityScope: computed(() => 'all'),
 	};
 
 	vi.mocked(useCollection).mockReturnValue(collection);
 }
 
-type SetupOptions = Grants & { get?: Mock<ApiRequest>; required?: boolean };
+type SetupOptions = Grants &
+	CollectionShape & {
+		get?: Mock<ApiRequest>;
+		required?: boolean;
+		primaryKey?: string | null;
+		head?: ReturnType<typeof createHead>;
+	};
 
 function setup(options: SetupOptions = {}) {
 	const pinia = createTestingPinia({ createSpy: vi.fn, stubActions: false });
@@ -304,17 +328,29 @@ function setup(options: SetupOptions = {}) {
 		...options,
 	});
 
-	mockCollection({ required: options.required });
+	mockCollection({
+		required: options.required,
+		singleton: options.singleton,
+		displayTemplate: options.displayTemplate,
+	});
 
 	apiState.get = options.get ?? vi.fn<ApiRequest>(() => Promise.resolve({ data: { data: { id: null } } }));
 	apiState.patch = vi.fn<ApiRequest>(() => Promise.resolve({ data: { data: { id: 1 } } }));
 	apiState.post = vi.fn<ApiRequest>(() => Promise.resolve({ data: { data: { id: 1 } } }));
 
+	const singleton = options.singleton ?? true;
+
 	const wrapper = shallowMount(ContentItem, {
-		props: { collection: COLLECTION, primaryKey: null, singleton: true },
+		props: { collection: COLLECTION, primaryKey: options.primaryKey ?? null, singleton },
 		global: {
-			plugins: [i18n, pinia],
-			stubs: { 'private-view': PrivateView, 'v-button': VButton, 'v-icon': VIcon, 'v-form': VForm, ...otherStubs },
+			plugins: options.head ? [i18n, pinia, options.head] : [i18n, pinia],
+			stubs: {
+				'private-view': options.head ? RealPrivateView : PrivateView,
+				'v-button': VButton,
+				'v-icon': VIcon,
+				'v-form': VForm,
+				...otherStubs,
+			},
 			directives: { tooltip: {}, md: {} },
 		},
 	});
@@ -328,6 +364,8 @@ function saveButton(wrapper: ReturnType<typeof setup>) {
 
 beforeEach(() => {
 	shortcuts.clear();
+	templateData.value = {};
+	document.title = '';
 });
 
 afterEach(() => {
@@ -432,5 +470,43 @@ describe('content item singleton save availability', () => {
 
 		const errors = wrapper.findComponent(VForm).props('validationErrors') as Array<{ field?: string }>;
 		expect(errors.some((error) => error.field === 'required_field')).toBe(true);
+	});
+});
+
+describe('content item tab title', () => {
+	async function settle(head: ReturnType<typeof createHead>) {
+		await flushPromises();
+		await renderDOMHead(head);
+	}
+
+	it('names a singleton after its collection', async () => {
+		const head = createHead();
+		setup({ head });
+		await settle(head);
+
+		expect(document.title).toBe('Settings | Settings');
+	});
+
+	it('uses the heading for a new item', async () => {
+		const head = createHead();
+		setup({ head, singleton: false, primaryKey: '+' });
+		await settle(head);
+
+		expect(document.title).toBe('Settings | creating_in');
+	});
+
+	it('switches to the display template once the item data loads', async () => {
+		templateData.value = undefined;
+
+		const head = createHead();
+		setup({ head, singleton: false, primaryKey: '1', displayTemplate: '{{name}}' });
+		await settle(head);
+
+		expect(document.title).toBe('Settings | editing_in');
+
+		templateData.value = { name: 'Sample' };
+		await settle(head);
+
+		expect(document.title).toBe('Settings | Sample');
 	});
 });

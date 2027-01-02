@@ -8,6 +8,7 @@
 		v-model:split-view="splitViewOpen"
 		:split-view-min-width="activeItemView?.placements.splitPane.minWidth ?? 0"
 		:title="title"
+		:tab-title="tabTitle"
 	>
 		<template v-if="collectionInfo.meta && collectionInfo.meta.singleton === true" #title>
 			<h1 class="type-title">
@@ -251,7 +252,6 @@ import { itemViewKey, useItemViews } from '@/composables/use-item-views';
 import { usePermissions } from '@/composables/use-permissions';
 import { useShortcut } from '@/composables/use-shortcut';
 import { useTemplateData } from '@/composables/use-template-data';
-import { useTitle } from '@/composables/use-title';
 import { renderStringTemplate } from '@/utils/render-string-template';
 import CommentsSidebarDetail from '@/views/private/components/comments-sidebar-detail.vue';
 import FlowSidebarDetail from '@/views/private/components/flow-sidebar-detail.vue';
@@ -359,14 +359,12 @@ const tabTitle = computed(() => {
 		} else if (isNew.value === false && collectionInfo.value.meta.display_template) {
 			const { displayValue } = renderStringTemplate(collectionInfo.value.meta.display_template, templateData);
 
-			if (displayValue.value !== undefined) return tabTitle + displayValue.value;
+			if (displayValue.value !== false) return tabTitle + displayValue.value;
 		}
 	}
 
 	return tabTitle + title.value;
 });
-
-useTitle(tabTitle);
 
 const archiveTooltip = computed(() => {
 	if (archiveAllowed.value === false) return t('not_allowed');
