@@ -663,6 +663,69 @@ describe('executeFlow — confined operation reference redaction reaches the rev
 	});
 });
 
+describe('executeFlow — a confined step logs through its run redactor', () => {
+	afterEach(() => {
+		getFlowManager().clearOperations();
+		getFlowManager().clearConfinedOperations();
+		vi.unstubAllEnvs();
+	});
+
+	test("hands a confined step a redactor built from the run's flow secrets and sensitive keys", async () => {
+		const flowSecret = 'confined-log-flow-secret';
+		vi.stubEnv('CAIRNCMS_FLOW_UNIT_KEY', flowSecret);
+
+		let redactLog: ((value: unknown) => unknown) | undefined;
+		const manager = getFlowManager();
+
+		manager.addOperation('request', async () => ({ status: 200, data: { note: 'sent' } }), true);
+
+		manager.addConfinedOperation('confined-logger', {
+			referenceKeys: [],
+			run: async (params) => {
+				redactLog = params.redactLog;
+				return { outcome: { ok: true, value: null }, redactionValues: [] };
+			},
+		});
+
+		const flow = {
+			id: 'confined-log-flow',
+			name: 'confined-log-flow',
+			status: 'active',
+			trigger: 'webhook',
+			accountability: null,
+			options: { method: 'POST', return: '$last', async: false },
+			operation: {
+				id: 'op-request',
+				key: 'send',
+				type: 'request',
+				options: {
+					url: 'https://api.example.test',
+					headers: [{ header: 'X-API-Key', value: { $flowSecret: 'UNIT_KEY' } }],
+				},
+				resolve: { id: 'op-confined', key: 'log', type: 'confined-logger', options: {}, resolve: null, reject: null },
+				reject: null,
+			},
+		};
+
+		await (manager as any).executeFlow(
+			flow,
+			{},
+			{
+				accountability: null,
+				database: {} as any,
+				schema: { collections: {}, relations: [] } as any,
+			}
+		);
+
+		expect(redactLog).toBeTypeOf('function');
+
+		expect(redactLog!({ message: `saw ${flowSecret}`, meta: { password: 'plain-password' } })).toEqual({
+			message: `saw ${REDACT_TEXT}`,
+			meta: { password: REDACT_TEXT },
+		});
+	});
+});
+
 describe('executeFlow — confined operation envelopes decrypt before interpolation', () => {
 	beforeEach(() => {
 		encryptionKey.value = Buffer.alloc(32, 5).toString('base64');

@@ -68,6 +68,8 @@ export interface ConfinedOperationDescriptor {
 		options: Record<string, unknown>;
 		input: unknown;
 		accountability: Accountability | null;
+		/** The run's redactor, for the host to apply to each log entry the step writes. */
+		redactLog: (value: unknown) => unknown;
 	}) => Promise<ConfinedOperationResult>;
 	referenceKeys: string[];
 }
@@ -882,7 +884,7 @@ class FlowManager {
 				};
 			}
 
-			return this.executeConfinedOperation(operation, descriptor, keyedData, context);
+			return this.executeConfinedOperation(operation, descriptor, keyedData, context, accumulatedRedaction);
 		}
 
 		if (handler === undefined) {
@@ -993,7 +995,8 @@ class FlowManager {
 		operation: Operation,
 		descriptor: ConfinedOperationDescriptor,
 		keyedData: Record<string, unknown>,
-		context: Record<string, unknown>
+		context: Record<string, unknown>,
+		accumulatedRedaction: RunRedaction
 	): Promise<{
 		successor: Operation | null;
 		status: 'resolve' | 'reject';
@@ -1012,6 +1015,7 @@ class FlowManager {
 			options,
 			input: keyedData[LAST_KEY],
 			accountability,
+			redactLog: buildFlowLogRedactor(keyedData, accumulatedRedaction),
 		});
 
 		const redaction = { values: result.redactionValues, keys: descriptor.referenceKeys };

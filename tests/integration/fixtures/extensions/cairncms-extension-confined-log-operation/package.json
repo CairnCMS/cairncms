@@ -1,0 +1,28 @@
+{
+	"name": "cairncms-extension-confined-log-operation",
+	"version": "1.0.0",
+	"type": "module",
+	"private": true,
+	"cairncms:extension": {
+		"type": "bundle",
+		"path": {
+			"app": "app.js",
+			"api": "api.js"
+		},
+		"entries": [
+			{
+				"type": "operation",
+				"name": "confined-log-input",
+				"source": {
+					"app": "src/op/app.js",
+					"api": "src/op/api.js"
+				},
+				"capabilities": {
+					"log": true
+				}
+			}
+		],
+		"runtime": "confined-server",
+		"host": "^1.0.0"
+	}
+}

@@ -35,7 +35,9 @@ const test = createRequestListenerTest((origin) => ({
 		CAIRNCMS_FLOW_PADDED_KEY: ` ${PADDED_KEY}\t`,
 		SITE_LABEL: 'integration-site',
 		FLOWS_ENV_ALLOW_LIST: 'SITE_LABEL,CAIRNCMS_FLOW_ECHO_KEY,[CAIRNCMS_FLOW_OTHER]',
+		LOG_STYLE: 'raw',
 	},
+	extensions: ['cairncms-extension-confined-log-operation'],
 })).extend(flowFixtures);
 
 function named(name: string): FlowDefinition {
@@ -296,6 +298,32 @@ test("keeps a padded header value's unpadded echo out of the run record", async 
 
 	expect(record.data['send']).toMatchObject({ data: { received: REDACTED } });
 	expect(JSON.stringify(record)).not.toContain(PADDED_KEY);
+});
+
+test("keeps a vendor's echo out of a confined step's host log", async ({ api, flows, listener }) => {
+	const flow = named('Secrets confined log');
+	await flows.install([flow]);
+	const tag = randomUUID();
+	const logOffset = (await api.readLogs()).length;
+
+	const response = await request(api.url)
+		.post(`/flows/trigger/${flow.id}`)
+		.send({ url: `${listener.origin}/reject`, tag });
+
+	expect(response.status).toBe(200);
+	expect(response.body).toEqual({ logged: true });
+	expect(listener.received[0]!.headers['x-api-key']).toBe(ECHO_KEY);
+
+	await expect
+		.poll(async () => (await api.readLogs()).slice(logOffset), { timeout: 5000 })
+		.toContain(`flow-secrets-confined-logged ${tag}`);
+
+	const logged = (await api.readLogs()).slice(logOffset);
+	const line = logged.split('\n').find((entry) => entry.includes(`flow-secrets-confined-logged ${tag}`));
+
+	expect(line).toContain('"target":"/reject"');
+	expect(line).toContain(`"received":"${REDACTED}"`);
+	expect(logged).not.toContain(ECHO_KEY);
 });
 
 test("keeps a child's echo out of the parent's run record when Trigger Flow returns it", async ({

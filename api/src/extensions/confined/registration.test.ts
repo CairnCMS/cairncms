@@ -78,10 +78,13 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 	return { ...actual, readdir: async () => [] };
 });
 
+import { REDACT_TEXT } from '../../constants.js';
 import { ExtensionManager } from '../../extensions.js';
 import emitter from '../../emitter.js';
-import { getFlowManager } from '../../flows.js';
+import { getFlowManager, type ConfinedOperationDescriptor } from '../../flows.js';
 import logger from '../../logger.js';
+import { redactSensitive } from '../../utils/redact-sensitive.js';
+import type { ConfinedHostDispatcher } from './types.js';
 import {
 	cleanupExtensionFixtures,
 	createExtensionFixtures,
@@ -1008,6 +1011,116 @@ describe('the confined bundle binding', () => {
 
 		expect(confinedOps.get('secret-op')?.referenceKeys).toEqual(['apiKey']);
 		expect(confinedOps.get('plain-op')?.referenceKeys).toEqual([]);
+	});
+
+	it("passes a confined operation's log entries through its own run's redactor after the broker's, and never to the guest", async () => {
+		const invocations: Record<string, unknown>[] = [];
+		let releaseBoth!: () => void;
+
+		const bothArrived = new Promise<void>((resolve) => {
+			releaseBoth = resolve;
+		});
+
+		confinedRuntime.resolve = async () => ({
+			ok: true,
+			supervisor: {
+				probeLoad: async () => ({ loadable: true }),
+				invoke: async (invocation: Record<string, any>, dispatcher: ConfinedHostDispatcher) => {
+					invocations.push(invocation);
+
+					// Neither run logs until both have arrived, so the two sinks serve runs in flight together.
+					if (invocations.length === 2) releaseBoth();
+					await bothArrived;
+
+					await dispatcher(
+						{
+							method: 'log.warn',
+							args: {
+								message: `${invocation['input'].run} saw ${invocation['input'].detail}`,
+								meta: { detail: invocation['input'].detail, token: 'broker-only-token' },
+							},
+						},
+						{ extensionId: 'log-bundle', contributionId: 'log-op', operationId: invocation['operationId'] } as any,
+						new AbortController().signal
+					);
+
+					return { ok: true, value: null };
+				},
+			},
+			config: {
+				sandbox: { maxArtifactBytes: 8 * 1024 * 1024 },
+				runtime: {
+					wallClockMs: 5000,
+					cpuTimeoutMs: 2000,
+					memoryBytes: 64 * 1024 * 1024,
+					stackBytes: 512 * 1024,
+					acquireTimeoutMs: 0,
+					hostCallTimeoutMs: 5000,
+					maxHostCalls: 1000,
+					maxInFlightHostCalls: 16,
+				},
+			},
+			posture: { mode: 'auto', applied: [], missing: [], coreSatisfied: true, decision: 'run', cgroupMechanic: null },
+			layersNotRetained: [],
+		});
+
+		const entries: BundleEntrySpec[] = [{ type: 'operation', name: 'log-op', capabilities: { log: true } }];
+		writeConfinedBundle('log-bundle', 'log-bundle', entries);
+
+		const instance = new ExtensionManager();
+		(instance as any).getExtensions = async () => [confinedBundleExtension('log-bundle', 'log-bundle', entries)];
+		await (instance as any).load();
+		current = instance;
+
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined as any);
+
+		try {
+			const descriptor = (getFlowManager() as any).confinedOperations.get('log-op') as ConfinedOperationDescriptor;
+			const detail = 'first-run-secret and second-run-secret';
+			const received: Record<string, unknown[]> = { first: [], second: [] };
+
+			const run = (name: string, secret: string) =>
+				descriptor.run({
+					operationId: `op-${name}`,
+					options: {},
+					input: { run: name, detail },
+					accountability: null,
+					redactLog: (value) => {
+						received[name]!.push(value);
+						return redactSensitive(value, new Set([secret]), new Set());
+					},
+				});
+
+			await Promise.all([run('first', 'first-run-secret'), run('second', 'second-run-secret')]);
+
+			// The broker has already redacted its own sensitive key when each run's redactor sees the entry.
+			expect(received['first']).toContainEqual({ detail, token: REDACT_TEXT });
+			expect(received['second']).toContainEqual({ detail, token: REDACT_TEXT });
+
+			const logged = warn.mock.calls.map(([fields, message]) => ({ message, meta: (fields as any).meta }));
+
+			expect(logged).toHaveLength(2);
+
+			// A second pass over the broker's marker under a sensitive key leaves an empty string.
+			expect(logged).toContainEqual({
+				message: `first saw ${REDACT_TEXT} and second-run-secret`,
+				meta: { detail: `${REDACT_TEXT} and second-run-secret`, token: '' },
+			});
+
+			expect(logged).toContainEqual({
+				message: `second saw first-run-secret and ${REDACT_TEXT}`,
+				meta: { detail: `first-run-secret and ${REDACT_TEXT}`, token: '' },
+			});
+
+			expect(invocations).toHaveLength(2);
+
+			for (const invocation of invocations) {
+				expect(invocation).not.toHaveProperty('redactLog');
+				expect(Object.values(invocation).some((value) => typeof value === 'function')).toBe(false);
+			}
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it('fails one entry on a route collision while its sibling still registers', async () => {
