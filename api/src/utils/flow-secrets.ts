@@ -10,6 +10,8 @@ import { ServiceUnavailableException } from '@cairncms/exceptions';
 import encodeUrl from 'encodeurl';
 import { omitBy } from 'lodash-es';
 import { InvalidConfigException } from '../exceptions/invalid-config.js';
+import logger from '../logger.js';
+import { safeLogFragment } from './safe-log-fragment.js';
 
 type Path = StoredFlowSecret['path'];
 
@@ -30,19 +32,34 @@ export function classifyStoredFlowSecretsColumn(metadata: OperationMetadata, col
 	return readStoredFlowSecrets(metadata, options);
 }
 
-/** Reads raw `process.env`, which keeps each value as written, unlike the coerced env object. */
-export function resolveFlowSecrets(stored: StoredFlowSecrets): ResolvedFlowSecret[] {
+/**
+ * Reads raw `process.env`, which keeps each value as written, unlike the coerced env object. A failure names
+ * neither the secret nor its place, which the step's caller may not be allowed to see. The server log identifies
+ * the operation and the relevant configuration detail.
+ */
+export function resolveFlowSecrets(stored: StoredFlowSecrets, operationId: string): ResolvedFlowSecret[] {
 	if ('malformedAt' in stored) {
-		throw new InvalidConfigException(
-			`The flow secret reference at "${stored.malformedAt.join('.')}" isn't well formed.`
+		logger.warn(
+			`Operation "${safeLogFragment(operationId)}" has a malformed flow secret reference at "${safeLogFragment(
+				stored.malformedAt.join('.')
+			)}"`
 		);
+
+		throw new InvalidConfigException("A flow secret reference in this step isn't well formed.");
 	}
 
 	return stored.references.map(({ path, name }) => {
-		const value: unknown = process.env[getFlowSecretVariableName(name)];
+		const variable = getFlowSecretVariableName(name);
+		const value: unknown = process.env[variable];
 
 		if (typeof value !== 'string' || value.length === 0) {
-			throw new ServiceUnavailableException(`The flow secret ${name} isn't set on this instance.`, {
+			logger.warn(
+				`Operation "${safeLogFragment(operationId)}" uses the flow secret "${safeLogFragment(
+					variable
+				)}", which isn't available on this instance`
+			);
+
+			throw new ServiceUnavailableException("A flow secret this step uses isn't available on this instance.", {
 				service: 'flows',
 			});
 		}

@@ -64,6 +64,18 @@ async function onlyRun(api: Api, flows: FlowFixture, flowId: string): Promise<Fi
 	return records[0]!;
 }
 
+/** The server log's line naming the missing variable, written since the offset. */
+async function missingSecretWarning(api: Api, logOffset: number): Promise<string | undefined> {
+	await expect
+		.poll(async () => (await api.readLogs()).slice(logOffset), { timeout: 5000 })
+		.toContain('CAIRNCMS_FLOW_CONTACT_SYNC_MISSING');
+
+	return (await api.readLogs())
+		.slice(logOffset)
+		.split('\n')
+		.find((entry) => entry.includes('CAIRNCMS_FLOW_CONTACT_SYNC_MISSING'));
+}
+
 /** Polls the file API's log, because a line can reach the file after the response that caused it. */
 async function logContains(api: Api, marker: string): Promise<boolean> {
 	const deadline = performance.now() + 5000;
@@ -108,11 +120,13 @@ test('fails a step whose flow secret is missing before sending anything, and tak
 }) => {
 	const flow = named('Secrets missing');
 	await flows.install([flow]);
+	const logOffset = (await api.readLogs()).length;
 
 	const response = await request(api.url).post(`/flows/trigger/${flow.id}`).send({});
 
 	expect(response.status).toBe(200);
 	expect(listener.received).toEqual([]);
+	expect(JSON.stringify(response.body)).not.toContain('CONTACT_SYNC_MISSING');
 
 	const [run] = await flows.runs(flow.id);
 
@@ -123,8 +137,10 @@ test('fails a step whose flow secret is missing before sending anything, and tak
 
 	expect(stepOutput(run!, 'received')).toMatchObject({
 		code: 'SERVICE_UNAVAILABLE',
-		message: "The flow secret CONTACT_SYNC_MISSING isn't set on this instance.",
+		message: "A flow secret this step uses isn't available on this instance.",
 	});
+
+	expect(await missingSecretWarning(api, logOffset)).toContain(flow.operation);
 });
 
 test('refuses a blocked write with SERVICE_UNAVAILABLE when a flow secret is missing', async ({
@@ -133,7 +149,9 @@ test('refuses a blocked write with SERVICE_UNAVAILABLE when a flow secret is mis
 	listener,
 }) => {
 	await createCollection(api, 'test_flow_secrets_blocked', ['name']);
-	await flows.install([named('Secrets missing blocking')]);
+	const flow = named('Secrets missing blocking');
+	await flows.install([flow]);
+	const logOffset = (await api.readLogs()).length;
 
 	const response = await request(api.url)
 		.post('/items/test_flow_secrets_blocked')
@@ -143,12 +161,14 @@ test('refuses a blocked write with SERVICE_UNAVAILABLE when a flow secret is mis
 	expect(response.status).toBe(503);
 
 	expect(response.body.errors[0]).toMatchObject({
-		message: "The flow secret CONTACT_SYNC_MISSING isn't set on this instance.",
+		message: "A flow secret this step uses isn't available on this instance.",
 		extensions: { code: 'SERVICE_UNAVAILABLE' },
 	});
 
+	expect(JSON.stringify(response.body)).not.toContain('CONTACT_SYNC_MISSING');
 	expect(await api.database('test_flow_secrets_blocked').select('id')).toEqual([]);
 	expect(listener.received).toEqual([]);
+	expect(await missingSecretWarning(api, logOffset)).toContain(flow.operation);
 });
 
 test("returns a vendor's echo of a flow secret unchanged, and keeps it out of the run record", async ({

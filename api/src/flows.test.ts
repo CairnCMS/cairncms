@@ -2217,25 +2217,48 @@ describe('executeFlow — flow secrets on a Request step', () => {
 	});
 
 	test.each([
-		['a missing variable', { $flowSecret: 'UNIT_MISSING' }, 'SERVICE_UNAVAILABLE', 'The flow secret UNIT_MISSING'],
-		['a malformed reference', { $flowSecret: 'unit missing' }, 'INVALID_CONFIG', 'headers.0.value'],
-	])('fails before sending anything for %s', async (_case, reference, code, message) => {
-		provide('UNIT_MISSING', undefined);
+		[
+			'a missing variable',
+			{ $flowSecret: 'UNIT_MISSING' },
+			'SERVICE_UNAVAILABLE',
+			"A flow secret this step uses isn't available on this instance.",
+			'Operation "op-request" uses the flow secret "CAIRNCMS_FLOW_UNIT_MISSING", which isn\'t available on this instance',
+		],
+		[
+			'a malformed reference',
+			{ $flowSecret: 'unit missing' },
+			'INVALID_CONFIG',
+			"A flow secret reference in this step isn't well formed.",
+			'Operation "op-request" has a malformed flow secret reference at "headers.0.value"',
+		],
+	])(
+		'fails before sending anything for %s, naming the detail only in the server log',
+		async (_case, reference, code, message, warning) => {
+			provide('UNIT_MISSING', undefined);
+			logSpy.warn.mockClear();
 
-		const handler = vi.fn(async () => null);
-		getFlowManager().addOperation('request', handler, true);
+			const handler = vi.fn(async () => null);
+			getFlowManager().addOperation('request', handler, true);
 
-		const result = await (getFlowManager() as any).executeFlow(
-			requestFlow({ url: 'https://api.example.test', headers: [{ header: 'X-API-Key', value: reference }] }),
-			{},
-			context
-		);
+			const result = await (getFlowManager() as any).executeFlow(
+				requestFlow({ url: 'https://api.example.test', headers: [{ header: 'X-API-Key', value: reference }] }),
+				{},
+				context
+			);
 
-		expect(handler).not.toHaveBeenCalled();
-		expect(result).toMatchObject({ code, status: 503 });
-		expect(String(result.message)).toContain(message);
-		expect(recordedRun().steps[0]).toMatchObject({ key: 'send', status: 'reject' });
-	});
+			expect(handler).not.toHaveBeenCalled();
+			expect(result).toMatchObject({ code, status: 503, message });
+			expect(recordedRun().steps[0]).toMatchObject({ key: 'send', status: 'reject' });
+
+			for (const shown of [JSON.stringify(result), JSON.stringify(recordedRun())]) {
+				expect(shown).not.toContain('UNIT_MISSING');
+				expect(shown).not.toContain('headers.0.value');
+			}
+
+			expect(logSpy.warn).toHaveBeenCalledWith(warning);
+			expect(JSON.stringify(logSpy.warn.mock.calls)).not.toContain('unit missing');
+		}
+	);
 
 	test('redacts a flow secret from the run record when the step fails after the vendor echoes it', async () => {
 		provide('UNIT_KEY', KEY_VALUE);

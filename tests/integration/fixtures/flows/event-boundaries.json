@@ -626,5 +626,37 @@
 				"reject": null
 			}
 		]
+	},
+	{
+		"id": "3e270b89-b7d9-4116-aefa-8eb93a0a465e",
+		"name": "Event secret refusal",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "event",
+		"accountability": null,
+		"options": {
+			"type": "filter",
+			"scope": ["items.create"],
+			"collections": ["test_flow_events_secret"]
+		},
+		"operation": "18626e24-ab89-4ebc-90d5-1d189468d415",
+		"operations": [
+			{
+				"id": "18626e24-ab89-4ebc-90d5-1d189468d415",
+				"name": null,
+				"key": "send",
+				"type": "request",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"url": "https://api.example.test/never-sent",
+					"headers": [{ "header": "X-API-Key", "value": { "$flowSecret": "EVENT_MISSING" } }]
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
 	}
 ]

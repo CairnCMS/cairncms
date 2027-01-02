@@ -332,6 +332,32 @@ test("a blocking create refused by item validation returns each field's error", 
 	expect(await api.database('test_flow_events_validation_target').select('id')).toEqual([]);
 });
 
+test("a non-admin writer refused by a missing flow secret receives 503 without the secret's name", async ({
+	api,
+	flows,
+}) => {
+	await createCollection(api, 'test_flow_events_secret');
+	await grantPermission(api, await roleOf(api, 'API_ONLY'), 'test_flow_events_secret', 'create');
+	await flows.install([named('Event secret refusal')]);
+
+	const refused = await request(api.url)
+		.post('/items/test_flow_events_secret')
+		.set('Authorization', `Bearer ${USER['API_ONLY']!.TOKEN}`)
+		.send({ name: 'refused' });
+
+	expect(refused.status).toBe(503);
+
+	expect(refused.body.errors).toEqual([
+		{
+			message: "A flow secret this step uses isn't available on this instance.",
+			extensions: expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }),
+		},
+	]);
+
+	expect(refused.text).not.toContain('EVENT_MISSING');
+	expect(await storedRows(api, 'test_flow_events_secret')).toEqual([]);
+});
+
 test('a refused item in a batch create rolls back the items before it', async ({ api, flows }) => {
 	await createCollection(api, 'test_flow_events_batch_rollback');
 	await flows.install([named('Event batch rollback')]);

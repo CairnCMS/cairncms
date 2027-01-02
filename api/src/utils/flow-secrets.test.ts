@@ -7,6 +7,7 @@ import {
 	resolveFlowSecrets,
 	withFlowSecretValues,
 } from './flow-secrets.js';
+import logger from '../logger.js';
 
 const request = CORE_OPERATIONS.find((entry) => entry.id === 'request') as OperationMetadata;
 
@@ -34,6 +35,7 @@ describe('reading stored flow secrets from a text options column', () => {
 describe('resolving flow secrets', () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
 	});
 
 	test.each(['Bearer abc123', '12345', 'a,b', '{"key":"value"}', ' spaced '])(
@@ -41,30 +43,37 @@ describe('resolving flow secrets', () => {
 		(value) => {
 			vi.stubEnv('CAIRNCMS_FLOW_UNIT_VALUE', value);
 
-			expect(resolveFlowSecrets({ references: [{ path: ['url'], name: 'UNIT_VALUE' }] })).toEqual([
+			expect(resolveFlowSecrets({ references: [{ path: ['url'], name: 'UNIT_VALUE' }] }, 'op-unit')).toEqual([
 				{ path: ['url'], value },
 			]);
 		}
 	);
 
-	test('refuses a malformed reference, naming its place but not its contents', () => {
+	test('refuses a malformed reference without naming its place, and logs the place with the operation', () => {
 		vi.stubEnv('CAIRNCMS_FLOW_PAYMENTS_KEY', 'set-but-unused');
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined as any);
 
-		const resolve = () => resolveFlowSecrets({ malformedAt: ['headers', 0, 'value'] });
+		const resolve = () => resolveFlowSecrets({ malformedAt: ['headers', 0, 'value'] }, 'op-unit');
 
 		expect(resolve).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG', status: 503 }));
-		expect(resolve).toThrow('The flow secret reference at "headers.0.value" isn\'t well formed.');
+		expect(resolve).toThrow("A flow secret reference in this step isn't well formed.");
+		expect(warn).toHaveBeenCalledWith('Operation "op-unit" has a malformed flow secret reference at "headers.0.value"');
 	});
 
-	test('refuses a missing or empty variable, naming the flow secret but never a value', () => {
+	test('refuses a missing or empty variable without naming it, and logs the variable with the operation', () => {
 		vi.stubEnv('CAIRNCMS_FLOW_UNIT_MISSING', undefined);
 		vi.stubEnv('CAIRNCMS_FLOW_UNIT_EMPTY', '');
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined as any);
 
 		for (const name of ['UNIT_MISSING', 'UNIT_EMPTY']) {
-			const resolve = () => resolveFlowSecrets({ references: [{ path: ['url'], name }] });
+			const resolve = () => resolveFlowSecrets({ references: [{ path: ['url'], name }] }, 'op-unit');
 
 			expect(resolve).toThrow(expect.objectContaining({ code: 'SERVICE_UNAVAILABLE', status: 503 }));
-			expect(resolve).toThrow(`The flow secret ${name} isn't set on this instance.`);
+			expect(resolve).toThrow("A flow secret this step uses isn't available on this instance.");
+
+			expect(warn).toHaveBeenCalledWith(
+				`Operation "op-unit" uses the flow secret "CAIRNCMS_FLOW_${name}", which isn't available on this instance`
+			);
 		}
 	});
 });

@@ -912,7 +912,8 @@ class FlowManager {
 			try {
 				flowSecrets = resolveFlowSecrets(
 					this.savedFlowSecrets.get(operation) ??
-						readStoredFlowSecrets(CORE_OPERATION_METADATA.get(operation.type), operation.options)
+						readStoredFlowSecrets(CORE_OPERATION_METADATA.get(operation.type), operation.options),
+					operation.id
 				);
 			} catch (error) {
 				return { successor: operation.reject, status: 'reject', options: null, ...toStepFailure(error) };
