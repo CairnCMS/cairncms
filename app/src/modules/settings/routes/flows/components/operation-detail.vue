@@ -67,11 +67,13 @@
 
 <script setup lang="ts">
 import { useDialogRoute } from '@/composables/use-dialog-route';
+import { flowSecretNamingKey, toFlowSecretNaming } from '@/interfaces/_system/system-flow-secret/context';
 import ExtensionOptions from '@/modules/settings/routes/data-model/field-detail/shared/extension-options.vue';
 import { translate } from '@/utils/translate-object-values';
+import { CORE_OPERATIONS, readStoredFlowSecrets } from '@cairncms/constants';
 import { FlowRaw } from '@cairncms/types';
 import slugify from '@sindresorhus/slugify';
-import { computed, ref, watch } from 'vue';
+import { computed, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useExtensions } from '@/extensions';
 import { useExtension } from '@/composables/use-extension';
@@ -112,8 +114,14 @@ const isOperationKeyUnique = computed(
 		!(props.operation?.key !== operationKey.value && props.existingOperationKeys?.includes(operationKey.value))
 );
 
+// Checks the options themselves, so a closed header row or the raw editor can't save a malformed reference.
+const hasMalformedFlowSecret = computed(() => {
+	const metadata = CORE_OPERATIONS.find(({ id }) => id === operationType.value);
+	return 'malformedAt' in readStoredFlowSecrets(metadata, options.value);
+});
+
 const saveDisabled = computed(() => {
-	return !operationType.value || !isOperationKeyUnique.value;
+	return !operationType.value || !isOperationKeyUnique.value || hasMalformedFlowSecret.value;
 });
 
 watch(
@@ -153,6 +161,11 @@ watch(
 const selectedOperation = useExtension('operation', operationType);
 
 const generatedName = computed(() => (selectedOperation.value ? selectedOperation.value?.name : t('operation_name')));
+
+provide(
+	flowSecretNamingKey,
+	computed(() => toFlowSecretNaming(props.flow.name, operationName.value, generatedName.value))
+);
 
 const generatedKey = computed(() =>
 	selectedOperation.value

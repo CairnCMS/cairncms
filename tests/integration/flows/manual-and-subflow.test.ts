@@ -298,6 +298,44 @@ test('with no selection required, a manual run needs a read permission on the co
 	expect(await countRunRecords(api.database, flow.id, { after: flows.baseline })).toEqual({ activity: 1, detail: 1 });
 });
 
+test("a caller who can only run a flow receives a flow secret failure's code, not the secret's name or place", async ({
+	api,
+	flows,
+}) => {
+	const caller = await identity(api, 'API_ONLY');
+	await createCollection(api, 'test_flow_manual_secret_failures', ['name'], []);
+	await grant(api, caller.role, 'test_flow_manual_secret_failures', 'read');
+	const missing = named('Manual secret missing');
+	const malformed = named('Manual secret malformed');
+	await flows.install([missing, malformed]);
+	const body = { collection: 'test_flow_manual_secret_failures' };
+
+	expect((await request(api.url).get(`/flows/${missing.id}`).set('Authorization', caller.bearer)).status).toBe(403);
+
+	const unavailable = await runManual(api, missing, body, caller.bearer);
+
+	expect(unavailable.status).toBe(200);
+
+	expect(unavailable.body).toMatchObject({
+		code: 'SERVICE_UNAVAILABLE',
+		message: "A flow secret this step uses isn't available on this instance.",
+	});
+
+	expect(JSON.stringify(unavailable.body)).not.toContain('MANUAL_MISSING');
+
+	const invalid = await runManual(api, malformed, body, caller.bearer);
+
+	expect(invalid.status).toBe(200);
+
+	expect(invalid.body).toMatchObject({
+		code: 'INVALID_CONFIG',
+		message: "A flow secret reference in this step isn't well formed.",
+	});
+
+	expect(JSON.stringify(invalid.body)).not.toContain('headers.0.value');
+	expect(JSON.stringify(invalid.body)).not.toContain('not valid');
+});
+
 test("Trigger Flow passes its payload and returns the child's result", async ({ api, flows }) => {
 	const parent = named('Subflow parent');
 	const child = named('Subflow child');

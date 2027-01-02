@@ -155,6 +155,29 @@ describe('Raw value dialog keeps types', () => {
 		expect(wrapper.emitted('setRawValue')).toEqual([['{{ $trigger.invoice_id }}']]);
 	});
 
+	it('saves an edited flow secret reference in a string field as a reference', async () => {
+		const wrapper = await openDialog(makeField('string'), { $flowSecret: 'PAYMENTS_URL' });
+
+		expect(JSON.parse(draft(wrapper))).toEqual({ $flowSecret: 'PAYMENTS_URL' });
+
+		edit(wrapper, '{"$flowSecret": "BILLING_URL"}');
+		await clickDone(wrapper);
+
+		expect(wrapper.emitted('setRawValue')).toEqual([[{ $flowSecret: 'BILLING_URL' }]]);
+	});
+
+	it.each(['https://api.example.com/{{ $trigger.id }}', '{"region":"eu"}'])(
+		'saves %j typed over a flow secret reference in a string field as text',
+		async (text) => {
+			const wrapper = await openDialog(makeField('string'), { $flowSecret: 'PAYMENTS_URL' });
+
+			edit(wrapper, text);
+			await clickDone(wrapper);
+
+			expect(wrapper.emitted('setRawValue')).toEqual([[text]]);
+		}
+	);
+
 	it('leaves a blank number field blank on Done', async () => {
 		const wrapper = await openDialog(makeField('integer'), null);
 

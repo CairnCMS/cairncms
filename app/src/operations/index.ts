@@ -18,7 +18,7 @@ export function withoutBuiltinOperations(
 	return extensionOperations.filter(({ id }) => {
 		if (!builtinIds.has(id)) return true;
 
-		// eslint-disable-next-line no-console
+		// eslint-disable-next-line no-console -- Report operation ID conflicts in the browser for extension debugging.
 		console.warn(`Skipped the extension operation "${id}": the ID belongs to a built-in operation`);
 		return false;
 	});

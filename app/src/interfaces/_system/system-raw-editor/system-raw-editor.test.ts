@@ -124,6 +124,24 @@ describe('SystemRawEditor input', () => {
 		expect(wrapper.emitted('input')).toEqual([['{"a": 1}']]);
 	});
 
+	it('keeps an edited flow secret reference in a string field, through invalid JSON while typing', async () => {
+		const { wrapper, editor } = await mountEditor({ type: 'string', value: { $flowSecret: 'PAYMENTS_URL' } });
+
+		editor.type('{"$flowSecret": "BILL');
+		await wrapper.setProps({ value: '{"$flowSecret": "BILL' });
+		editor.type('{"$flowSecret": "BILLING_URL"}');
+
+		expect(wrapper.emitted('input')).toEqual([['{"$flowSecret": "BILL'], [{ $flowSecret: 'BILLING_URL' }]]);
+	});
+
+	it('emits other JSON typed over a flow secret reference in a string field as text', async () => {
+		const { wrapper, editor } = await mountEditor({ type: 'string', value: { $flowSecret: 'PAYMENTS_URL' } });
+
+		editor.type('{"region":"eu"}');
+
+		expect(wrapper.emitted('input')).toEqual([['{"region":"eu"}']]);
+	});
+
 	it.each([
 		['a quoted template', '"{{ $trigger.body.count }}"', '5'],
 		['an unquoted template', '{{ $trigger.body.count }}', 5],

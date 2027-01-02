@@ -532,5 +532,71 @@
 				"reject": null
 			}
 		]
+	},
+	{
+		"id": "2bb0c55c-21ae-4364-aab4-84bd7f8a7a45",
+		"name": "Manual secret missing",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "manual",
+		"accountability": null,
+		"options": {
+			"collections": ["test_flow_manual_secret_failures"],
+			"requireSelection": false,
+			"location": "collection",
+			"async": false
+		},
+		"operation": "95c4304e-4700-4fdf-a5ea-cb77bbc1e213",
+		"operations": [
+			{
+				"id": "95c4304e-4700-4fdf-a5ea-cb77bbc1e213",
+				"name": null,
+				"key": "send",
+				"type": "request",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"url": "https://api.example.test/never-sent",
+					"headers": [{ "header": "X-API-Key", "value": { "$flowSecret": "MANUAL_MISSING" } }]
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "9a197e2a-016f-4c43-be3c-46a313aaff0f",
+		"name": "Manual secret malformed",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "manual",
+		"accountability": null,
+		"options": {
+			"collections": ["test_flow_manual_secret_failures"],
+			"requireSelection": false,
+			"location": "collection",
+			"async": false
+		},
+		"operation": "beb4cce7-a9d2-4360-9f18-034a5a3b3083",
+		"operations": [
+			{
+				"id": "beb4cce7-a9d2-4360-9f18-034a5a3b3083",
+				"name": null,
+				"key": "send",
+				"type": "request",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"url": "https://api.example.test/never-sent",
+					"headers": [{ "header": "X-API-Key", "value": { "$flowSecret": "not valid" } }]
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
 	}
 ]

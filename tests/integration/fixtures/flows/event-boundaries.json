@@ -589,5 +589,74 @@
 				"reject": null
 			}
 		]
+	},
+	{
+		"id": "bb914ef6-d1a6-49af-ad65-6b8069976d82",
+		"name": "Event validation refusal",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "event",
+		"accountability": null,
+		"options": {
+			"type": "filter",
+			"scope": ["items.create"],
+			"collections": ["test_flow_events_validation"]
+		},
+		"operation": "a73d5595-bbb3-4675-9b33-063b90c6f5e6",
+		"operations": [
+			{
+				"id": "a73d5595-bbb3-4675-9b33-063b90c6f5e6",
+				"name": null,
+				"key": "create",
+				"type": "item-create",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"collection": "test_flow_events_validation_target",
+					"payload": {
+						"title": "{{ $trigger.payload.title }}",
+						"code": "{{ $trigger.payload.code }}"
+					},
+					"permissions": "$full",
+					"emitEvents": false
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
+	},
+	{
+		"id": "3e270b89-b7d9-4116-aefa-8eb93a0a465e",
+		"name": "Event secret refusal",
+		"icon": null,
+		"color": null,
+		"description": null,
+		"status": "active",
+		"trigger": "event",
+		"accountability": null,
+		"options": {
+			"type": "filter",
+			"scope": ["items.create"],
+			"collections": ["test_flow_events_secret"]
+		},
+		"operation": "18626e24-ab89-4ebc-90d5-1d189468d415",
+		"operations": [
+			{
+				"id": "18626e24-ab89-4ebc-90d5-1d189468d415",
+				"name": null,
+				"key": "send",
+				"type": "request",
+				"position_x": 19,
+				"position_y": 1,
+				"options": {
+					"url": "https://api.example.test/never-sent",
+					"headers": [{ "header": "X-API-Key", "value": { "$flowSecret": "EVENT_MISSING" } }]
+				},
+				"resolve": null,
+				"reject": null
+			}
+		]
 	}
 ]

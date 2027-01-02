@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* eslint-disable no-console -- Console markers let the harness check which cases ran and whether stored rows changed. */
 import { afterAll, expect } from 'vitest';
 import type { Knex } from 'knex';
 import { flowTest as test, SENTINEL_FLOW, type FlowDefinition } from '../../fixtures/flows';

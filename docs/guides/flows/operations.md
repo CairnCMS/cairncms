@@ -31,7 +31,7 @@ Runs custom JavaScript inside an isolated V8 sandbox.
 
 The sandbox is fully isolated from the host: no file system access, network access, or `require()` of built-in or external modules. The script receives the data chain as its argument and returns a JSON-serializable value, which is appended under the operation key. A `console` shim is available and routes to the platform logger.
 
-The script's `process.env` is populated from the operator-allow-listed environment variables (governed separately by `FLOWS_ENV_ALLOW_LIST`).
+`process.env` and `$env` contain the same [allow-listed variables](/docs/manage/configuration/#flows). Neither includes flow secrets.
 
 A script error follows the operation's failure path. If a Filter flow ends in failure, it cancels the triggering operation. Database work in a supplied transaction rolls back.
 
@@ -127,16 +127,30 @@ Appends an array of notification IDs.
 
 ## Webhook / Request URL
 
-Sends an HTTP request to an arbitrary URL.
+Sends an HTTP request and adds the response status, headers and body to the data chain under the operation key.
 
-- **Method** — GET, POST, PATCH, DELETE, or others
+- **Method** — the HTTP method. Defaults to GET.
 - **URL** — the target URL
+- **Query Parameters** — CairnCMS URL-encodes each name and value and appends them after any existing parameters.
 - **Headers** — request headers
-- **Request Body** — the body to send
+- **Request Body** — the data to send
 
-Appends the response under the operation key.
+To choose which fields a [webhook](/docs/guides/flows/triggers/#webhook) returns, add a [Transform Payload](#transform-payload) step after the request. Set the trigger's Response Body to that step's key.
 
-For richer outgoing webhook patterns, see the [Webhooks](/docs/guides/flows/webhooks/) page.
+See [Outgoing webhooks](/docs/guides/flows/webhooks/#outgoing-webhooks) to send a request when an event occurs.
+
+### Flow secrets
+
+A flow secret lets each instance supply its own URL, header value or query parameter value. The flow stores only the secret's name.
+
+#### Send a bearer token
+
+1. Under Headers, add a row and enter `Authorization` in the Header field.
+2. Under the Value field, choose Flow secret.
+3. Enter a name or select Fill with Suggested Name. The app converts `payments auth` and `payments-auth` to `PAYMENTS_AUTH`.
+4. Select the copy icon. For `PAYMENTS_AUTH`, it copies `CAIRNCMS_FLOW_PAYMENTS_AUTH`. Set that [environment variable](/docs/manage/configuration/#flows) to `Bearer <token>` on each instance, using that instance's API token.
+
+The step sends the variable's full value in the `Authorization` header. If the variable is missing or empty, the step follows its failure path without sending a request.
 
 ## Trigger Flow
 

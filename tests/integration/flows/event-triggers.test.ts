@@ -177,7 +177,7 @@ test('a blocking create refused by a Condition creates no row and leaks no detai
 
 	const refused = await create('denied');
 
-	expect(refused.status).toBeGreaterThanOrEqual(400);
+	expect(refused.status).toBe(500);
 	expect(await storedRows(api, 'test_flow_events_condition')).toEqual([]);
 	expect(refused.text.includes(JSON.stringify(['$trigger', 'payload', 'refusal_marker']))).toBe(false);
 	expect(refused.text.includes('any.only')).toBe(false);
@@ -238,7 +238,7 @@ test('a blocking update refused by a Run Script throw leaves the row unchanged',
 		.set('Authorization', asAdmin(api))
 		.send({ name: 'changed' });
 
-	expect(refused.status).toBeGreaterThanOrEqual(400);
+	expect(refused.status).toBe(500);
 	expect(await storedRows(api, 'test_flow_events_script')).toEqual([{ id, name: 'original' }]);
 	expect(await logContains(api, 'flow-event-script-reached-throw')).toBe(true);
 	const runs = await flows.runs(flow.id);
@@ -286,7 +286,7 @@ test("a refused blocking create rolls back the flow's own write", async ({ api, 
 
 	const refused = await create('denied');
 
-	expect(refused.status).toBeGreaterThanOrEqual(400);
+	expect(refused.status).toBe(500);
 	expect(await logContains(api, /flow-event-rollback-created denied \[\d+\]/)).toBe(true);
 	expect(await storedRows(api, 'test_flow_events_rollback')).toEqual([]);
 	expect(await storedRows(api, 'test_flow_events_rollback_side')).toEqual([]);
@@ -298,6 +298,66 @@ test("a refused blocking create rolls back the flow's own write", async ({ api, 
 	expect((await storedRows(api, 'test_flow_events_rollback_side')).map((row) => row['name'])).toEqual(['allowed']);
 });
 
+test("a blocking create refused by item validation returns each field's error", async ({ api, flows }) => {
+	await createCollection(api, 'test_flow_events_validation', ['name', 'title', 'code']);
+
+	await CreateCollection(api, {
+		collection: 'test_flow_events_validation_target',
+		fields: [
+			{ field: 'title', type: 'string', meta: { validation: { title: { _contains: 'ok' } } }, schema: {} },
+			{ field: 'code', type: 'string', meta: { validation: { code: { _eq: 'valid' } } }, schema: {} },
+		],
+	});
+
+	await flows.install([named('Event validation refusal')]);
+
+	const refused = await request(api.url)
+		.post('/items/test_flow_events_validation')
+		.set('Authorization', asAdmin(api))
+		.send({ name: 'refused', title: 'bad', code: 'bad' });
+
+	expect(refused.status).toBe(400);
+	expect(refused.body.errors).toHaveLength(2);
+
+	for (const error of refused.body.errors) {
+		expect(error.extensions.code).toBe('FAILED_VALIDATION');
+	}
+
+	expect(refused.body.errors.map((error: { extensions: { field: string } }) => error.extensions.field).sort()).toEqual([
+		'code',
+		'title',
+	]);
+
+	expect(await storedRows(api, 'test_flow_events_validation')).toEqual([]);
+	expect(await api.database('test_flow_events_validation_target').select('id')).toEqual([]);
+});
+
+test("a non-admin writer refused by a missing flow secret receives 503 without the secret's name", async ({
+	api,
+	flows,
+}) => {
+	await createCollection(api, 'test_flow_events_secret');
+	await grantPermission(api, await roleOf(api, 'API_ONLY'), 'test_flow_events_secret', 'create');
+	await flows.install([named('Event secret refusal')]);
+
+	const refused = await request(api.url)
+		.post('/items/test_flow_events_secret')
+		.set('Authorization', `Bearer ${USER['API_ONLY']!.TOKEN}`)
+		.send({ name: 'refused' });
+
+	expect(refused.status).toBe(503);
+
+	expect(refused.body.errors).toEqual([
+		{
+			message: "A flow secret this step uses isn't available on this instance.",
+			extensions: expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }),
+		},
+	]);
+
+	expect(refused.text).not.toContain('EVENT_MISSING');
+	expect(await storedRows(api, 'test_flow_events_secret')).toEqual([]);
+});
+
 test('a refused item in a batch create rolls back the items before it', async ({ api, flows }) => {
 	await createCollection(api, 'test_flow_events_batch_rollback');
 	await flows.install([named('Event batch rollback')]);
@@ -307,7 +367,7 @@ test('a refused item in a batch create rolls back the items before it', async ({
 		.set('Authorization', asAdmin(api))
 		.send([{ name: 'first' }, { name: 'second' }, { name: 'third' }]);
 
-	expect(created.status).toBeGreaterThanOrEqual(400);
+	expect(created.status).toBe(500);
 	expect(await logContains(api, 'flow-event-batch-read second [{"name":"first"}]')).toBe(true);
 	expect(await storedRows(api, 'test_flow_events_batch_rollback')).toEqual([]);
 });
@@ -479,7 +539,7 @@ test('a blocking delete refusal keeps the row, and a delete action receives the 
 
 	const refused = await remove('flow-delete-refused');
 
-	expect(refused.status).toBeGreaterThanOrEqual(400);
+	expect(refused.status).toBe(500);
 	expect(await storedRows(api, 'test_flow_events_delete')).toEqual([{ id, name: 'target' }]);
 
 	await flows.install([named('Event delete filter', 'inactive')]);

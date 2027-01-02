@@ -1616,6 +1616,13 @@ interfaces:
   system-extension-secret:
     name: Extension Secret
     value_stored: Value Securely Encrypted
+  system-flow-secret:
+    name: Flow Secret
+    flow_secret: Flow secret
+    name_placeholder: PAYMENTS_AUTH
+    invalid_name: Use only uppercase letters, digits and underscores
+    copy_variable_name: Copy environment variable name
+    suggest: Fill with Suggested Name
   select-icon:
     icon: Icon
     description: Select an icon from a dropdown
@@ -2169,8 +2176,11 @@ operations:
     data: Data
     headers: Headers
     header: Header
-    header_placeholder: Authorization...
-    value_placeholder: Bearer eyJhbGciOi...
+    header_placeholder: Content-Type...
+    value_placeholder: application/json
+    query: Query Parameters
+    query_name_placeholder: limit...
+    query_value_placeholder: '10'
   sleep:
     name: Sleep
     description: Wait a given number of milliseconds

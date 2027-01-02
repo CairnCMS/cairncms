@@ -24,6 +24,8 @@ export type OperationValue =
 	| { kind: 'oneOf'; options: readonly OperationValue[] }
 	| { kind: 'value'; type: 'string' | 'number' | 'boolean' }
 	| { kind: 'dynamic'; perItemOf?: string }
+	/** A stored flow secret reference, which each instance resolves from its environment when the step runs. */
+	| { kind: 'flowSecret' }
 	| { kind: 'undeclared' };
 
 export type OperationInput = {
@@ -117,6 +119,7 @@ export function extensionOperationMetadata(id: string, secretInputs: readonly st
 }
 
 const text: OperationValue = { kind: 'value', type: 'string' };
+const textOrFlowSecret: OperationValue = { kind: 'oneOf', options: [text, { kind: 'flowSecret' }] };
 const anyObject: OperationValue = { kind: 'object' };
 
 const ids: OperationValue = {
@@ -402,13 +405,20 @@ export const CORE_OPERATIONS: readonly OperationMetadata[] = [
 				allowOther: true,
 				references: true,
 			},
-			{ field: 'url', type: 'string', required: true, references: true },
+			{ field: 'url', type: 'string', required: true, references: true, accepts: textOrFlowSecret },
+			{
+				field: 'query',
+				type: 'json',
+				required: false,
+				references: true,
+				accepts: { kind: 'list', items: { kind: 'object', properties: { name: text, value: textOrFlowSecret } } },
+			},
 			{
 				field: 'headers',
 				type: 'json',
 				required: false,
 				references: true,
-				accepts: { kind: 'list', items: { kind: 'object', properties: { header: text, value: text } } },
+				accepts: { kind: 'list', items: { kind: 'object', properties: { header: text, value: textOrFlowSecret } } },
 			},
 			{ field: 'body', type: 'text', required: false, references: true },
 		],

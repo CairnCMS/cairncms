@@ -7,7 +7,15 @@ import type {
 	OperationHandler,
 	SchemaOverview,
 } from '@cairncms/types';
-import { Action, CORE_OPERATIONS, extensionOperationMetadata, type OperationMetadata } from '@cairncms/constants';
+import {
+	Action,
+	acceptsFlowSecrets,
+	CORE_OPERATIONS,
+	extensionOperationMetadata,
+	readStoredFlowSecrets,
+	type OperationMetadata,
+	type StoredFlowSecrets,
+} from '@cairncms/constants';
 import { applyOptionsData, isValidJSON, parseJSON, toArray } from '@cairncms/utils';
 import type { Knex } from 'knex';
 import { isPlainObject, omit, pick } from 'lodash-es';
@@ -18,7 +26,7 @@ import emitter from './emitter.js';
 import env from './env.js';
 import { createExtensionExceptions } from './extensions/exceptions-context.js';
 import { EMPTY_EXTENSION_SETTINGS_READER } from './extensions/extension-settings-reader.js';
-import { BaseException, ForbiddenException } from '@cairncms/exceptions';
+import { BaseException, FailedValidationException, ForbiddenException } from '@cairncms/exceptions';
 import logger from './logger.js';
 import { getMessenger } from './messenger.js';
 import { ActivityService } from './services/activity.js';
@@ -32,6 +40,14 @@ import {
 	type StoredQuery,
 	type StoredTargets,
 } from './utils/operation-targets.js';
+import {
+	classifyStoredFlowSecretsColumn,
+	flowSecretSentForms,
+	omitFlowSecrets,
+	resolveFlowSecrets,
+	withFlowSecretValues,
+	type ResolvedFlowSecret,
+} from './utils/flow-secrets.js';
 import { safeLogFragment } from './utils/safe-log-fragment.js';
 import { RevisionsService } from './services/revisions.js';
 import type { EventHandler } from './types/index.js';
@@ -52,6 +68,8 @@ export interface ConfinedOperationDescriptor {
 		options: Record<string, unknown>;
 		input: unknown;
 		accountability: Accountability | null;
+		/** The run's redactor, for the host to apply to each log entry the step writes. */
+		redactLog: (value: unknown) => unknown;
 	}) => Promise<ConfinedOperationResult>;
 	referenceKeys: string[];
 }
@@ -102,15 +120,110 @@ const TARGETING_BUILTIN_OPERATION_TYPES = new Set(['item-read', 'item-update', '
 
 const CORE_OPERATION_METADATA = new Map(CORE_OPERATIONS.map((entry) => [entry.id, entry]));
 
-type StepFailure = { data: unknown; rejection?: { status: number; code: string; message: string } };
+const FLOW_SECRET_BUILTIN_OPERATION_METADATA = new Map(
+	CORE_OPERATIONS.filter(acceptsFlowSecrets).map((entry) => [entry.id, entry])
+);
 
-/** Only a thrown BaseException supplies the status and code forwarded by a blocking flow. */
+const CHILD_FLOW_BUILTIN_OPERATION_TYPES = new Set(['trigger']);
+
+const REDACTION_SCOPE_KEY = 'flowRedactionScope';
+
+/** `clientErrorValues` holds short values learned from sensitive keys, which only client errors redact. */
+type RunRedaction = {
+	values: readonly string[];
+	keys: ReadonlySet<string>;
+	clientErrorValues: ReadonlySet<string>;
+};
+
+type StepRedaction = { values: string[]; keys: string[]; clientErrorValues?: string[] };
+
+type RedactionScopeContents = {
+	inherited: RunRedaction;
+	returned: { values: Set<string>; keys: Set<string>; clientErrorValues: Set<string> };
+};
+
+// Module-private, so a handler holding a scope can pass it to a child run but never read it.
+const redactionScopes = new WeakMap<object, RedactionScopeContents>();
+
+/** A run's own sinks learn values by key name, but the other run may hold them under any name. */
+function withValuesLearnedByKey(keyedData: Record<string, unknown>, run: RunRedaction): RunRedaction {
+	return {
+		values: [...run.values, ...collectSensitiveValues(keyedData)],
+		keys: new Set(run.keys),
+		clientErrorValues: new Set([...run.clientErrorValues, ...collectSensitiveValuesExhaustive(keyedData)]),
+	};
+}
+
+function createRedactionScope(keyedData: Record<string, unknown>, run: RunRedaction): object {
+	const scope = Object.freeze(Object.create(null) as object);
+
+	redactionScopes.set(scope, {
+		inherited: withValuesLearnedByKey(keyedData, run),
+		returned: { values: new Set(), keys: new Set(), clientErrorValues: new Set() },
+	});
+
+	return scope;
+}
+
+function readRedactionScope(context: Record<string, unknown>): RedactionScopeContents | undefined {
+	const scope = context[REDACTION_SCOPE_KEY];
+	return typeof scope === 'object' && scope !== null ? redactionScopes.get(scope) : undefined;
+}
+
+function returnToParentScope(
+	parentScope: RedactionScopeContents,
+	keyedData: Record<string, unknown>,
+	run: RunRedaction
+): void {
+	const learned = withValuesLearnedByKey(keyedData, run);
+
+	for (const value of learned.values) parentScope.returned.values.add(value);
+	for (const key of learned.keys) parentScope.returned.keys.add(key);
+	for (const value of learned.clientErrorValues) parentScope.returned.clientErrorValues.add(value);
+}
+
+function toStepRedaction(
+	flowSecretValues: readonly string[],
+	childScope: object | undefined
+): { redaction?: StepRedaction } {
+	const returned = childScope === undefined ? undefined : redactionScopes.get(childScope)?.returned;
+	const values = [...flowSecretValues, ...(returned?.values ?? [])];
+	const keys = [...(returned?.keys ?? [])];
+	const clientErrorValues = [...(returned?.clientErrorValues ?? [])];
+
+	if (values.length === 0 && keys.length === 0 && clientErrorValues.length === 0) return {};
+
+	return { redaction: { values, keys, clientErrorValues } };
+}
+
+type Rejection = { status: number; code: string; message: string; extensions?: Record<string, unknown> };
+
+type StepFailure = { data: unknown; rejection?: Rejection[] };
+
+function toRejection(error: BaseException): Rejection {
+	const rejection: Rejection = { status: error.status, code: error.code, message: error.message };
+
+	// Validation details name only the field and rule type, never the submitted value.
+	if (error instanceof FailedValidationException) {
+		const { field, type } = error.extensions;
+		rejection.extensions = type === undefined ? { field } : { field, type };
+	}
+
+	return rejection;
+}
+
+/** Only thrown BaseExceptions supply the status and code forwarded by a blocking flow. */
 function toStepFailure(error: unknown): StepFailure {
 	if (error instanceof BaseException) {
 		return {
 			data: { message: error.message, code: error.code, extensions: error.extensions, status: error.status },
-			rejection: { status: error.status, code: error.code, message: error.message },
+			rejection: [toRejection(error)],
 		};
+	}
+
+	// Item validation throws its failures as an array.
+	if (Array.isArray(error) && error.length > 0 && error.every((entry) => entry instanceof BaseException)) {
+		return { data: error, rejection: error.map(toRejection) };
 	}
 
 	if (error instanceof Error) return { data: { message: error.message } };
@@ -154,15 +267,15 @@ function collectEnvValues(keyedData: Record<string, unknown>): string[] {
 
 function buildFlowLogRedactor(
 	keyedData: Record<string, unknown>,
-	accumulatedRedaction: { values: readonly string[]; keys: ReadonlySet<string> } | undefined
+	accumulatedRedaction: RunRedaction
 ): (value: unknown) => unknown {
 	const sensitiveValues = new Set([
 		...collectSensitiveValues(keyedData),
 		...collectEnvValues(keyedData),
-		...(accumulatedRedaction?.values ?? []),
+		...accumulatedRedaction.values,
 	]);
 
-	const sensitiveKeys = new Set([...(accumulatedRedaction?.keys ?? [])].map((key) => key.toLowerCase()));
+	const sensitiveKeys = new Set([...accumulatedRedaction.keys].map((key) => key.toLowerCase()));
 
 	return (value) => redactSensitive(value, sensitiveValues, sensitiveKeys);
 }
@@ -170,15 +283,16 @@ function buildFlowLogRedactor(
 // HTTP middleware cannot see flow-only secrets, including short values under sensitive keys.
 function buildClientErrorRedactor(
 	keyedData: Record<string, unknown>,
-	accumulatedRedaction: { values: readonly string[]; keys: ReadonlySet<string> } | undefined
+	accumulatedRedaction: RunRedaction
 ): (value: unknown) => unknown {
 	const sensitiveValues = new Set([
 		...collectSensitiveValuesExhaustive(keyedData),
 		...collectEnvValues(keyedData),
-		...(accumulatedRedaction?.values ?? []),
+		...accumulatedRedaction.values,
+		...accumulatedRedaction.clientErrorValues,
 	]);
 
-	const sensitiveKeys = new Set([...(accumulatedRedaction?.keys ?? [])].map((key) => key.toLowerCase()));
+	const sensitiveKeys = new Set([...accumulatedRedaction.keys].map((key) => key.toLowerCase()));
 
 	return (value) => redactSensitive(value, sensitiveValues, sensitiveKeys);
 }
@@ -206,6 +320,7 @@ class FlowManager {
 
 	// Keyed by the loaded tree node, so a run that started before a reload keeps its own definition's answer.
 	private savedQueries: WeakMap<Operation, StoredQuery> = new WeakMap();
+	private savedFlowSecrets: WeakMap<Operation, StoredFlowSecrets> = new WeakMap();
 
 	private triggerHandlers: TriggerHandler[] = [];
 	private operationFlowHandlers: Record<string, any> = {};
@@ -311,6 +426,10 @@ class FlowManager {
 	}
 
 	public async runOperationFlow(id: string, data: unknown, context: Record<string, unknown>): Promise<unknown> {
+		if (readRedactionScope(context) === undefined) {
+			throw new Error("A flow started by Trigger Flow needs its parent run's redaction scope.");
+		}
+
 		if (!(id in this.operationFlowHandlers)) {
 			logger.warn(`Couldn't find operation triggered flow with id "${id}"`);
 			return null;
@@ -336,7 +455,11 @@ class FlowManager {
 		return handler(data, context);
 	}
 
-	private bindSavedQueries(root: Operation | null, byId: ReadonlyMap<string, StoredQuery>): void {
+	private bindSavedClassifications(
+		root: Operation | null,
+		queries: ReadonlyMap<string, StoredQuery>,
+		flowSecrets: ReadonlyMap<string, StoredFlowSecrets>
+	): void {
 		const pending = root ? [root] : [];
 		const seen = new Set<Operation>();
 
@@ -345,8 +468,11 @@ class FlowManager {
 			if (seen.has(node)) continue;
 			seen.add(node);
 
-			const saved = byId.get(node.id);
-			if (saved !== undefined) this.savedQueries.set(node, saved);
+			const savedQuery = queries.get(node.id);
+			if (savedQuery !== undefined) this.savedQueries.set(node, savedQuery);
+
+			const savedFlowSecrets = flowSecrets.get(node.id);
+			if (savedFlowSecrets !== undefined) this.savedFlowSecrets.set(node, savedFlowSecrets);
 
 			if (node.resolve) pending.push(node.resolve);
 			if (node.reject) pending.push(node.reject);
@@ -368,6 +494,7 @@ class FlowManager {
 		// memory until the confined execution decrypts its declared keys.
 		const storedOptions = new Map<string, unknown>();
 		const savedQueries = new Map<string, StoredQuery>();
+		const savedFlowSecrets = new Map<string, StoredFlowSecrets>();
 
 		for (const row of await database.select('id', 'type', 'options').from('directus_operations')) {
 			let options: unknown;
@@ -383,6 +510,11 @@ class FlowManager {
 
 			if (TARGETING_BUILTIN_OPERATION_TYPES.has(row.type))
 				savedQueries.set(row.id, classifyStoredQueryColumn(row.options));
+
+			const flowSecretMetadata = FLOW_SECRET_BUILTIN_OPERATION_METADATA.get(row.type);
+
+			if (flowSecretMetadata !== undefined)
+				savedFlowSecrets.set(row.id, classifyStoredFlowSecretsColumn(flowSecretMetadata, row.options));
 
 			for (const key of findUnencryptedSecretOptions(row.type, options)) {
 				logger.warn(
@@ -405,7 +537,7 @@ class FlowManager {
 
 		const flowTrees = flows.map((flow) => constructFlowTree(flow));
 
-		for (const flow of flowTrees) this.bindSavedQueries(flow.operation, savedQueries);
+		for (const flow of flowTrees) this.bindSavedClassifications(flow.operation, savedQueries, savedFlowSecrets);
 
 		for (const flow of flowTrees) {
 			if (flow.trigger === 'event') {
@@ -597,23 +729,32 @@ class FlowManager {
 			[TRIGGER_KEY]: data,
 			[LAST_KEY]: data,
 			[ACCOUNTABILITY_KEY]: context?.['accountability'] ?? null,
-			[ENV_KEY]: pick(env, env['FLOWS_ENV_ALLOW_LIST'] ? toArray(env['FLOWS_ENV_ALLOW_LIST']) : []),
+			[ENV_KEY]: omitFlowSecrets(pick(env, env['FLOWS_ENV_ALLOW_LIST'] ? toArray(env['FLOWS_ENV_ALLOW_LIST']) : [])),
 		};
 
 		let nextOperation = flow.operation;
 		let lastOperationStatus: 'resolve' | 'reject' | 'unknown' = 'unknown';
-		let lastRejection: { status: number; code: string; message: string } | undefined;
+		let lastRejection: Rejection[] | undefined;
 
 		const steps: Step[] = [];
-		const confinedRedactionValues: string[] = [];
-		const confinedReferenceKeys = new Set<string>();
+		const parentScope = readRedactionScope(context);
+		const stepContext = omit(context, REDACTION_SCOPE_KEY);
+		const runRedactionValues: string[] = [...(parentScope?.inherited.values ?? [])];
+		const runRedactionKeys = new Set<string>(parentScope?.inherited.keys);
+		const runClientErrorValues = new Set<string>(parentScope?.inherited.clientErrorValues);
+
+		const runRedaction: RunRedaction = {
+			values: runRedactionValues,
+			keys: runRedactionKeys,
+			clientErrorValues: runClientErrorValues,
+		};
 
 		while (nextOperation !== null) {
 			const { successor, data, status, options, redaction, rejection } = await this.executeOperation(
 				nextOperation,
 				keyedData,
-				context,
-				{ values: confinedRedactionValues, keys: confinedReferenceKeys }
+				stepContext,
+				runRedaction
 			);
 
 			keyedData[nextOperation.key] = data;
@@ -623,12 +764,15 @@ class FlowManager {
 			steps.push({ operation: nextOperation!.id, key: nextOperation.key, status, options });
 
 			if (redaction !== undefined) {
-				confinedRedactionValues.push(...redaction.values);
-				for (const key of redaction.keys) confinedReferenceKeys.add(key);
+				runRedactionValues.push(...redaction.values);
+				for (const key of redaction.keys) runRedactionKeys.add(key);
+				for (const value of redaction.clientErrorValues ?? []) runClientErrorValues.add(value);
 			}
 
 			nextOperation = successor;
 		}
+
+		if (parentScope !== undefined) returnToParentScope(parentScope, keyedData, runRedaction);
 
 		if (flow.accountability !== null) {
 			const activityService = new ActivityService({
@@ -658,28 +802,36 @@ class FlowManager {
 					activity: activity,
 					collection: 'directus_flows',
 					item: flow.id,
-					data: buildRevisionData(steps, keyedData, confinedRedactionValues, confinedReferenceKeys),
+					data: buildRevisionData(steps, keyedData, runRedactionValues, runRedactionKeys),
 				});
 			}
 		}
 
 		if (flow.trigger === 'event' && flow.options['type'] === 'filter' && lastOperationStatus === 'reject') {
+			const redactForClient = buildClientErrorRedactor(keyedData, runRedaction);
+
 			if (lastRejection !== undefined) {
-				const redactForClient = buildClientErrorRedactor(keyedData, {
-					values: confinedRedactionValues,
-					keys: confinedReferenceKeys,
+				// Forwarding the original exceptions would expose their causes and custom properties to logging.
+				// Drop the new stacks too: middleware logs them and may return them in development.
+				const clientErrors = lastRejection.map(({ status, code, message, extensions }) => {
+					const clientError = new BaseException(
+						String(redactForClient(message)),
+						status,
+						code,
+						extensions === undefined ? undefined : (redactForClient(extensions) as Record<string, unknown>)
+					);
+
+					delete (clientError as { stack?: string }).stack;
+					return clientError;
 				});
 
-				const message = String(redactForClient(lastRejection.message));
-				// Forwarding the original exception would expose its cause and custom properties to logging.
-				// Drop the new stack too: middleware logs it and may return it in development.
-				const clientError = new BaseException(message, lastRejection.status, lastRejection.code);
-				delete (clientError as { stack?: string }).stack;
+				// eslint-disable-next-line @typescript-eslint/only-throw-error -- The error handler reports each error in the array.
+				if (clientErrors.length > 1) throw clientErrors;
 
-				throw clientError;
+				throw clientErrors[0]!;
 			}
 
-			throw keyedData[LAST_KEY];
+			throw redactForClient(keyedData[LAST_KEY]);
 		}
 
 		if (flow.options['return'] === '$all') {
@@ -694,15 +846,15 @@ class FlowManager {
 	private async executeOperation(
 		operation: Operation,
 		keyedData: Record<string, unknown>,
-		context: Record<string, unknown> = {},
-		accumulatedRedaction?: { values: readonly string[]; keys: ReadonlySet<string> }
+		context: Record<string, unknown>,
+		accumulatedRedaction: RunRedaction
 	): Promise<{
 		successor: Operation | null;
 		status: 'resolve' | 'reject' | 'unknown';
 		data: unknown;
 		options: Record<string, any> | null;
-		redaction?: { values: string[]; keys: string[] };
-		rejection?: { status: number; code: string; message: string };
+		redaction?: StepRedaction;
+		rejection?: Rejection[];
 	}> {
 		const entry = this.operations.get(operation.type);
 		const handler = entry?.handler;
@@ -732,7 +884,7 @@ class FlowManager {
 				};
 			}
 
-			return this.executeConfinedOperation(operation, descriptor, keyedData, context);
+			return this.executeConfinedOperation(operation, descriptor, keyedData, context, accumulatedRedaction);
 		}
 
 		if (handler === undefined) {
@@ -753,6 +905,23 @@ class FlowManager {
 				return { successor: operation.reject, status: 'reject', options: null, ...toStepFailure(error) };
 			}
 		}
+
+		let flowSecrets: ResolvedFlowSecret[] = [];
+
+		if (entry?.trusted) {
+			try {
+				flowSecrets = resolveFlowSecrets(
+					this.savedFlowSecrets.get(operation) ??
+						readStoredFlowSecrets(CORE_OPERATION_METADATA.get(operation.type), operation.options),
+					operation.id
+				);
+			} catch (error) {
+				return { successor: operation.reject, status: 'reject', options: null, ...toStepFailure(error) };
+			}
+		}
+
+		const flowSecretValues = flowSecretSentForms(flowSecrets);
+		let childScope: object | undefined;
 
 		const options = applyOptionsData(storedOptions, keyedData);
 
@@ -780,9 +949,17 @@ class FlowManager {
 				handlerContext['redactForFlowLog'] = buildFlowLogRedactor(keyedData, accumulatedRedaction);
 			}
 
+			if (entry?.trusted && CHILD_FLOW_BUILTIN_OPERATION_TYPES.has(operation.type)) {
+				childScope = createRedactionScope(keyedData, accumulatedRedaction);
+				handlerContext[REDACTION_SCOPE_KEY] = childScope;
+			}
+
 			if (storedTargets !== undefined) handlerContext['storedTargets'] = storedTargets;
 
-			let result = await handler(options, handlerContext as Parameters<OperationHandler>[1]);
+			let result = await handler(
+				withFlowSecretValues(options, flowSecrets),
+				handlerContext as Parameters<OperationHandler>[1]
+			);
 
 			// Keep serialization failures on the operation's reject branch.
 			JSON.stringify(result ?? null);
@@ -792,9 +969,21 @@ class FlowManager {
 				result = mapValuesDeep(result, (_, value) => (value === undefined ? null : value));
 			}
 
-			return { successor: operation.resolve, status: 'resolve', data: result ?? null, options };
+			return {
+				successor: operation.resolve,
+				status: 'resolve',
+				data: result ?? null,
+				options,
+				...toStepRedaction(flowSecretValues, childScope),
+			};
 		} catch (error) {
-			return { successor: operation.reject, status: 'reject', options, ...toStepFailure(error) };
+			return {
+				successor: operation.reject,
+				status: 'reject',
+				options,
+				...toStepFailure(error),
+				...toStepRedaction(flowSecretValues, childScope),
+			};
 		}
 	}
 
@@ -807,7 +996,8 @@ class FlowManager {
 		operation: Operation,
 		descriptor: ConfinedOperationDescriptor,
 		keyedData: Record<string, unknown>,
-		context: Record<string, unknown>
+		context: Record<string, unknown>,
+		accumulatedRedaction: RunRedaction
 	): Promise<{
 		successor: Operation | null;
 		status: 'resolve' | 'reject';
@@ -826,6 +1016,7 @@ class FlowManager {
 			options,
 			input: keyedData[LAST_KEY],
 			accountability,
+			redactLog: buildFlowLogRedactor(keyedData, accumulatedRedaction),
 		});
 
 		const redaction = { values: result.redactionValues, keys: descriptor.referenceKeys };

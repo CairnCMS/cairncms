@@ -208,7 +208,11 @@ export class ConfinedRegistrar {
 				if (binding.bundleEntryKey !== undefined) request.bundleEntryKey = binding.bundleEntryKey;
 				if (optionDelivery !== undefined) request.optionDelivery = optionDelivery;
 
-				return runConfinedOperation(request, deps);
+				// The run's redactor wraps this invocation's sink after the broker redacts, so it never reaches the guest.
+				const log = (entry: ConfinedLogEntry) =>
+					deps.log({ ...entry, message: params.redactLog(entry.message), meta: params.redactLog(entry.meta) });
+
+				return runConfinedOperation(request, { ...deps, log });
 			},
 		};
 	}
