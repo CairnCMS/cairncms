@@ -2,6 +2,7 @@ import { CORE_OPERATIONS, type OperationMetadata } from '@cairncms/constants';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
 	classifyStoredFlowSecretsColumn,
+	flowSecretSentForms,
 	omitFlowSecrets,
 	resolveFlowSecrets,
 	withFlowSecretValues,
@@ -102,6 +103,63 @@ describe('handing values to the step', () => {
 		const options = { url: 'https://api.example.com' };
 
 		expect(withFlowSecretValues(options, [])).toBe(options);
+	});
+});
+
+describe('the forms a server sees a flow secret in', () => {
+	const hook = 'https://hooks.example.com/hooks/demo-path-only';
+
+	test.each([
+		[
+			'a query value, as the query serializes it',
+			['query', 0, 'value'],
+			"demo'key 42",
+			["demo'key 42", 'demo%27key%2042'],
+		],
+		['a webhook URL and its path', ['url'], hook, [hook, '/hooks/demo-path-only']],
+		[
+			'a webhook URL with a query, its target and its path alone',
+			['url'],
+			`${hook}?wait=true`,
+			[`${hook}?wait=true`, '/hooks/demo-path-only?wait=true', '/hooks/demo-path-only'],
+		],
+		[
+			'a URL whose query the client encodes',
+			['url'],
+			"https://api.example.com/v1?key=a'b",
+			["https://api.example.com/v1?key=a'b", 'https://api.example.com/v1?key=a%27b', '/v1?key=a%27b', '/v1'],
+		],
+		[
+			'a signed URL, with its parameter order and escapes kept',
+			['url'],
+			'https://api.example.com/hook?b=2&a=1&sig=abc%2Fdef',
+			['https://api.example.com/hook?b=2&a=1&sig=abc%2Fdef', '/hook?b=2&a=1&sig=abc%2Fdef', '/hook'],
+		],
+		[
+			'a root URL, without its bare path',
+			['url'],
+			'https://api.example.com',
+			['https://api.example.com', 'https://api.example.com/'],
+		],
+		[
+			'only the value of a URL that does not parse',
+			['url'],
+			'api.example.com/hooks/demo',
+			['api.example.com/hooks/demo'],
+		],
+		['a padded header value without its padding', ['headers', 0, 'value'], ' demo-key\t', [' demo-key\t', 'demo-key']],
+		['only the value of a header value with no padding', ['headers', 0, 'value'], 'Bearer abc123', ['Bearer abc123']],
+	])('includes %s', (_case, path, value, expected) => {
+		expect(flowSecretSentForms([{ path: path as (string | number)[], value }])).toEqual(expected);
+	});
+
+	test('lists a form shared by two secrets once', () => {
+		expect(
+			flowSecretSentForms([
+				{ path: ['headers', 0, 'value'], value: 'demo-key' },
+				{ path: ['query', 0, 'value'], value: 'demo-key' },
+			])
+		).toEqual(['demo-key']);
 	});
 });
 

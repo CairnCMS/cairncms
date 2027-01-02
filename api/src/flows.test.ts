@@ -2232,6 +2232,45 @@ describe('executeFlow — flow secrets on a Request step', () => {
 		expect(JSON.stringify(run)).not.toContain(KEY_VALUE);
 	});
 
+	test('still takes the failure path for a flow secret URL that does not parse', async () => {
+		const unparsable = 'api.example.test/hooks/demo-token';
+		provide('UNIT_URL', unparsable);
+
+		const handler = vi.fn(async (options: any) => {
+			throw new Error(`Invalid URL ${options.url}`);
+		});
+
+		const recover = vi.fn(async () => ({ recovered: true }));
+
+		getFlowManager().addOperation('request', handler, true);
+		getFlowManager().addOperation('recover', recover, true);
+
+		const base = requestFlow({ url: { $flowSecret: 'UNIT_URL' } });
+
+		const flow = {
+			...base,
+			operation: {
+				...base.operation,
+				reject: { id: 'op-recover', key: 'recover', type: 'recover', options: {}, resolve: null, reject: null },
+			},
+		};
+
+		const result = await (getFlowManager() as any).executeFlow(flow, {}, context);
+
+		expect(handler).toHaveBeenCalledOnce();
+		expect(recover).toHaveBeenCalledOnce();
+		expect(result).toEqual({ recovered: true });
+
+		const run = recordedRun();
+
+		expect(run.steps).toMatchObject([
+			{ key: 'send', status: 'reject' },
+			{ key: 'recover', status: 'resolve' },
+		]);
+
+		expect(JSON.stringify(run)).not.toContain(unparsable);
+	});
+
 	test.each(['SITE_URL,CAIRNCMS_FLOW_UNIT_KEY', 'SITE_URL,[CAIRNCMS_FLOW_UNIT_KEY]'])(
 		'leaves flow secrets out of $env when the allow list is %j',
 		async (allowList) => {

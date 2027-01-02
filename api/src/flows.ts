@@ -42,6 +42,7 @@ import {
 } from './utils/operation-targets.js';
 import {
 	classifyStoredFlowSecretsColumn,
+	flowSecretSentForms,
 	omitFlowSecrets,
 	resolveFlowSecrets,
 	withFlowSecretValues,
@@ -916,7 +917,7 @@ class FlowManager {
 			}
 		}
 
-		const flowSecretValues = flowSecrets.map(({ value }) => value);
+		const flowSecretValues = flowSecretSentForms(flowSecrets);
 		let childScope: object | undefined;
 
 		const options = applyOptionsData(storedOptions, keyedData);

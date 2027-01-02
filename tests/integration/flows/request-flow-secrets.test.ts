@@ -16,6 +16,11 @@ const NUMERIC_KEY = '20240601';
 const LISTED_KEY = 'alpha,beta';
 const ECHO_KEY = `echo-key-${randomUUID()}`;
 const OTHER_VALUE = `other-secret-${randomUUID()}`;
+const HOOK_TOKEN = `hook-token-${randomUUID()}`;
+const QUOTED_ID = randomUUID();
+const QUOTED_KEY = `demo'key ${QUOTED_ID}`;
+const QUOTED_SENT = `demo%27key%20${QUOTED_ID}`;
+const PADDED_KEY = `padded-key-${randomUUID()}`;
 
 const test = createRequestListenerTest((origin) => ({
 	env: {
@@ -25,6 +30,9 @@ const test = createRequestListenerTest((origin) => ({
 		CAIRNCMS_FLOW_CONTACT_SYNC_API_KEY: LISTED_KEY,
 		CAIRNCMS_FLOW_ECHO_KEY: ECHO_KEY,
 		CAIRNCMS_FLOW_OTHER: OTHER_VALUE,
+		CAIRNCMS_FLOW_HOOK_URL: `${origin}/hooks/${HOOK_TOKEN}?wait=true`,
+		CAIRNCMS_FLOW_QUOTED_KEY: QUOTED_KEY,
+		CAIRNCMS_FLOW_PADDED_KEY: ` ${PADDED_KEY}\t`,
 		SITE_LABEL: 'integration-site',
 		FLOWS_ENV_ALLOW_LIST: 'SITE_LABEL,CAIRNCMS_FLOW_ECHO_KEY,[CAIRNCMS_FLOW_OTHER]',
 	},
@@ -185,6 +193,109 @@ test("keeps a vendor's echo out of a blocked write's error and the platform log,
 	expect(await api.readLogs()).not.toContain(ECHO_KEY);
 	expect(await countRunRecords(api.database, flow.id, { after: flows.baseline })).toEqual({ activity: 0, detail: 0 });
 	expect(await api.database('test_flow_secrets_echoed').select('id')).toEqual([]);
+});
+
+test("keeps a webhook URL's path out of the run record when the server names it without the query", async ({
+	api,
+	flows,
+	listener,
+}) => {
+	const flow = named('Secrets hook');
+	await flows.install([flow]);
+
+	const response = await request(api.url).post(`/flows/trigger/${flow.id}`).send({});
+
+	expect(response.status).toBe(200);
+	expect(listener.received[0]!.path).toBe(`/hooks/${HOOK_TOKEN}`);
+	expect(response.body).toMatchObject({ status: 404, data: `<pre>Cannot POST /hooks/${HOOK_TOKEN}</pre>` });
+
+	const record = await onlyRun(api, flows, flow.id);
+
+	expect(record.data['received']).toMatchObject({ status: 404, data: `<pre>Cannot POST ${REDACTED}</pre>` });
+	expect(JSON.stringify(record)).not.toContain(HOOK_TOKEN);
+});
+
+test("keeps a webhook URL's path out of a blocked write's error and the platform log", async ({
+	api,
+	flows,
+	listener,
+}) => {
+	await createCollection(api, 'test_flow_secrets_hooked', ['name']);
+	const flow = named('Secrets hook blocking');
+	await flows.install([flow]);
+	const logOffset = (await api.readLogs()).length;
+
+	const response = await request(api.url)
+		.post('/items/test_flow_secrets_hooked')
+		.set('Authorization', asAdmin(api))
+		.send({ name: 'hooked' });
+
+	expect(response.status).toBe(500);
+	expect(listener.received[0]!.path).toBe(`/hooks/${HOOK_TOKEN}`);
+	expect(JSON.stringify(response.body)).not.toContain(HOOK_TOKEN);
+
+	await expect
+		.poll(async () => (await api.readLogs()).slice(logOffset), { timeout: 5000 })
+		.toContain(`Cannot POST ${REDACTED}`);
+
+	expect((await api.readLogs()).slice(logOffset)).not.toContain(HOOK_TOKEN);
+	expect(await countRunRecords(api.database, flow.id, { after: flows.baseline })).toEqual({ activity: 0, detail: 0 });
+	expect(await api.database('test_flow_secrets_hooked').select('id')).toEqual([]);
+});
+
+test("keeps a query value's sent form out of the run record and Log to Console's output", async ({
+	api,
+	flows,
+	listener,
+}) => {
+	const flow = named('Secrets query echo');
+	await flows.install([flow]);
+	const tag = randomUUID();
+	const logOffset = (await api.readLogs()).length;
+
+	const response = await request(api.url)
+		.post(`/flows/trigger/${flow.id}`)
+		.send({ url: `${listener.origin}/reject`, tag });
+
+	expect(response.status).toBe(200);
+	expect(listener.received[0]!.query.get('api_key')).toBe(QUOTED_KEY);
+	expect(response.body).toMatchObject({ status: 400, data: { target: `/reject?api_key=${QUOTED_SENT}` } });
+
+	const run = await onlyRun(api, flows, flow.id);
+	const record = JSON.stringify(run);
+
+	expect(run.data['received']).toMatchObject({ data: { target: `/reject?api_key=${REDACTED}` } });
+	expect(record).not.toContain(QUOTED_SENT);
+	expect(record).not.toContain(QUOTED_KEY);
+
+	await expect
+		.poll(async () => (await api.readLogs()).slice(logOffset), { timeout: 5000 })
+		.toContain(`flow-secrets-query-logged ${tag}`);
+
+	const logged = (await api.readLogs()).slice(logOffset);
+	const line = logged.split('\n').find((entry) => entry.includes(`flow-secrets-query-logged ${tag}`));
+
+	expect(line).toContain(`/reject?api_key=${REDACTED}`);
+	expect(logged).not.toContain(QUOTED_SENT);
+	expect(logged).not.toContain(QUOTED_KEY);
+});
+
+test("keeps a padded header value's unpadded echo out of the run record", async ({ api, flows, listener }) => {
+	const flow = named('Secrets padded echo');
+	await flows.install([flow]);
+
+	const response = await request(api.url)
+		.post(`/flows/trigger/${flow.id}`)
+		.send({ url: `${listener.origin}/echo` });
+
+	expect(response.status).toBe(200);
+	expect(listener.received[0]!.headers['x-api-key']).toBe(PADDED_KEY);
+	expect(response.body).toMatchObject({ status: 200, data: { received: PADDED_KEY } });
+
+	const record = await onlyRun(api, flows, flow.id);
+
+	expect(record.data['send']).toMatchObject({ data: { received: REDACTED } });
+	expect(JSON.stringify(record)).not.toContain(PADDED_KEY);
 });
 
 test("keeps a child's echo out of the parent's run record when Trigger Flow returns it", async ({

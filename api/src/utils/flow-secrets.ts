@@ -7,6 +7,7 @@ import {
 	type StoredFlowSecrets,
 } from '@cairncms/constants';
 import { ServiceUnavailableException } from '@cairncms/exceptions';
+import encodeUrl from 'encodeurl';
 import { omitBy } from 'lodash-es';
 import { InvalidConfigException } from '../exceptions/invalid-config.js';
 
@@ -74,6 +75,54 @@ export function withFlowSecretValues(
 		(current, { path, value }) => replaceAt(current, path, value) as Record<string, unknown>,
 		options
 	);
+}
+
+/** The forms a server sees a URL in, parsed as the HTTP client parses the URL the Request step sends. */
+function sentUrlForms(value: string): string[] {
+	let parsed: URL;
+
+	// The Request step reports a URL it can't parse on its failure path, so this adds nothing for one.
+	try {
+		parsed = new URL(encodeUrl(value));
+	} catch {
+		return [];
+	}
+
+	const target = `${parsed.pathname}${parsed.search}`;
+	const forms = [parsed.href];
+
+	if (target !== '/') forms.push(target);
+	// A server can name the path without its query, as a 404 does.
+	if (parsed.pathname !== '/') forms.push(parsed.pathname);
+
+	return forms;
+}
+
+function sentForms([position]: Path, value: string): string[] {
+	if (position === 'url') return sentUrlForms(value);
+
+	// The HTTP client re-serializes the query the Request step builds with encodeURIComponent.
+	if (position === 'query') return [new URL(`http://query.invalid/?v=${encodeURIComponent(value)}`).search.slice(3)];
+
+	// A server reads a header value without its surrounding spaces and tabs.
+	if (position === 'headers') {
+		const trimmed = value.replace(/^[ \t]+|[ \t]+$/g, '');
+		return trimmed === '' ? [] : [trimmed];
+	}
+
+	return [];
+}
+
+/** Each flow secret's value, plus the forms a server sees it in at its position, for the run to redact. */
+export function flowSecretSentForms(secrets: readonly ResolvedFlowSecret[]): string[] {
+	const forms = new Set<string>();
+
+	for (const { path, value } of secrets) {
+		forms.add(value);
+		for (const form of sentForms(path, value)) forms.add(form);
+	}
+
+	return [...forms];
 }
 
 /** Flow secrets never enter `$env`, even when the allow list names one. */

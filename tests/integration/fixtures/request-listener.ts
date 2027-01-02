@@ -46,6 +46,13 @@ async function withRequestListener(ready: (listener: OwnedListener) => Promise<v
 				return;
 			}
 
+			// Like Express's default 404, this names the path without its query.
+			if (target.pathname.startsWith('/hooks/')) {
+				res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+				res.end(`<pre>Cannot ${req.method} ${target.pathname}</pre>`);
+				return;
+			}
+
 			res.writeHead(200, { 'content-type': 'application/json' });
 			res.end(JSON.stringify({ ok: true }));
 		});
